@@ -3,6 +3,19 @@ import math
 from dataclasses import asdict, dataclass
 
 from .planes import in_region, region_of
+from .impedance import stackup_of, width_for_impedance
+
+
+def net_length_mm(state, net):
+    """Longueur routée d'un net (mm) : somme des segments (vias non comptés)."""
+    entry = state.data["routing"]["nets"].get(net)
+    if entry is None:
+        return 0.0
+    total = 0.0
+    for seg in entry.get("segments", []):
+        a, b = _seg_of(seg)
+        total += math.hypot(b[0] - a[0], b[1] - a[1])
+    return total
 
 # Règles géométriques par classe IPC (inspirées d'IPC-2221, valeurs par défaut
 # ajustables). Classe 3 = haute densité (spécifications plus serrées).
@@ -534,6 +547,66 @@ def run_drc(state, expected_nets=None):
                         message=f"plans {na} ({pa['net']}) et {nb} ({pb['net']}) se chevauchent sur {pa['layer']} : {dist:.3f} mm < {c} mm",
                         rule="plane_overlap",
                         net=pb["net"],
+                    )
+                )
+
+    # zones interdites au routage (les composants peuvent s'y placer)
+    for zone in state.data["constraints"].get("routing_keep_out", []):
+        zbox = (zone["x0"], zone["y0"], zone["x1"], zone["y1"])
+        for name, entry in nets.items():
+            for seg in entry.get("segments", []):
+                a, b = _seg_of(seg)
+                if _box_distance((min(a[0], b[0]), min(a[1], b[1]),
+                                   max(a[0], b[0]), max(a[1], b[1])), zbox) == 0.0:
+                    violations.append(
+                        Violation(
+                            type="routing_keep_out",
+                            message=f"piste de {name} traverse une zone sans routage {zone}",
+                            rule="routing_keep_out",
+                            net=name,
+                            x=(a[0] + b[0]) / 2,
+                            y=(a[1] + b[1]) / 2,
+                        )
+                    )
+
+    # length matching : longueurs égales dans un groupe de nets
+    for group in state.data["rules"].get("length_groups", []):
+        lengths = {n: net_length_mm(state, n) for n in group["nets"]
+                   if n in nets and net_length_mm(state, n) > 0}
+        if len(lengths) >= 2:
+            lo, hi = min(lengths.values()), max(lengths.values())
+            if hi - lo > group["tolerance_mm"] + _EPS:
+                shortest = min(lengths, key=lengths.get)
+                violations.append(
+                    Violation(
+                        type="length_match",
+                        message=f"groupe {group['name']} : écart {hi - lo:.3f} mm > {group['tolerance_mm']} mm entre {shortest} ({lo:.3f} mm) et le plus long ({hi:.3f} mm)",
+                        rule="length_match",
+                        net=shortest,
+                    )
+                )
+
+    # impédance contrôlée : largeur calculée vs largeur routée
+    stackup = stackup_of(state)
+    for rule in state.data["rules"]["custom_rules"]:
+        if rule.get("kind") != "impedance":
+            continue
+        for name, entry in nets.items():
+            if not _rule_match(rule.get("net_a"), name):
+                continue
+            seg_widths = [float(s.get("width_mm", entry.get("width_mm", class_rules(state, name)["trace_width_mm"])))
+                          for s in entry.get("segments", [])]
+            if not seg_widths:
+                continue
+            w_required = width_for_impedance(rule["z0_ohm"], stackup["h_mm"], stackup["er"], stackup["t_mm"])
+            w_actual = max(seg_widths)
+            if abs(w_actual - w_required) / w_required * 100 > rule.get("tolerance_pct", 10.0) + _EPS:
+                violations.append(
+                    Violation(
+                        type="impedance",
+                        message=f"{name} : largeur {w_actual:.3f} mm hors cible {w_required:.3f} mm pour Z0={rule['z0_ohm']} ohm (> {rule.get('tolerance_pct', 10.0)} %)",
+                        rule="impedance_mismatch",
+                        net=name,
                     )
                 )
 

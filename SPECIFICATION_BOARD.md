@@ -97,3 +97,16 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
 
 Export ODB++/IPC-2581, push-and-shove complet, paires différentielles,
 teardrops, zones avec thermal reliefs, échange Specctra DSN avec routeurs externes.
+
+## 11. Options avancées
+
+- **Length matching** : `add_length_group(name, nets, tolerance_mm)` ; DRC `length_match`
+  (écart de longueur routée dans le groupe) ; `add_trombone(state, net, extra_mm)`
+  allonge un net par zigzag (amplitude résolue numériquement, undoable).
+- **Impédance contrôlée** : stackup dans `board.stackup` (er, h_mm, t_mm) ;
+  `add_impedance_rule(name, z0_ohm, net_pattern, tolerance_pct)` ; DRC `impedance_mismatch`
+  compare la largeur routée à `width_for_impedance(z0, h, er, t)` (microstrip Hammerstad,
+  `microstrip_impedance` pour le sens inverse).
+- **Preplacement manuel** : `preplace(ref, x, y, rot, layer, footprint)` (placé + verrouillé),
+  `lock(ref)`/`unlock(ref)` ; `add_routing_keep_out(...)` = zone interdite au routage
+  seulement (DRC `routing_keep_out`, le routeur la contourne).

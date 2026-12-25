@@ -28,11 +28,12 @@ class BoardState:
                 "layers": 2,
                 "ipc_class": "2",
             },
-            "constraints": {"fixed_components": {}, "keep_out": []},
+            "constraints": {"fixed_components": {}, "keep_out": [], "routing_keep_out": []},
             "placement": {},
             "routing": {"nets": {}},
             "drc": {"violations": [], "waivers": []},
-            "rules": {"net_classes": {"default": {}}, "net_class_of": {}, "custom_rules": []},
+            "rules": {"net_classes": {"default": {}}, "net_class_of": {}, "custom_rules": [],
+                      "length_groups": []},
             "planes": {},
             "checkpoints": [],
             "snapshots": {},
@@ -136,6 +137,14 @@ class BoardState:
                     self.data["planes"].pop(op["name"], None)
                 else:
                     self.data["planes"][op["name"]] = op["value"]
+            elif kind == "routing_keep_out":
+                zones = self.data["constraints"]["routing_keep_out"]
+                if op["index"] < len(zones):
+                    zones.pop(op["index"])
+            elif kind == "length_group":
+                groups = self.data["rules"]["length_groups"]
+                if op["index"] < len(groups):
+                    groups.pop(op["index"])
             else:
                 raise ValueError(f"BoardState: opération d'annulation inconnue: {kind}")
 
@@ -191,6 +200,52 @@ class BoardState:
             [{"op": "keep_out", "index": len(keep_out) - 1, "zone": zone}],
         )
         return zone
+
+    def add_routing_keep_out(self, x0, y0, x1, y1, reason=None):
+        """Zone interdite au ROUTAGE (les composants peuvent s'y placer)."""
+        zone = {"x0": x0, "y0": y0, "x1": x1, "y1": y1}
+        if reason is not None:
+            zone["reason"] = reason
+        zones = self.data["constraints"]["routing_keep_out"]
+        zones.append(zone)
+        self._log(
+            "add_routing_keep_out",
+            "constraints",
+            {"zone": zone},
+            [{"op": "routing_keep_out", "index": len(zones) - 1}],
+        )
+        return zone
+
+    def preplace(self, ref, x, y, rot=0, layer="top", footprint=None):
+        """Preplacement manuel : composant placé ET verrouillé."""
+        if footprint is not None:
+            self.place(ref, x, y, rot=rot, layer=layer, footprint=footprint, locked=True)
+        else:
+            self.place(ref, x, y, rot=rot, layer=layer, locked=True)
+        fixed = self.data["constraints"]["fixed_components"]
+        old = copy.deepcopy(fixed.get(ref))
+        fixed[ref] = {"x": x, "y": y, "rot": rot, "layer": layer}
+        self._log(
+            "preplace",
+            "constraints",
+            {"ref": ref},
+            [{"op": "fixed", "ref": ref, "value": old}],
+        )
+        return self.data["placement"][ref]
+
+    def lock(self, ref):
+        entry = self.data["placement"][ref]
+        old = copy.deepcopy(entry)
+        entry["locked"] = True
+        self._log("lock", "placement", {"ref": ref},
+                  [{"op": "placement", "ref": ref, "value": old}])
+
+    def unlock(self, ref):
+        entry = self.data["placement"][ref]
+        old = copy.deepcopy(entry)
+        entry["locked"] = False
+        self._log("unlock", "placement", {"ref": ref},
+                  [{"op": "placement", "ref": ref, "value": old}])
 
     def fix_component(self, ref, x, y, rot=0, layer="top"):
         """Fige un composant (connecteur...) à une position imposée."""
@@ -397,6 +452,37 @@ class BoardState:
             {"net": net, "class": class_name},
             [{"op": "net_class_of", "net": net, "value": old}],
         )
+
+    def add_length_group(self, name, nets, tolerance_mm=0.5):
+        """Groupe de signaux à longueur de piste égale (length matching).
+
+        Le DRC vérifie que les longueurs routées des nets du groupe restent
+        dans `tolerance_mm` (règle `length_match`).
+        """
+        group = {"name": name, "nets": list(nets), "tolerance_mm": float(tolerance_mm)}
+        groups = self.data["rules"]["length_groups"]
+        groups.append(group)
+        self._log(
+            "add_length_group",
+            "rules",
+            group,
+            [{"op": "length_group", "index": len(groups) - 1}],
+        )
+        return group
+
+    def add_impedance_rule(self, name, z0_ohm, net_pattern, tolerance_pct=10.0):
+        """Impédance contrôlée : largeur de piste calculée pour Z0 (microstrip)."""
+        rule = {"name": name, "kind": "impedance", "z0_ohm": float(z0_ohm),
+                "tolerance_pct": float(tolerance_pct), "net_a": net_pattern}
+        rules = self.data["rules"]["custom_rules"]
+        rules.append(rule)
+        self._log(
+            "add_custom_rule",
+            "rules",
+            rule,
+            [{"op": "custom_rule", "index": len(rules) - 1}],
+        )
+        return rule
 
     def add_custom_rule(self, name, kind, min_mm, net_a=None, net_b=None):
         """Règle custom (style KiCad custom rules / Allegro constraint manager).

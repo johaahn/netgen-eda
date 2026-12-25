@@ -54,6 +54,9 @@ def _obstacle_grid(state, net, grid_mm):
     for zone in state.data["constraints"]["keep_out"]:
         mark_box(zone["x0"], zone["y0"], zone["x1"], zone["y1"], clearance)
 
+    for zone in state.data["constraints"].get("routing_keep_out", []):
+        mark_box(zone["x0"], zone["y0"], zone["x1"], zone["y1"], clearance)
+
     # un plan est obstacle pour les autres nets, conducteur pour le sien
     for pname, plane in state.data.get("planes", {}).items():
         if net is not None and plane["net"] == net:
@@ -276,3 +279,53 @@ def connect_net(state, net, grid_mm=0.1, max_attempts=50):
         if not routed:
             return False
     return len(set(components())) == 1
+
+
+def add_trombone(state, net, extra_mm, amplitude_mm=1.0):
+    """Allonge un net d'environ `extra_mm` par un zigzag (trombone) inséré
+    au milieu de son plus long segment. Journalisé (undoable)."""
+    entry = state.data["routing"]["nets"].get(net)
+    if entry is None or not entry.get("segments"):
+        return None
+    segs = entry["segments"]
+    i = max(range(len(segs)), key=lambda k: math.hypot(
+        segs[k]["to"][0] - segs[k]["from"][0], segs[k]["to"][1] - segs[k]["from"][1]))
+    seg = segs[i]
+    ax, ay = seg["from"]
+    bx, by = seg["to"]
+    dx, dy = bx - ax, by - ay
+    length = math.hypot(dx, dy)
+    if length == 0:
+        return None
+    ux, uy = dx / length, dy / length
+    px, py = -uy, ux  # perpendiculaire
+    n = max(2, int(math.ceil(extra_mm / (2 * amplitude_mm))))
+    half = length / (2 * n)
+
+    def zigzag_length(a):
+        # bords (off 0 -> ±a) puis alternance ±a : 2*sqrt(half^2+a^2) + (2n-2)*sqrt(half^2+4a^2)
+        return 2 * math.hypot(half, a) + (2 * n - 2) * math.hypot(half, 2 * a)
+
+    # amplitude résolue numériquement pour viser length + extra_mm
+    lo, hi = 0.0, extra_mm
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if zigzag_length(mid) < length + extra_mm:
+            lo = mid
+        else:
+            hi = mid
+    amplitude_mm = (lo + hi) / 2
+    pts = [(ax, ay)]
+    for k in range(1, 2 * n):
+        t = k / (2 * n)
+        off = amplitude_mm if k % 2 == 1 else -amplitude_mm
+        pts.append((ax + t * dx + off * px, ay + t * dy + off * py))
+    pts.append((bx, by))
+    state.remove_segment(net, i)
+    for k in range(len(pts) - 1):
+        new_seg = {"from": list(pts[k]), "to": list(pts[k + 1]),
+                   "layer": seg.get("layer", "top")}
+        if seg.get("width_mm") is not None:
+            new_seg["width_mm"] = seg["width_mm"]
+        state.add_segment(net, new_seg)
+    return extra_mm

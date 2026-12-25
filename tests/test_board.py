@@ -636,3 +636,74 @@ class TestAutoPlanes(unittest.TestCase):
         self.assertEqual(nets, {"VBUS", "GND"})
         self.assertEqual(state.data["planes"]["usb"]["net"], "VBUS")
         self.assertEqual(state.data["planes"]["main"]["net"], "GND")
+
+
+class TestLengthMatching(unittest.TestCase):
+    def test_length_match_violation_then_trombone_fixes(self):
+        from netgen_eda.board import add_trombone, net_length_mm
+        state = make_state(width_mm=40, height_mm=20, ipc_class="2")
+        state.add_length_group("BUS", ["D0", "D1"], tolerance_mm=0.5)
+        state.route_net("D0", segments=[{"from": [0, 5], "to": [10, 5], "layer": "top"}])
+        state.route_net("D1", segments=[{"from": [0, 8], "to": [16, 8], "layer": "top"}])
+        violations = run_drc(state)
+        self.assertTrue(any(v.rule == "length_match" and v.net == "D0" for v in violations))
+        l0, l1 = net_length_mm(state, "D0"), net_length_mm(state, "D1")
+        add_trombone(state, "D0", l1 - l0, amplitude_mm=1.0)
+        self.assertLess(abs(net_length_mm(state, "D0") - l1), 1.5)
+        violations = run_drc(state)
+        self.assertFalse(any(v.rule == "length_match" for v in violations))
+        state.undo()  # undoable
+
+    def test_equal_lengths_pass(self):
+        state = make_state(width_mm=40, height_mm=20, ipc_class="2")
+        state.add_length_group("BUS", ["A", "B"], tolerance_mm=0.5)
+        for i, net in enumerate(("A", "B")):
+            state.route_net(net, segments=[{"from": [0, 5 + i], "to": [10, 5 + i], "layer": "top"}])
+        self.assertFalse(any(v.rule == "length_match" for v in run_drc(state)))
+
+
+class TestImpedance(unittest.TestCase):
+    def test_width_for_impedance_roundtrip(self):
+        from netgen_eda.board import microstrip_impedance, width_for_impedance
+        w = width_for_impedance(50.0, h_mm=1.6, er=4.5, t_mm=0.035)
+        self.assertAlmostEqual(microstrip_impedance(w, 1.6, 4.5, 0.035), 50.0, places=1)
+
+    def test_impedance_rule_violation(self):
+        from netgen_eda.board import width_for_impedance
+        state = make_state(width_mm=40, height_mm=20, ipc_class="2")
+        state.data["board"]["stackup"] = {"er": 4.5, "h_mm": 1.6, "t_mm": 0.035}
+        state.add_impedance_rule("USB diff", 90.0, "USB*", tolerance_pct=10.0)
+        w_ok = width_for_impedance(90.0, 1.6, 4.5, 0.035)
+        state.route_net("USB_DP", segments=[{"from": [0, 5], "to": [10, 5], "layer": "top", "width_mm": w_ok}])
+        self.assertFalse(any(v.rule == "impedance_mismatch" for v in run_drc(state)))
+        state.route_net("USB_DM", segments=[{"from": [0, 8], "to": [10, 8], "layer": "top", "width_mm": 0.2}])
+        violations = run_drc(state)
+        self.assertTrue(any(v.rule == "impedance_mismatch" and v.net == "USB_DM" for v in violations))
+
+
+class TestRoutingKeepOutAndPreplace(unittest.TestCase):
+    def test_routing_keep_out_blocks_traces_not_components(self):
+        from netgen_eda.board import astar_route
+        state = make_state(width_mm=30, height_mm=20, ipc_class="2")
+        state.add_routing_keep_out(12, 5, 18, 20, reason="zone analogique isolée")
+        state.place("U1", 15, 10, footprint=rlc_footprint())  # composant autorisé
+        state.route_net("SIG", segments=[{"from": [5, 10], "to": [25, 10], "layer": "top"}])
+        violations = run_drc(state)
+        self.assertTrue(any(v.rule == "routing_keep_out" for v in violations))
+        # le routeur la contourne (par le bas, y < 5)
+        result = astar_route(state, (5, 10), (25, 10), net="SIG2", grid_mm=0.5)
+        self.assertIsNotNone(result)
+        for seg in result["segments"]:
+            x0 = min(seg["from"][0], seg["to"][0]); x1 = max(seg["from"][0], seg["to"][0])
+            y0 = min(seg["from"][1], seg["to"][1]); y1 = max(seg["from"][1], seg["to"][1])
+            if seg["layer"] == "top":
+                self.assertFalse(x0 < 18 - 0.2 and x1 > 12 + 0.2 and y0 > 5 - 0.2 and y1 < 20)
+
+    def test_preplace_locks_component(self):
+        state = make_state()
+        state.preplace("J1", 5, 15, rot=90, footprint={"w_mm": 6, "h_mm": 6})
+        self.assertTrue(state.data["placement"]["J1"]["locked"])
+        self.assertIn("J1", state.data["constraints"]["fixed_components"])
+        state.unlock("J1")
+        self.assertFalse(state.data["placement"]["J1"]["locked"])
+        state.undo()
