@@ -295,3 +295,35 @@ class TestTopLevelFusion(unittest.TestCase):
         ]})
         self.assertIn("J1", ng.current_board().state.data["placement"])
         self.assertIn("J1.signal", ng.current_board().state.data["rules"]["net_options"])
+
+
+class TestFootprintFromLibrary(unittest.TestCase):
+    def test_preplace_loads_footprint_from_kicad_lib(self):
+        import os, sys, tempfile
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        import netgen_eda as ng
+        from netgen_eda.board.project import set_kicad_lib_root
+        from netgen_eda.board.kicad_lib import footprint_from_component
+        from tests.test_board import SAMPLE_KICAD_MOD
+        from userlib.parts import Resistor0603_10k
+
+        sch = ng.new_schematic("lib_test")
+        R1 = Resistor0603_10k(value="10k")
+        gnd = sch.net("GND")
+        sig = sch.net("SIG")
+        R1.pin1 = sig
+        R1.pin2 = gnd
+
+        with tempfile.TemporaryDirectory() as d:
+            pretty = os.path.join(d, "Resistor_SMD.pretty")
+            os.makedirs(pretty)
+            with open(os.path.join(pretty, "R_0603_1608Metric.kicad_mod"), "w") as f:
+                f.write(SAMPLE_KICAD_MOD)
+            set_kicad_lib_root(d)
+            ng.board(width_mm=40, height_mm=20)
+            ng.preplace(R1, x=5, y=15, angle=75)  # pas de footprint indiqué
+            entry = ng.current_board().state.data["placement"]["R1"]
+            self.assertEqual(entry["rot"], 75)
+            self.assertAlmostEqual(entry["footprint"]["w_mm"], 3.2, places=2)
+            nets = {p["number"]: p["net"] for p in entry["footprint"]["pads"]}
+            self.assertEqual(nets, {"1": "SIG", "2": "GND"})

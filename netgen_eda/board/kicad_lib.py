@@ -135,12 +135,23 @@ def load_kicad_sym_pins(path, symbol_name=None):
 
 
 def kicad_footprint(lib_dir, name):
-    """Charge `<lib_dir>/<name>.kicad_mod` (lib_dir = dossier .pretty ou racine)."""
-    for candidate in (os.path.join(lib_dir, name + ".kicad_mod"),
-                        os.path.join(lib_dir, name, "footprint.kicad_mod")):
+    """Charge `<name>.kicad_mod` dans `lib_dir`, un de ses `*.pretty`, ou en
+    récursif sous `lib_dir` (racine d'un clone kicad-footprints)."""
+    candidates = [
+        os.path.join(lib_dir, name + ".kicad_mod"),
+        os.path.join(lib_dir, name, "footprint.kicad_mod"),
+    ]
+    if os.path.isdir(lib_dir):
+        for entry in sorted(os.listdir(lib_dir)):
+            if entry.endswith(".pretty"):
+                candidates.append(os.path.join(lib_dir, entry, name + ".kicad_mod"))
+    for root, _dirs, files in os.walk(lib_dir):
+        if name + ".kicad_mod" in files:
+            candidates.append(os.path.join(root, name + ".kicad_mod"))
+    for candidate in candidates:
         if os.path.exists(candidate):
             return load_kicad_mod(candidate)
-    raise FileNotFoundError(f"empreinte KiCad introuvable: {name} dans {lib_dir}")
+    raise FileNotFoundError(f"empreinte KiCad introuvable: {name} sous {lib_dir}")
 
 
 def footprint_for_component(lib_dir, kicad_fp_name, pin_net_names):
@@ -149,4 +160,20 @@ def footprint_for_component(lib_dir, kicad_fp_name, pin_net_names):
     fp = kicad_footprint(lib_dir, kicad_fp_name)
     for pad in fp["pads"]:
         pad["net"] = pin_net_names.get(pad["number"])
+    return fp
+
+
+def footprint_from_component(comp, lib_root):
+    """Construit la footprint board d'un Component depuis son attribut
+    `footprint` ("Lib:Nom" ou "Nom"), en mappant chaque pad sur la broche
+    d'IO de même numéro (pad["net"] = PinRef)."""
+    lib, sep, fp_name = (comp.footprint or "").partition(":")
+    if not sep:
+        lib, fp_name = "", lib
+    pretty = os.path.join(lib_root, lib + ".pretty") if lib else lib_root
+    search_dir = pretty if os.path.isdir(pretty) else lib_root
+    fp = kicad_footprint(search_dir, fp_name)
+    for pad in fp["pads"]:
+        io = next((i for i in comp._ios.values() if i.number == pad["number"]), None)
+        pad["net"] = comp._pinrefs[io.name] if io is not None else None
     return fp

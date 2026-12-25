@@ -175,3 +175,12 @@ vers `current_board()`).
   courtyard), `load_kicad_sym_pins(sym_path, name)` -> {numéro: nom de broche},
   `footprint_for_component(lib_dir, "R_0603_1608Metric", {"1": net, "2": net})`
   pour brancher les nets sur les pads via le numéro de broche.
+
+### 18.1 Empreinte automatique depuis la librairie KiCad du composant
+
+Plus besoin de passer `footprint=` au placement : si le composant a un attribut
+`footprint` (ex. `"Resistor_SMD:R_0603_1608Metric"`), `preplace(J1, x=5, y=15, angle=75)`
+charge l'empreinte depuis la librairie (`set_kicad_lib_root(...)` ou env
+`KICAD_FOOTPRINTS_DIR`, racine d'un clone de `KiCad/kicad-footprints`) et mappe chaque
+pad sur la broche d'IO de même numéro -> net résolu. `auto_place()` fait de même pour
+tous les composants non fixés. `angle=` est un alias de `rot=`.

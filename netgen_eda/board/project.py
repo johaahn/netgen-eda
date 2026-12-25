@@ -15,11 +15,25 @@ Usage dans le script de conception (même fichier, contexte courant) :
     b.gerber("gerber/")       # Gerber (refusé si DRC non clean)
 """
 
+import os
+
 from .drc import run_drc
 from .gerber_export import write_gerber
 from .planes import auto_planes
 from .router import connect_net
 from .state import BoardState
+
+_KICAD_LIB_ROOT = os.environ.get("KICAD_FOOTPRINTS_DIR", "kicad-footprints")
+
+
+def set_kicad_lib_root(path):
+    """Dossier racine des librairies d'empreintes KiCad (ex. clone de kicad-footprints)."""
+    global _KICAD_LIB_ROOT
+    _KICAD_LIB_ROOT = path
+
+
+def kicad_lib_root():
+    return _KICAD_LIB_ROOT
 
 
 class BoardProject:
@@ -81,13 +95,32 @@ class BoardProject:
 
     # --- wrappers qui résolvent les objets avant délégation ---
 
-    def place(self, ref, *a, footprint=None, **kw):
-        return self.state.place(self.resolve_ref(ref), *a,
-                                footprint=self._resolve_footprint(footprint), **kw)
+    def _footprint_for(self, ref, footprint):
+        """Footprint explicite, ou chargée depuis la librairie KiCad du composant."""
+        if footprint is not None:
+            return self._resolve_footprint(footprint)
+        from ..core.component import Component
+        if isinstance(ref, Component) and getattr(ref, "footprint", None):
+            from .kicad_lib import footprint_from_component
+            raw = footprint_from_component(ref, kicad_lib_root())
+            return self._resolve_footprint(raw)
+        return None
 
-    def preplace(self, ref, *a, footprint=None, **kw):
-        return self.state.preplace(self.resolve_ref(ref), *a,
-                                    footprint=self._resolve_footprint(footprint), **kw)
+    def place(self, ref, x=None, y=None, rot=None, angle=None, footprint=None, **kw):
+        if angle is not None:
+            rot = angle
+        if rot is None:
+            rot = 0
+        return self.state.place(self.resolve_ref(ref), x, y, rot=rot,
+                                footprint=self._footprint_for(ref, footprint), **kw)
+
+    def preplace(self, ref, x=None, y=None, rot=None, angle=None, footprint=None, **kw):
+        if angle is not None:
+            rot = angle
+        if rot is None:
+            rot = 0
+        return self.state.preplace(self.resolve_ref(ref), x, y, rot=rot,
+                                    footprint=self._footprint_for(ref, footprint), **kw)
 
     def fix_component(self, ref, *a, **kw):
         return self.state.fix_component(self.resolve_ref(ref), *a, **kw)
@@ -106,11 +139,17 @@ class BoardProject:
 
     def auto_place(self, footprints=None, **kw):
         from .placement import auto_place as _ap
-        fps = None
-        if footprints:
-            fps = {self.resolve_ref(r): self._resolve_footprint(f)
-                   for r, f in footprints.items()}
-        return _ap(self.state, self.schematic, footprints=fps, **kw)
+        placed = self.state.data["placement"]
+        fixed = self.state.data["constraints"]["fixed_components"]
+        fps = {}
+        for c in self.schematic.components:
+            ref = c.designator
+            if ref in placed or ref in fixed:
+                continue  # déjà placé (ex. preplace)
+            f = (footprints or {}).get(c, (footprints or {}).get(ref))
+            if f or getattr(c, "footprint", None):
+                fps[ref] = self._footprint_for(c, f)
+        return _ap(self.state, self.schematic, footprints=fps or None, **kw)
 
     def route(self, net, grid_mm=0.1):
         """Route un net (A* + vias), journalisé."""
