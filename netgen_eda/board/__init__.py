@@ -12,4 +12,6 @@ from .drc import (
 from .render import render_svg
 from .router import astar_route, connect_net
 from .gerber import write_gerber
+from .planes import auto_planes, in_region, region_of
+from .core_schematic import power_plans
 from .agent import BoardAgent, apply_patch, default_llm, extract_patch

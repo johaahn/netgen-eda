@@ -1,0 +1,99 @@
+# Spécification — Génération de PCB (module `netgen_eda.board`)
+
+Exigences fonctionnelles et de vérification pour la chaîne **schéma → placement →
+routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateur.
+
+## 1. Principes directeurs
+
+- **Le LLM propose, la librairie dispose** : le LLM (via LangChain/MCP ou tout
+  callable) renvoie des *patchs JSON* ; `BoardState` applique, journalise et
+  vérifie. La source de vérité est le fichier JSON d'état + l'historique.
+- **Déterminisme** : état identique → Gerber identique (golden tests).
+- **Rejouabilité** : le JSON d'état est indépendant du script de schéma ; chaque
+  étage reprend là où il s'est arrêté (pas de reprise à zéro).
+
+## 2. État de carte (`BoardState`, JSON)
+
+- Sections : `board` (taille, couches, classe IPC), `constraints` (composants
+  figés, zones interdites), `rules`, `planes`, `placement`, `routing`, `drc`,
+  `checkpoints`, `snapshots`, `history`.
+- Routage par net : segments `{from, to, layer, width_mm}`, vias
+  `{x, y, drill_mm, pad_mm}` ; unités mm, grille 0,1 mm, couches `top`/`bottom`.
+- **Historique annulable** : chaque mutation journalisée avec son inverse →
+  `undo()`, `revert_to(seq)`, `remove_segment(net, i)` / `remove_net(net)` pour
+  refaire une piste autrement, `move`/`rotate` (ex. tourner un composant de 90°
+  en cours de routage), `checkpoint(name)`/`restore(name)`.
+
+## 3. Règles de conception (style KiCad/Allegro)
+
+- Classe **IPC** globale (1/2/3) : clearance, largeur de piste, via (perçage/pad).
+- **Net classes nommées** (`add_net_class`, `assign_net_class`) : surchargent
+  clearance/largeur/via par net ; **règles custom** à patterns fnmatch
+  (`add_custom_rule`, ex. `HV*`) ; **same-net spacing**.
+- Toutes les règles sont journalisées (undoable) et appliquées par le DRC.
+
+## 4. DRC déterministe (`run_drc`)
+
+- Géométrie : contour de carte, non-recouvrement + clearance des composants
+  (bounding box pivotée selon `rot`), zones interdites, largeur de piste,
+  perçage/pad de via, clearance inter-nets (même couche) — le tout résolu par
+  net via les net classes et règles custom.
+- **Continuité** : union-find pads ↔ segments ↔ vias ↔ plans ; tout pad d'un
+  net doit être dans la même composante (`net_connectivity`) ; net de la
+  netlist sans cuivre ni plan → `net_routed` (`expected_nets`).
+- **Plans** : `plane_outline`, `plane_overlap` (deux plans de nets différents
+  sur la même couche ne doivent pas se chevaucher, clearance incluse).
+- Dérogations explicites : `waive(rule, ref=, net=)`.
+
+## 5. Plans (alimentations / masses)
+
+- `add_plane(name, net, layer, region=None, clearance_mm=None)` ; région = rectangle
+  ou carte entière. `auto_planes(state, schematic)` déduit les plans des rails
+  déclarés par `set_power(voltage, plan=...)` dans le schéma.
+- Un plan connecte les pads de son net (bonne couche, dans la région) et les
+  vias s'y trouvant — aucun segment nécessaire pour un rail servi par plan.
+- Le routeur traite le plan comme conducteur pour son net, obstacle pour les autres.
+- **Partitions isolées** (ex. isolation USB par ADuM) : chaque partition a son
+  plan propre ; le DRC interdit tout chevauchement entre plans de nets différents
+  de part et d'autre de la barrière d'isolation.
+
+## 6. Routage
+
+- **Déterministe** : `astar_route` (A* sur grille 8 directions, vias avec
+  coût, sans couper les coins, obstacles = boîtiers + keep-out + pistes et plans
+  des autres nets) ; `connect_net(state, net)` relie tous les pads d'un net,
+  chaque segment journalisé (undoable).
+- **LLM** : `BoardAgent` (LangChain optionnel via `default_llm`, tout callable
+  accepté) boucle prompt → patch JSON → `apply_patch` → DRC par étage
+  (`run_stage("placement"|"routing")`), checkpoint auto si DRC clean.
+
+## 7. Rendu visuel et analyse d'image
+
+- `render_svg(state, path)` : SVG stdlib (contour, keep-out, plans, composants,
+  pistes par couche, vias).
+- `BoardAgent.vision_check(image_path, question)` : envoie le rendu à un modèle
+  vision pour contrôle croisé (SVG → PNG si besoin).
+
+## 8. Export Gerber (`write_gerber`)
+
+- RS-274X : `F.Cu.gbr`, `B.Cu.gbr`, `Edge.Cuts.gbr` (mm, format 4.6, apertures
+  circulaires, contour fermé). Déterministe. `check=True` refuse l'export si
+  le DRC a des violations.
+- Validation : golden files + **re-parse indépendant des Gerber** (connectivité
+  recalculée depuis le cuivre exporté) — voir `tests/test_e2e.py`.
+
+## 9. Scénarios de test exigés
+
+- **MCU + ADC + chaîne analogique** (`TestPlanesMCU`) : plans propres VDD
+  (digital), VDDA (ADC et FEC), AGND ; connexions via plans sans pistes ;
+  chevauchement de plans détecté ; le routeur évite les plans des autres nets.
+- **Isolation USB (ADuM)** (`TestPlanesUSBIsolation`) : partitions primaire/secondaire
+  avec plans GND/GND_ISO disjoints (barrière d'isolation) ; tout chevauchement
+  de part et d'autre de la barrière est une violation.
+- E2E (`tests/test_e2e.py`) : filtre RC de `examples/` → routage A* → DRC 0
+  violation → Gerber → re-parse → continuité retrouvée dans le cuivre exporté.
+
+## 10. Extensions prévues
+
+Export ODB++/IPC-2581, push-and-shove complet, paires différentielles,
+teardrops, zones avec thermal reliefs, échange Specctra DSN avec routeurs externes.

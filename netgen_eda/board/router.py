@@ -2,6 +2,7 @@ import heapq
 import math
 
 from .drc import _bbox, _pad_positions, _seg_of, _point_seg_dist, class_rules, clearance_between, ipc_rules
+from .planes import region_of
 
 _DIRS = [
     (1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0),
@@ -52,6 +53,15 @@ def _obstacle_grid(state, net, grid_mm):
 
     for zone in state.data["constraints"]["keep_out"]:
         mark_box(zone["x0"], zone["y0"], zone["x1"], zone["y1"], clearance)
+
+    # un plan est obstacle pour les autres nets, conducteur pour le sien
+    for pname, plane in state.data.get("planes", {}).items():
+        if net is not None and plane["net"] == net:
+            continue
+        x0, y0, x1, y1 = region_of(plane, board)
+        c = float(plane.get("clearance_mm", clearance))
+        layer_i = 0 if plane.get("layer", "bottom") == "top" else 1
+        mark_box(x0, y0, x1, y1, c, layers=(layer_i,))
 
     for name, entry in state.data["routing"]["nets"].items():
         if name == net:

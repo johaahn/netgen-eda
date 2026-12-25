@@ -2,6 +2,8 @@ import fnmatch
 import math
 from dataclasses import asdict, dataclass
 
+from .planes import in_region, region_of
+
 # Règles géométriques par classe IPC (inspirées d'IPC-2221, valeurs par défaut
 # ajustables). Classe 3 = haute densité (spécifications plus serrées).
 IPC_CLASSES = {
@@ -243,6 +245,15 @@ def _check_connectivity(state, expected_nets):
             continue
         entry = nets.get(name, {"segments": [], "vias": []})
         uf = _UnionFind()
+        # un plan connecte les pads de son net (bonne couche, dans la région)
+        for pname, plane in state.data.get("planes", {}).items():
+            if plane["net"] != name:
+                continue
+            region = region_of(plane, state.data["board"])
+            pnode = ("plane", pname)
+            for k, pad in enumerate(pads):
+                if pad["layer"] == plane["layer"] and in_region(region, pad["x"], pad["y"]):
+                    uf.union(f"p{k}", pnode)
         endpoints = []  # (node, (x, y), layer, demi-largeur)
         for i, seg in enumerate(entry.get("segments", [])):
             a, b = _seg_of(seg)
@@ -252,12 +263,30 @@ def _check_connectivity(state, expected_nets):
             endpoints.append((f"s{i}a", a, layer, w / 2))
             endpoints.append((f"s{i}b", b, layer, w / 2))
         _union_touching_endpoints(uf, endpoints)
+        # les segments du net qui touchent la région d'un de ses plans s'y connectent
+        for pname, plane in state.data.get("planes", {}).items():
+            if plane["net"] != name:
+                continue
+            region = region_of(plane, state.data["board"])
+            for node, (ex, ey), el, hw in endpoints:
+                if el == plane["layer"] and in_region(region, ex, ey):
+                    uf.union(node, ("plane", pname))
         for j, via in enumerate(entry.get("vias", [])):
             radius = float(via.get("pad_mm", 0.6)) / 2
             vx, vy = float(via["x"]), float(via["y"])
             for node, (ex, ey), _layer, half_w in endpoints:
                 if math.hypot(ex - vx, ey - vy) <= radius + half_w + _EPS:
                     uf.union(f"v{j}", node)
+            # un via sur un pad de son net connecte le pad
+            for k, pad in enumerate(pads):
+                if math.hypot(pad["x"] - vx, pad["y"] - vy) <= pad["size_mm"] / 2 + radius + _EPS:
+                    uf.union(f"p{k}", f"v{j}")
+            # un via dans la région d'un plan de son net s'y connecte (2 couches)
+            for pname, plane in state.data.get("planes", {}).items():
+                if plane["net"] != name:
+                    continue
+                if in_region(region_of(plane, state.data["board"]), vx, vy):
+                    uf.union(f"v{j}", ("plane", pname))
         for k, pad in enumerate(pads):
             for node, (ex, ey), layer, half_w in endpoints:
                 if layer != pad["layer"]:
@@ -280,7 +309,10 @@ def _check_connectivity(state, expected_nets):
                 )
             )
 
+    plane_nets = {p["net"] for p in state.data.get("planes", {}).values()}
     for name in expected_nets or []:
+        if name in plane_nets:
+            continue  # servi par un plan cuivre
         entry = state.data["routing"]["nets"].get(name)
         if entry is None or not entry.get("segments"):
             violations.append(
@@ -468,6 +500,42 @@ def run_drc(state, expected_nets=None):
                             net=name,
                         )
                     )
+
+    # plans : contour de carte + anti-chevauchement entre nets différents
+    planes = state.data.get("planes", {})
+    plane_boxes = {}
+    for pname, plane in planes.items():
+        x0, y0, x1, y1 = region_of(plane, board)
+        if x0 < -_EPS or y0 < -_EPS or x1 > width_mm + _EPS or y1 > height_mm + _EPS:
+            violations.append(
+                Violation(
+                    type="bounds",
+                    message=f"plan {pname} hors du contour de carte",
+                    rule="plane_outline",
+                    net=plane["net"],
+                )
+            )
+        plane_boxes[pname] = (x0, y0, x1, y1, plane)
+    pnames = sorted(planes)
+    for i, na in enumerate(pnames):
+        for nb in pnames[i + 1 :]:
+            pa, pb = planes[na], planes[nb]
+            if pa["layer"] != pb["layer"] or pa["net"] == pb["net"]:
+                continue
+            dist = _box_distance(plane_boxes[na][:4], plane_boxes[nb][:4])
+            c = max(
+                float(pa.get("clearance_mm", clearance)),
+                float(pb.get("clearance_mm", clearance)),
+            )
+            if dist < c - _EPS:
+                violations.append(
+                    Violation(
+                        type="plane_overlap",
+                        message=f"plans {na} ({pa['net']}) et {nb} ({pb['net']}) se chevauchent sur {pa['layer']} : {dist:.3f} mm < {c} mm",
+                        rule="plane_overlap",
+                        net=pb["net"],
+                    )
+                )
 
     violations.extend(_check_connectivity(state, expected_nets))
     waivers = state.data["drc"]["waivers"]

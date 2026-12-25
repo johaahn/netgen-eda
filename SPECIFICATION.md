@@ -741,3 +741,11 @@ Pipeline complet testé : BoardState (ex. filtre RC de `examples/`) -> `connect_
 **re-parse indépendant des fichiers Gerber** (mini-parseur RS-274X) -> vérification que
 chaque pad est flashé aux bonnes coordonnées et que la continuité de chaque net est
 retrouvée dans le cuivre exporté (union-find sur flashs + draws + vias, 2 couches).
+
+### 12.7 Plans (alimentations/masses)
+
+- `add_plane(name, net, layer, region=None, clearance_mm=None)` ; `auto_planes(state, schematic)`
+  déduit les plans des rails `set_power(..., plan=...)`. Les plans de nets différents sur la
+  même couche ne doivent pas se chevaucher (DRC `plane_overlap`) — exigence clé pour les
+  partitions isolées (ex. USB/ADuM). Un plan connecte les pads/vias de son net dans sa région.
+- Document de specs complet : `SPECIFICATION_BOARD.md`.

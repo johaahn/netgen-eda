@@ -499,3 +499,140 @@ class TestGerber(unittest.TestCase):
             with open(os.path.join(d, "F.Cu.gbr"), encoding="utf-8") as f:
                 top = f.read()
             self.assertIn("X12000000Y9000000D03", top)  # via flashé aussi en top
+
+
+class TestPlanesMCU(unittest.TestCase):
+    """MCU en alim digitale + ADC + chaîne de conditionnement analogique :
+    chaque domaine a son plan propre (VDD / VDDA / AGND), sans chevauchement."""
+
+    def _board(self):
+        state = make_state(width_mm=60, height_mm=40, ipc_class="2")
+        state.add_plane("AGND", "GND", layer="bottom")  # plan de masse pleine carte
+        state.add_plane("VDD", "VDD", layer="top",
+                        region={"x0": 0, "y0": 20, "x1": 29.5, "y1": 40})
+        state.add_plane("VDDA", "VDDA", layer="top",
+                        region={"x0": 30.5, "y0": 20, "x1": 60, "y1": 40},
+                        clearance_mm=0.5)
+        mcu = {"w_mm": 10, "h_mm": 10, "pads": [
+            {"net": "VDD", "x": -3, "y": -3, "size_mm": 1.0},
+            {"net": "VDDA", "x": 3, "y": -3, "size_mm": 1.0},
+            {"net": "GND", "x": 0, "y": 3, "size_mm": 1.0},
+        ]}
+        state.place("U1", 28, 30, layer="top", footprint=mcu)
+        decoupling = {"w_mm": 2, "h_mm": 1, "pads": [
+            {"net": "VDD", "x": -0.5, "y": 0, "size_mm": 0.8},
+            {"net": "GND", "x": 0.5, "y": 0, "size_mm": 0.8},
+        ]}
+        state.place("C1", 8, 25, layer="top", footprint=decoupling)
+        # ADC + FEC (front-end analogique) sur le plan VDDA
+        adc = {"w_mm": 6, "h_mm": 6, "pads": [
+            {"net": "VDDA", "x": -2, "y": 0, "size_mm": 1.0},
+            {"net": "GND", "x": 2, "y": 0, "size_mm": 1.0},
+        ]}
+        state.place("U2", 45, 30, layer="top", footprint=adc)
+        state.place("U3", 52, 30, layer="top", footprint=adc)  # FEC
+        # vias de descente vers le plan de masse AGND (bottom) pour chaque pad GND
+        state.route_net("GND", vias=[
+            {"x": 28, "y": 33, "drill_mm": 0.3, "pad_mm": 0.6},
+            {"x": 8.5, "y": 25, "drill_mm": 0.3, "pad_mm": 0.6},
+            {"x": 47, "y": 30, "drill_mm": 0.3, "pad_mm": 0.6},
+            {"x": 54, "y": 30, "drill_mm": 0.3, "pad_mm": 0.6},
+        ])
+        return state
+
+    def test_planes_follow_power_rails_and_connect_pads(self):
+        state = self._board()
+        violations = run_drc(state, expected_nets=["VDD", "VDDA", "GND"])
+        # VDD : pads de U1 et C1 reliés via le plan VDD (aucun segment nécessaire)
+        # VDDA : pads de U2 et U3 reliés via le plan VDDA ; GND via AGND (bottom)
+        self.assertEqual(violations, [], f"violations: {violations}")
+
+    def test_overlapping_planes_detected(self):
+        state = self._board()
+        state.add_plane("VDD2", "VDD2", layer="top",
+                        region={"x0": 25, "y0": 20, "x1": 35, "y1": 40})
+        violations = run_drc(state)
+        self.assertTrue(any(v.rule == "plane_overlap" for v in violations))
+        state.undo()
+        self.assertFalse(any(v.rule == "plane_overlap" for v in run_drc(state)))
+
+    def test_router_avoids_other_net_plane(self):
+        from netgen_eda.board import astar_route
+        state = self._board()
+        # route un signal de (5,10) à (55,10) en top : doit passer sous les plans
+        # (les plans top couvrent y>=20, la route reste en y<20 -> pas de via)
+        result = astar_route(state, (5, 10), (55, 10), net="SIG", grid_mm=0.5)
+        self.assertIsNotNone(result)
+        for seg in result["segments"]:
+            self.assertEqual(seg["layer"], "top")
+            self.assertLess(max(seg["from"][1], seg["to"][1]), 20 - 0.2)
+
+
+class TestPlanesUSBIsolation(unittest.TestCase):
+    """Carte avec isolation USB (ADuM) : deux partitions isolées, chacune son
+    plan de masse propre ; les plans ne doivent pas se chevaucher."""
+
+    def _board(self):
+        state = make_state(width_mm=60, height_mm=40, ipc_class="2")
+        state.add_plane("GND", "GND", layer="bottom",
+                        region={"x0": 0, "y0": 0, "x1": 28, "y1": 40})
+        state.add_plane("GND_ISO", "GND_ISO", layer="bottom",
+                        region={"x0": 32, "y0": 0, "x1": 60, "y1": 40}, clearance_mm=3.0)
+        adum = {"w_mm": 8, "h_mm": 6, "pads": [
+            {"net": "GND", "x": -3, "y": -2, "size_mm": 1.0},
+            {"net": "GND_ISO", "x": 3, "y": -2, "size_mm": 1.0},
+            {"net": "VDD", "x": -3, "y": 2, "size_mm": 1.0},
+            {"net": "VDD_ISO", "x": 3, "y": 2, "size_mm": 1.0},
+        ]}
+        state.place("U1", 30, 20, layer="top", footprint=adum)  # ADuM sur la barrière
+        return state
+
+    def test_isolated_partitions_clean(self):
+        state = self._board()
+        violations = run_drc(state)
+        self.assertFalse(any(v.rule == "plane_overlap" for v in violations))
+
+    def test_overlap_across_isolation_barrier_detected(self):
+        state = self._board()
+        # décale le plan isolé sur la barrière : chevauchement avec le plan primaire
+        state.add_plane("GND_ISO", "GND_ISO", layer="bottom",
+                        region={"x0": 25, "y0": 0, "x1": 60, "y1": 40}, clearance_mm=3.0)
+        violations = run_drc(state)
+        overlaps = [v for v in violations if v.rule == "plane_overlap"]
+        self.assertTrue(overlaps)
+        self.assertIn("GND", overlaps[0].message)
+        self.assertIn("GND_ISO", overlaps[0].message)
+
+
+class TestAutoPlanes(unittest.TestCase):
+    def test_auto_planes_from_schematic(self):
+        from netgen_eda import Component, IO, IOType, new_schematic
+        from netgen_eda.board import auto_planes
+        from netgen_eda.components.passives import Resistor
+
+        class USBConn(Component):
+            ref_prefix = "J"
+
+            def __init__(self):
+                super().__init__(ios=[
+                    IO("VBUS", IOType.POWER, number="1"),
+                    IO("GND", IOType.GROUND, number="2"),
+                    IO("D", IOType.PASSIVE, number="3"),
+                ])
+
+        sch = new_schematic("usb_test")
+        j = USBConn()
+        j.VBUS.set_power(5.0, plan="usb", current_limit=500)
+        j.GND.set_power(0.0, plan="main")
+        j.VBUS = "VBUS"
+        j.GND = "GND"
+        r = Resistor()
+        j.D = r.pin1
+        r.pin2 = "SIG"
+
+        state = make_state(width_mm=40, height_mm=30)
+        created = auto_planes(state, sch, layer="bottom")
+        nets = {p["net"] for p in created}
+        self.assertEqual(nets, {"VBUS", "GND"})
+        self.assertEqual(state.data["planes"]["usb"]["net"], "VBUS")
+        self.assertEqual(state.data["planes"]["main"]["net"], "GND")

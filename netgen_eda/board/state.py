@@ -33,6 +33,7 @@ class BoardState:
             "routing": {"nets": {}},
             "drc": {"violations": [], "waivers": []},
             "rules": {"net_classes": {"default": {}}, "net_class_of": {}, "custom_rules": []},
+            "planes": {},
             "checkpoints": [],
             "snapshots": {},
             "history": [],
@@ -130,6 +131,11 @@ class BoardState:
                 rules = self.data["rules"]["custom_rules"]
                 if op["index"] < len(rules):
                     rules.pop(op["index"])
+            elif kind == "plane":
+                if op["value"] is None:
+                    self.data["planes"].pop(op["name"], None)
+                else:
+                    self.data["planes"][op["name"]] = op["value"]
             else:
                 raise ValueError(f"BoardState: opération d'annulation inconnue: {kind}")
 
@@ -413,6 +419,33 @@ class BoardState:
             [{"op": "custom_rule", "index": len(rules) - 1}],
         )
         return rule
+
+    # ------------------------------------------------------------------
+    # plans (plans de masse / d'alimentation)
+    # ------------------------------------------------------------------
+
+    def add_plane(self, name, net, layer="bottom", region=None, clearance_mm=None):
+        """Déclare un plan cuivre (ex. plan de masse d'une partition isolée).
+
+        `region` = {"x0","y0","x1","y1"} en mm, ou None = carte entière.
+        Deux plans de nets différents sur la même couche ne doivent pas se
+        chevaucher (vérifié par le DRC, règle `plane_overlap`).
+        """
+        plane = {"net": net, "layer": layer}
+        if region is not None:
+            plane["region"] = {k: float(region[k]) for k in ("x0", "y0", "x1", "y1")}
+        if clearance_mm is not None:
+            plane["clearance_mm"] = float(clearance_mm)
+        planes = self.data["planes"]
+        old = copy.deepcopy(planes.get(name))
+        planes[name] = plane
+        self._log(
+            "add_plane",
+            "planes",
+            {"name": name, "net": net, "layer": layer},
+            [{"op": "plane", "name": name, "value": old}],
+        )
+        return plane
 
     # ------------------------------------------------------------------
     # DRC : résultats et dérogations
