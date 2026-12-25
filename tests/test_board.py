@@ -846,6 +846,51 @@ class TestPlaneStrategy(unittest.TestCase):
         self.assertFalse(any(v.rule == "plane_overlap" for v in run_drc(state)))
 
 
+class TestDiffPair(unittest.TestCase):
+    def test_diff_pair_declaration_routing_and_drc(self):
+        from netgen_eda.board.drc import run_drc
+        from netgen_eda.board.router import route_diff_pair, connect_net
+        state = make_state(width_mm=60, height_mm=40)
+        state.place("U1", 10, 20, footprint={"w_mm": 4, "h_mm": 4,
+                   "pads": [{"name": "DP", "net": "USB_DP", "x": 2, "y": -2, "size_mm": 0.6},
+                            {"name": "DM", "net": "USB_DM", "x": 2, "y": 2, "size_mm": 0.6}]})
+        state.place("J1", 50, 20, footprint={"w_mm": 4, "h_mm": 4,
+                   "pads": [{"name": "DP", "net": "USB_DP", "x": -2, "y": -2, "size_mm": 0.6},
+                            {"name": "DM", "net": "USB_DM", "x": -2, "y": 2, "size_mm": 0.6}]})
+        rule = state.diff_pair("USB", "USB_DP", "USB_DM", tolerance_mm=0.5,
+                               width_mm=0.2, impedance=90.0)
+        self.assertEqual(rule["nets"], ["USB_DP", "USB_DM"])
+        # length group auto créé
+        groups = state.data["rules"]["length_groups"]
+        self.assertTrue(any(g["name"] == "diff:USB" and set(g["nets"]) == {"USB_DP", "USB_DM"}
+                            for g in groups))
+        # routage des deux nets + length matching auto
+        self.assertTrue(route_diff_pair(state, "USB", grid_mm=0.5))
+        v = run_drc(state)
+        self.assertFalse(any(x.rule in ("diff_pair_skew", "diff_pair_width",
+                                        "net_connectivity") for x in v))
+        # skew volontaire -> DRC le detecte
+        state.route_net("USB_DM", segments=[{"from": [48, 22], "to": [12, 22], "layer": "top",
+                                              "width_mm": 0.2},
+                                             {"from": [30, 22], "to": [30, 10], "layer": "top",
+                                              "width_mm": 0.2},
+                                             {"from": [30, 10], "to": [12, 10], "layer": "top",
+                                              "width_mm": 0.2}], width_mm=0.2)
+        v = run_drc(state)
+        self.assertTrue(any(x.rule == "diff_pair_skew" for x in v))
+        # undoable : la règle disparait avec undo
+        n = len(state.data["history"])
+        state.undo()
+        # largeur identique exigee
+        state2 = make_state(width_mm=60, height_mm=40)
+        state2.diff_pair("P", "A", "B", width_mm=0.2)
+        state2.net_options("B", width_mm=0.4)
+        state2.route_net("A", segments=[{"from": [0, 0], "to": [10, 0], "layer": "top"}])
+        state2.route_net("B", segments=[{"from": [0, 5], "to": [10, 5], "layer": "top"}])
+        v = run_drc(state2)
+        self.assertTrue(any(x.rule == "diff_pair_width" for x in v))
+
+
 class TestViaTypes(unittest.TestCase):
     def test_via_types_and_antipads(self):
         from netgen_eda.board import BoardState

@@ -149,6 +149,17 @@ class BoardProject:
     def net_options(self, net, **kw):
         return self.state.net_options(self.resolve_net(net), **kw)
 
+    def diff_pair(self, name, net_p, net_m, **kw):
+        """Déclare une paire différentielle entre deux nets (objets Net/PinRef
+        ou noms) : length matching auto + DRC skew/largeur."""
+        return self.state.diff_pair(name, self.resolve_net(net_p),
+                                    self.resolve_net(net_m), **kw)
+
+    def route_diff_pair(self, name, grid_mm=0.1):
+        """Route les deux nets de la paire puis length-matche (trombone)."""
+        from .router import route_diff_pair as _rdp
+        return _rdp(self.state, name, grid_mm=grid_mm)
+
     def route(self, net, grid_mm=0.1):
         return connect_net(self.state, self.resolve_net(net), grid_mm=grid_mm)
 

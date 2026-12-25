@@ -501,6 +501,36 @@ class BoardState:
         self._log("net_options", "rules", {"net": net, **opts}, undo_ops)
         return opts
 
+    def diff_pair(self, name, net_p, net_m, tolerance_mm=0.25, spacing_mm=None,
+                  width_mm=None, impedance=None):
+        """Déclare une paire différentielle (ex. USB DP/DM), journalisée.
+
+        - crée une règle custom kind="diff_pair" (vérifiée par le DRC :
+          skew intra-paire et largeur identique)
+        - crée un groupe de length matching "diff:<name>" sur les deux nets
+        - applique width_mm / impedance aux deux nets si fournis
+        """
+        rule = {"name": name, "kind": "diff_pair", "nets": [net_p, net_m],
+                "tolerance_mm": float(tolerance_mm)}
+        if spacing_mm is not None:
+            rule["spacing_mm"] = float(spacing_mm)
+        rules = self.data["rules"]["custom_rules"]
+        rules.append(rule)
+        self._log(
+            "add_custom_rule",
+            "rules",
+            rule,
+            [{"op": "custom_rule", "index": len(rules) - 1}],
+        )
+        self.add_length_group(f"diff:{name}", [net_p, net_m], tolerance_mm)
+        if width_mm is not None:
+            self.net_options(net_p, width_mm=width_mm)
+            self.net_options(net_m, width_mm=width_mm)
+        if impedance is not None:
+            self.net_options(net_p, impedance=impedance)
+            self.net_options(net_m, impedance=impedance)
+        return rule
+
     def add_length_group(self, name, nets, tolerance_mm=0.5):
         """Groupe de signaux à longueur de piste égale (length matching).
 

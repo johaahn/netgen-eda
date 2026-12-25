@@ -88,6 +88,26 @@ def connect_net(state, net, grid_mm=0.1, max_attempts=50):
     return len(set(components())) == 1
 
 
+def route_diff_pair(state, name, grid_mm=0.1):
+    """Route une paire différentielle déclarée via `diff_pair(name, P, M)` :
+    route P puis M (les pistes de P servent d'obstacles à M), puis
+    length-matche le plus court avec un trombone. Retourne True si les
+    deux nets sont fully connectés."""
+    from .drc import net_length_mm
+    rule = next((r for r in state.data["rules"]["custom_rules"]
+                 if r.get("kind") == "diff_pair" and r.get("name") == name), None)
+    if rule is None:
+        raise ValueError(f"paire différentielle inconnue: {name!r}")
+    net_p, net_m = rule["nets"]
+    ok_p = connect_net(state, net_p, grid_mm=grid_mm)
+    ok_m = connect_net(state, net_m, grid_mm=grid_mm)
+    lp, lm = net_length_mm(state, net_p), net_length_mm(state, net_m)
+    tol = float(rule.get("tolerance_mm", 0.25))
+    if lp > 0 and lm > 0 and abs(lp - lm) > tol:
+        add_trombone(state, net_p if lp < lm else net_m, abs(lp - lm))
+    return ok_p and ok_m
+
+
 def add_trombone(state, net, extra_mm, amplitude_mm=1.0):
     """Allonge un net d'environ `extra_mm` par un zigzag (trombone) inséré
     au milieu de son plus long segment. Journalisé (undoable)."""
