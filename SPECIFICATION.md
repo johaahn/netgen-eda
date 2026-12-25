@@ -654,3 +654,28 @@ Vérifications d'usage (alimentations) :
 
 - Un `Net` connecte au minimum 2 broches ; les nets à 1 broche sont des nets nommés orphelins.
 - Extensions possibles : bus, feuilles hiérarchiques, export KiCad/EasyEDA, calcul automatique des fc d'un filtre.
+
+## 12. État de carte, historique et DRC géométrique (module `board`)
+
+Le module `netgen_eda.board` gère la **géométrie de la carte** (placement, routage)
+dans un fichier JSON indépendant du script de schéma (`BoardState`), rejouable à
+chaque exécution pour ne reprendre que l'étage courant.
+
+- `BoardState(path)` : charge/sauvegarde l'état (`board`, `constraints`, `placement`,
+  `routing`, `drc`, `checkpoints`, `history`).
+- Contraintes de départ : `set_board(w, h, layers, ipc_class)`, `fix_component(ref, x, y, rot)`,
+  `add_keep_out(...)`.
+- Placement : `place / move / rotate / unplace` (ex. tourner un composant de 90° pour
+  router sur les deux couches) ; `rotate` échange la bounding box à 90/270°.
+- Routage : `route_net / add_segment / remove_segment / add_via / remove_via / remove_net`
+  (pour refaire une piste autrement) ; chaque segment a un `layer` (`top`/`bottom`).
+- **Historique** : chaque mutation est journalisée avec son inverse → `undo()`,
+  `revert_to(seq)`, plus `checkpoint(name)` / `restore(name)`.
+- DRC géométrique déterministe : `run_drc(state)` vérifie contour de carte,
+  non-recouvrement + clearance des composants, zones interdites, largeur de piste,
+  perçage/pad de via et clearance entre pistes de nets différents sur la même couche,
+  selon la **classe IPC** (`IPC_CLASSES` : 1/2/3). Dérogations explicites via
+  `state.waive(rule, ref=..., net=...)`. Les violations se stockent avec
+  `state.record_violations(...)`.
+- Rôle du LLM (orchestrateur externe, ex. MCP) : il **propose** des patchs JSON
+  (placement/routage) ; la librairie **applique, journalise et vérifie** (DRC).
