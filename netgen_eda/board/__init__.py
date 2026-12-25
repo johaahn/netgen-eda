@@ -12,10 +12,14 @@ from .drc import (
 )
 from .render import render_svg
 from .router import add_trombone, astar_route, connect_net
-from .gerber import write_gerber
+from .gerber_export import write_gerber
 from .impedance import microstrip_impedance, stackup_of, width_for_impedance
 from .planes import auto_planes, in_region, region_of
 from .core_schematic import power_plans
 from .agent import BoardAgent, apply_patch, default_llm, extract_patch
-from .project import BoardProject, project
-from .placement import auto_place
+from .project import BoardProject, board, current_board, project
+
+
+def __getattr__(name):
+    # délégation vers la carte du contexte courant : preplace(...), route_all(), ...
+    return getattr(current_board(), name)

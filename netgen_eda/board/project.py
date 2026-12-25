@@ -16,7 +16,7 @@ Usage dans le script de conception (même fichier, contexte courant) :
 """
 
 from .drc import run_drc
-from .gerber import write_gerber
+from .gerber_export import write_gerber
 from .planes import auto_planes
 from .router import connect_net
 from .state import BoardState
@@ -69,3 +69,25 @@ class BoardProject:
 
 def project(schematic, path="board_state.json", **board_kwargs):
     return BoardProject(schematic, path=path, **board_kwargs)
+
+
+_current = None
+
+
+def board(path="board_state.json", **board_kwargs):
+    """Crée (ou recharge) la carte du contexte courant (schéma courant).
+
+    Aucun schéma en parallèle : comme `new_schematic()`/`display()`, on travaille
+    sur le schéma courant. Les appels suivants (`preplace`, `auto_place`,
+    `route_all`, `check`, `gerber`, ...) visent cette carte via le module.
+    """
+    global _current
+    from ..core.schematic import current_schematic
+    _current = BoardProject(current_schematic(), path=path, **board_kwargs)
+    return _current
+
+
+def current_board():
+    if _current is None:
+        raise RuntimeError("aucune carte courante : appelez d'abord board(...) après new_schematic(...)")
+    return _current

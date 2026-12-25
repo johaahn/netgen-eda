@@ -139,3 +139,12 @@ Exemple complet : `examples/rc_filter_bnc_board.py` (schéma + carte + `route_al
   — dispatche vers largeur de piste, règle custom de clearance, règle d'impédance,
   groupe de length matching (créé si besoin) et plan cuivre. `class_rules` fusionne
   net class + options par net ; tout est journalisé (undoable).
+
+## 15. Contexte courant (pas de variable)
+
+Comme `new_schematic()`/`display()` pour le schéma, la carte a son **contexte courant** :
+`brd.board("board.json", width_mm=..., height_mm=...)` crée/recharge la carte du schéma
+courant (dernier créé ; on peut aussi passer le schematic en keyword via `project(sch, ...)`).
+Ensuite, plus de variable : `brd.preplace(...)`, `brd.auto_place(...)`, `brd.route_all()`,
+`brd.check()`, `brd.gerber(...)`, `brd.net_options(...)`... visent la carte courante
+(délégation de `netgen_eda.board` vers `current_board()`).

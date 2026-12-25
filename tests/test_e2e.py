@@ -206,7 +206,8 @@ class TestAutoPlace(unittest.TestCase):
     def test_auto_place_rc_filter(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
         from netgen_eda import new_schematic
-        from netgen_eda.board import BoardState, auto_place, run_drc
+        from netgen_eda.board import BoardState, run_drc
+        from netgen_eda.board.placement import auto_place
         from userlib.connectors import BNC
         from userlib.parts import Capacitor0603_100n, Resistor0603_10k
         sch = new_schematic("rc_auto")
