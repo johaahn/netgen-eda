@@ -51,12 +51,14 @@ b.auto_place(footprints={"R1": r_fp, "C1": c_fp})    # R1/C1 placés automatique
 
 # plan de masse pleine carte (GND déclaré dans le schéma)
 b.add_plane("AGND", "GND", layer="bottom")
-# vias de descente des pads GND (top) vers le plan AGND (bottom)
-b.state.route_net("GND", vias=[
-    {"x": 5, "y": 18, "drill_mm": 0.3, "pad_mm": 0.6},
-    {"x": 45, "y": 18, "drill_mm": 0.3, "pad_mm": 0.6},
-    {"x": 32.95, "y": 20, "drill_mm": 0.3, "pad_mm": 0.6},
-])
+# vias de descente des pads GND (top) vers le plan AGND (bottom), calculés depuis le placement
+from netgen_eda.board.drc import _pad_positions
+gnd_vias = [
+    {"x": pad["x"], "y": pad["y"], "drill_mm": 0.3, "pad_mm": 0.6}
+    for ref, entry in b.state.data["placement"].items()
+    for pad in _pad_positions(ref, entry) if pad["net"] == "GND"
+]
+b.state.route_net("GND", vias=gnd_vias)
 
 # ---------- 3. Routage + vérif + exports ----------
 b.route_all(grid_mm=0.5)
