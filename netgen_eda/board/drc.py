@@ -125,12 +125,128 @@ def _waived(violation, waivers):
     return False
 
 
-def run_drc(state):
-    """Vérifications géométriques déterministes sur l'état de la carte.
+def _pad_positions(ref, entry):
+    """Positions absolues des pads d'un composant (offsets pivotés selon rot)."""
+    rot = float(entry.get("rot", 0)) % 360
+    cx, cy = float(entry["x"]), float(entry["y"])
+    pads = []
+    for pad in (entry.get("footprint") or {}).get("pads", []):
+        px, py = float(pad["x"]), float(pad["y"])
+        if rot == 90:
+            px, py = -py, px
+        elif rot == 180:
+            px, py = -px, -py
+        elif rot == 270:
+            px, py = py, -px
+        pads.append(
+            {
+                "ref": ref,
+                "net": pad.get("net"),
+                "x": cx + px,
+                "y": cy + py,
+                "size_mm": float(pad.get("size_mm", 1.0)),
+                "layer": entry.get("layer", "top"),
+            }
+        )
+    return pads
+
+
+class _UnionFind:
+    def __init__(self):
+        self.parent = {}
+
+    def find(self, x):
+        self.parent.setdefault(x, x)
+        while self.parent[x] != x:
+            self.parent[x] = self.parent[self.parent[x]]
+            x = self.parent[x]
+        return x
+
+    def union(self, a, b):
+        ra, rb = self.find(a), self.find(b)
+        if ra != rb:
+            self.parent[ra] = rb
+
+
+def _check_connectivity(state, expected_nets):
+    """Continuité électrique : pads d'un net reliés par segments/vias (union-find).
+
+    Un via connecte les deux couches ; un pad ne se connecte qu'aux segments
+    de sa couche (ou à un via). Tout pad d'un net doit être dans la même
+    composante connexe que les autres pads du net.
+    """
+    violations = []
+    pads_by_net = {}
+    for ref, entry in state.data["placement"].items():
+        for pad in _pad_positions(ref, entry):
+            if pad["net"]:
+                pads_by_net.setdefault(pad["net"], []).append(pad)
+
+    nets = state.data["routing"]["nets"]
+    for name in sorted(set(nets) | set(pads_by_net)):
+        pads = pads_by_net.get(name, [])
+        if not pads:
+            continue
+        entry = nets.get(name, {"segments": [], "vias": []})
+        uf = _UnionFind()
+        endpoints = []  # (node, (x, y), layer, demi-largeur)
+        for i, seg in enumerate(entry.get("segments", [])):
+            a, b = _seg_of(seg)
+            w = float(seg.get("width_mm", entry.get("width_mm", 0.2)))
+            layer = seg.get("layer", "top")
+            uf.union(f"s{i}a", f"s{i}b")
+            endpoints.append((f"s{i}a", a, layer, w / 2))
+            endpoints.append((f"s{i}b", b, layer, w / 2))
+        for j, via in enumerate(entry.get("vias", [])):
+            radius = float(via.get("pad_mm", 0.6)) / 2
+            vx, vy = float(via["x"]), float(via["y"])
+            for node, (ex, ey), _layer, half_w in endpoints:
+                if math.hypot(ex - vx, ey - vy) <= radius + half_w + _EPS:
+                    uf.union(f"v{j}", node)
+        for k, pad in enumerate(pads):
+            for node, (ex, ey), layer, half_w in endpoints:
+                if layer != pad["layer"]:
+                    continue
+                if math.hypot(ex - pad["x"], ey - pad["y"]) <= pad["size_mm"] / 2 + half_w + _EPS:
+                    uf.union(f"p{k}", node)
+        roots = {uf.find(f"p{k}") for k in range(len(pads))}
+        if len(roots) > 1:
+            root0 = uf.find("p0")
+            orphan = next(p for k, p in enumerate(pads) if uf.find(f"p{k}") != root0)
+            violations.append(
+                Violation(
+                    type="unconnected",
+                    message=f"net {name} : le pad de {orphan['ref']} n'est pas relié au reste du net",
+                    rule="net_connectivity",
+                    ref=orphan["ref"],
+                    net=name,
+                    x=orphan["x"],
+                    y=orphan["y"],
+                )
+            )
+
+    for name in expected_nets or []:
+        entry = state.data["routing"]["nets"].get(name)
+        if entry is None or not entry.get("segments"):
+            violations.append(
+                Violation(
+                    type="unrouted",
+                    message=f"net {name} attendu par la netlist mais non routé",
+                    rule="net_routed",
+                    net=name,
+                )
+            )
+    return violations
+
+
+def run_drc(state, expected_nets=None):
+    """Vérifications géométriques et de continuité, déterministes.
 
     Couvre : contour de carte, non-recouvrement des composants, zones
-    interdites, largeur de piste, perçage/pad de via, et clearance entre
-    pistes de nets différents — selon la classe IPC déclarée.
+    interdites, largeur de piste, perçage/pad de via, clearance entre
+    pistes de nets différents, et continuité électrique des nets routés
+    (pads reliés par segments/vias) — selon la classe IPC déclarée.
+    `expected_nets` : noms de nets de la netlist devant être routés.
     Les violations couvertes par une dérogation (`waive`) sont ignorées.
     """
     board = state.data["board"]
@@ -272,5 +388,6 @@ def run_drc(state):
                             )
                         )
 
+    violations.extend(_check_connectivity(state, expected_nets))
     waivers = state.data["drc"]["waivers"]
     return [v for v in violations if not _waived(v, waivers)]

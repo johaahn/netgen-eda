@@ -96,11 +96,12 @@ class BoardAgent:
       vérification visuelle du rendu SVG/PNG de la carte.
     """
 
-    def __init__(self, state, llm=None, vision_llm=None, max_iterations=5):
+    def __init__(self, state, llm=None, vision_llm=None, max_iterations=5, expected_nets=None):
         self.state = state if isinstance(state, BoardState) else BoardState(state)
         self.llm = llm or default_llm()
         self.vision_llm = vision_llm
         self.max_iterations = max_iterations
+        self.expected_nets = expected_nets
 
     def _prompt(self, stage):
         d = self.state.data
@@ -119,13 +120,13 @@ class BoardAgent:
         raw = self.llm(self._prompt(stage))
         patch = extract_patch(raw)
         apply_patch(self.state, patch)
-        violations = run_drc(self.state)
+        violations = run_drc(self.state, expected_nets=self.expected_nets)
         self.state.record_violations(violations)
         return violations
 
     def run_stage(self, stage, checkpoint=None):
         """Itère jusqu'à DRC clean (ou max_iterations). Retourne les violations finales."""
-        violations = run_drc(self.state)
+        violations = run_drc(self.state, expected_nets=self.expected_nets)
         self.state.record_violations(violations)
         iterations = 0
         while violations and iterations < self.max_iterations:

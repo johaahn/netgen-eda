@@ -274,3 +274,73 @@ class TestAgent(unittest.TestCase):
             result = agent.vision_check(os.path.join(d, "board.svg"))
         self.assertEqual(result, "OK")
         self.assertTrue(seen["exists"])
+
+
+def rlc_footprint():
+    return {
+        "w_mm": 4, "h_mm": 4,
+        "pads": [
+            {"net": "IN", "x": -1.5, "y": -1.0, "size_mm": 1.2},
+            {"net": "OUT", "x": 1.5, "y": 1.0, "size_mm": 1.2},
+        ],
+    }
+
+
+class TestConnectivity(unittest.TestCase):
+    def test_connected_net_passes(self):
+        state = make_state()
+        state.place("R1", 10, 10, footprint=rlc_footprint())
+        state.place("C1", 30, 10, footprint=rlc_footprint())
+        state.route_net("IN", segments=[
+            {"from": [8.5, 9], "to": [28.5, 9], "layer": "top"},
+        ])
+        state.route_net("OUT", segments=[
+            {"from": [11.5, 11], "to": [31.5, 11], "layer": "top"},
+        ])
+        self.assertEqual(run_drc(state), [])
+
+    def test_unconnected_pad_detected(self):
+        state = make_state()
+        state.place("R1", 10, 10, footprint=rlc_footprint())
+        state.place("C1", 30, 10, footprint=rlc_footprint())
+        state.route_net("IN", segments=[
+            {"from": [8.5, 9], "to": [28.5, 9], "layer": "top"},
+        ])
+        # OUT n'a aucun segment : ses deux pads sont non reliés
+        violations = run_drc(state)
+        self.assertTrue(any(v.rule == "net_connectivity" and v.net == "OUT" for v in violations))
+
+    def test_via_connects_both_layers(self):
+        state = make_state()
+        state.place("R1", 10, 10, footprint=rlc_footprint())
+        state.place("C1", 30, 10, footprint=rlc_footprint())
+        state.route_net("IN", segments=[
+            {"from": [8.5, 9], "to": [20, 9], "layer": "top"},
+            {"from": [20, 9], "to": [24, 9], "layer": "bottom"},
+            {"from": [24, 9], "to": [28.5, 9], "layer": "top"},
+        ], vias=[
+            {"x": 20, "y": 9, "drill_mm": 0.3, "pad_mm": 0.6},
+            {"x": 24, "y": 9, "drill_mm": 0.3, "pad_mm": 0.6},
+        ])
+        state.route_net("OUT", segments=[
+            {"from": [11.5, 11], "to": [31.5, 11], "layer": "top"},
+        ])
+        self.assertEqual(run_drc(state), [])
+
+    def test_rotation_moves_pads(self):
+        state = make_state()
+        state.place("R1", 10, 10, rot=90, footprint=rlc_footprint())
+        state.place("C1", 30, 10, footprint=rlc_footprint())
+        # R1 tourné à 90° : pad IN en (11, 8.5), pad OUT en (9, 11.5)
+        state.route_net("IN", segments=[
+            {"from": [11, 8.5], "to": [28.5, 9], "layer": "top"},
+        ])
+        state.route_net("OUT", segments=[
+            {"from": [9, 11.5], "to": [31.5, 11], "layer": "top"},
+        ])
+        self.assertEqual(run_drc(state), [])
+
+    def test_expected_nets_unrouted(self):
+        state = make_state()
+        violations = run_drc(state, expected_nets=["VCC", "GND"])
+        self.assertEqual(len([v for v in violations if v.rule == "net_routed"]), 2)

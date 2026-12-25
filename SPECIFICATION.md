@@ -693,3 +693,14 @@ chaque exécution pour ne reprendre que l'étage courant.
   rendu de la carte à un modèle vision (`vision_llm(prompt, image_path)`) pour un
   contrôle croisé humain/LLM (ex. "pistes bien centrées sur les pads ?"), après
   conversion SVG -> PNG si le modèle n'accepte que du raster.
+
+### 12.2 Continuité électrique (connectivity check)
+
+- Le `footprint` d'un composant placé peut contenir ses pads :
+  `"pads": [{"net": "VCC", "x": -1.5, "y": 0, "size_mm": 1.2}, ...]` (offsets relatifs
+  au centre, pivotés selon `rot`).
+- `run_drc(state, expected_nets=[...])` vérifie la **continuité** par union-find :
+  pads ↔ segments (même couche, distance ≤ taille pad/2 + largeur piste/2) ↔ vias
+  (connectent les deux couches). Tout pad d'un net doit être dans la même composante
+  connexe → sinon violation `net_connectivity` ; un net de `expected_nets` sans
+  segment → violation `net_routed`.
