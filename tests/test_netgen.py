@@ -247,6 +247,39 @@ class TestBomAndPower(unittest.TestCase):
         self.assertEqual(rails[0]["voltage"], 5.0)
         self.assertEqual(rails[0]["total_max"], 50)
 
+    def test_bom_csv(self):
+        import zipfile  # noqa: F401
+        sch = reset()
+        Resistor(value="10k", tol="1%", footprint="R_0603", mpns=["ERA3AHD103V"])
+        Resistor(value="10k", tol="1%", footprint="R_0603", mpns=["ERA3AHD103V"])
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "bom.csv")
+            sch.write_bom(p)
+            with open(p) as f:
+                content = f.read()
+            self.assertIn("qty;designators;class;value;tol;vrating;footprint;mpns", content)
+            self.assertIn("2;R1..R2;Resistor;10k;1%;", content)
+            self.assertIn("ERA3AHD103V", content)
+
+    def test_bom_xlsx(self):
+        import zipfile
+        sch = reset()
+        Resistor(value="10k", tol="1%", footprint="R_0603", mpns=["ERA3AHD103V"])
+        Capacitor(value="100n", vrating="50V", footprint="C_0603")
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "bom.xlsx")
+            sch.write_bom(p)
+            self.assertTrue(zipfile.is_zipfile(p))
+            with zipfile.ZipFile(p) as z:
+                names = z.namelist()
+                self.assertIn("[Content_Types].xml", names)
+                self.assertIn("xl/worksheets/sheet1.xml", names)
+                sheet = z.read("xl/worksheets/sheet1.xml").decode()
+            self.assertIn("Resistor", sheet)
+            self.assertIn("10k", sheet)
+            self.assertIn("ERA3AHD103V", sheet)
+            self.assertIn("Capacitor", sheet)
+
 
 if __name__ == "__main__":
     unittest.main()

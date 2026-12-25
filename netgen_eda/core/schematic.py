@@ -285,16 +285,28 @@ class Schematic:
                 f"{g['vrating']};{g['footprint']};{' | '.join(g['mpns'])}"
             )
 
+    def _bom_rows(self):
+        headers = ["qty", "designators", "class", "value", "tol", "vrating", "footprint", "mpns"]
+        rows = []
+        for g in self.bom():
+            des = g["designators"]
+            des_str = des[0] if len(des) == 1 else f"{des[0]}..{des[-1]}"
+            rows.append([
+                g["qty"], des_str, g["class"], g["value"], g["tol"],
+                g["vrating"], g["footprint"], " | ".join(g["mpns"]),
+            ])
+        return headers, rows
+
     def write_bom(self, path):
+        if str(path).endswith(".xlsx"):
+            from .xlsx import write_xlsx
+            write_xlsx(path, *self._bom_rows())
+            return
+        headers, rows = self._bom_rows()
         with open(path, "w") as f:
-            f.write("qty;designators;class;value;tol;vrating;footprint;mpns\n")
-            for g in self.bom():
-                des = g["designators"]
-                des_str = des[0] if len(des) == 1 else f"{des[0]}..{des[-1]}"
-                f.write(
-                    f"{g['qty']};{des_str};{g['class']};{g['value']};{g['tol']};"
-                    f"{g['vrating']};{g['footprint']};{' | '.join(g['mpns'])}\n"
-                )
+            f.write(";".join(headers) + "\n")
+            for r in rows:
+                f.write(";".join("" if v is None else str(v) for v in r) + "\n")
 
     def power_analysis(self):
         rails = []

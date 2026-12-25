@@ -134,8 +134,10 @@ Le schéma n'est **pas un objet que l'on passe partout** : il reste dans le **co
 - `display_power()` — affiche ce bilan sur stdout.
 - `bom() -> list[dict]` — **nomenclature (BOM)** : regroupe les composants montés par
   (classe, value, tol, vrating, footprint, mpns) avec quantité et designators.
-- `display_bom()` / `write_bom(path)` — affiche / écrit la BOM (CSV) :
+- `display_bom()` — affiche la BOM sur stdout (format CSV) :
   `qty;designators;value;tol;vrating;footprint;mpns`.
+- `write_bom(path)` — écrit la BOM dans un fichier : **`.csv`** (CSV point-virgule) ou
+  **`.xlsx`** (Excel, writer XLSX interne sans dépendance externe), selon l'extension.
 - `format` : `"kicad"` (legacy `$PACKAGES/$NETS`, KiCad ≤ 5) ou `"sexpr"` (S-expression
   `(export ...)`, KiCad ≥ 6). Si `None`, le format est déduit de l'extension :
   `.kicad_net` → `"sexpr"`, sinon `"kicad"`.
