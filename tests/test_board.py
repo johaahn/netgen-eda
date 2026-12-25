@@ -707,3 +707,34 @@ class TestRoutingKeepOutAndPreplace(unittest.TestCase):
         state.unlock("J1")
         self.assertFalse(state.data["placement"]["J1"]["locked"])
         state.undo()
+
+
+class TestNetOptions(unittest.TestCase):
+    def test_net_options_dispatch(self):
+        state = make_state(width_mm=40, height_mm=20, ipc_class="2")
+        state.net_options("USB_DP", width_mm=0.25, clearance_mm=0.5, impedance=90.0,
+                          length_group="USB", plane="AGND")
+        opts = state.data["rules"]["net_options"]["USB_DP"]
+        self.assertEqual(opts["width_mm"], 0.25)
+        self.assertEqual(opts["impedance"], 90.0)
+        self.assertEqual(opts["length_group"], "USB")
+        self.assertEqual(opts["plane"], "AGND")
+        self.assertIn("AGND", state.data["planes"])
+        self.assertTrue(any(g["name"] == "USB" and "USB_DP" in g["nets"]
+                            for g in state.data["rules"]["length_groups"]))
+        self.assertTrue(any(r.get("kind") == "impedance" and r.get("net_a") == "USB_DP"
+                            for r in state.data["rules"]["custom_rules"]))
+        # class_rules reflète les options
+        from netgen_eda.board import class_rules
+        self.assertEqual(class_rules(state, "USB_DP")["trace_width_mm"], 0.25)
+        self.assertEqual(class_rules(state, "USB_DP")["clearance_mm"], 0.5)
+        # undoable
+        state.undo()
+
+    def test_two_nets_same_length_group(self):
+        state = make_state(width_mm=40, height_mm=20, ipc_class="2")
+        state.net_options("D0", length_group="BUS")
+        state.net_options("D1", length_group="BUS", tolerance_mm=0.5)
+        groups = [g for g in state.data["rules"]["length_groups"] if g["name"] == "BUS"]
+        self.assertEqual(len(groups), 1)
+        self.assertEqual(set(groups[0]["nets"]), {"D0", "D1"})

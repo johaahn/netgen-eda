@@ -33,7 +33,7 @@ class BoardState:
             "routing": {"nets": {}},
             "drc": {"violations": [], "waivers": []},
             "rules": {"net_classes": {"default": {}}, "net_class_of": {}, "custom_rules": [],
-                      "length_groups": []},
+                      "length_groups": [], "net_options": {}},
             "planes": {},
             "checkpoints": [],
             "snapshots": {},
@@ -145,6 +145,12 @@ class BoardState:
                 groups = self.data["rules"]["length_groups"]
                 if op["index"] < len(groups):
                     groups.pop(op["index"])
+            elif kind == "net_options":
+                opts = self.data["rules"]["net_options"]
+                if op["value"] is None:
+                    opts.pop(op["net"], None)
+                else:
+                    opts[op["net"]] = op["value"]
             else:
                 raise ValueError(f"BoardState: opération d'annulation inconnue: {kind}")
 
@@ -452,6 +458,47 @@ class BoardState:
             {"net": net, "class": class_name},
             [{"op": "net_class_of", "net": net, "value": old}],
         )
+
+    def net_options(self, net, width_mm=None, clearance_mm=None, impedance=None,
+                    length_group=None, tolerance_mm=0.5, plane=None, layer="bottom"):
+        """Options par net, en un appel (journalisé, undoable) :
+
+        - width_mm      : largeur de piste du net
+        - clearance_mm  : clearance mini entre ce net et tous les autres
+        - impedance     : impédance contrôlée Z0 (ohm, ex. 90 pour USB diff)
+        - length_group  : nom du groupe de length matching (créé si besoin)
+        - plane         : nom du plan cuivre qui sert ce net (créé si besoin)
+        """
+        old = copy.deepcopy(self.data["rules"]["net_options"].get(net))
+        opts = {}
+        if width_mm is not None:
+            opts["width_mm"] = float(width_mm)
+        if clearance_mm is not None:
+            opts["clearance_mm"] = float(clearance_mm)
+        if impedance is not None:
+            opts["impedance"] = float(impedance)
+        if length_group is not None:
+            opts["length_group"] = length_group
+        if plane is not None:
+            opts["plane"] = plane
+        self.data["rules"]["net_options"][net] = opts
+        undo_ops = [{"op": "net_options", "net": net, "value": old}]
+        if clearance_mm is not None:
+            self.add_custom_rule(f"clearance:{net}", "clearance", clearance_mm,
+                                 net_a=net, net_b="*")
+        if impedance is not None:
+            self.add_impedance_rule(f"Z:{net}", impedance, net)
+        if length_group is not None:
+            groups = self.data["rules"]["length_groups"]
+            group = next((g for g in groups if g["name"] == length_group), None)
+            if group is None:
+                group = self.add_length_group(length_group, [net], tolerance_mm)
+            elif net not in group["nets"]:
+                group["nets"].append(net)
+        if plane is not None and plane not in self.data["planes"]:
+            self.add_plane(plane, net, layer=layer)
+        self._log("net_options", "rules", {"net": net, **opts}, undo_ops)
+        return opts
 
     def add_length_group(self, name, nets, tolerance_mm=0.5):
         """Groupe de signaux à longueur de piste égale (length matching).

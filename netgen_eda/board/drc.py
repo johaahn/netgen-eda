@@ -70,10 +70,15 @@ def net_class_of(state, net):
 
 
 def class_rules(state, net):
-    """Règles effectives d'un net : classe IPC de base + surcharges de sa net class."""
+    """Règles effectives d'un net : classe IPC + net class + options par net."""
     base = dict(ipc_rules(state.data["board"].get("ipc_class", "2")))
     base.setdefault("same_net_clearance_mm", 0.0)
     base.update(state.data["rules"]["net_classes"].get(net_class_of(state, net), {}))
+    opts = state.data["rules"].get("net_options", {}).get(net, {})
+    if "width_mm" in opts:
+        base["trace_width_mm"] = opts["width_mm"]
+    if "clearance_mm" in opts:
+        base["clearance_mm"] = opts["clearance_mm"]
     return base
 
 

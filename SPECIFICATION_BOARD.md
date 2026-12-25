@@ -129,3 +129,13 @@ Exemple complet : `examples/rc_filter_bnc_board.py` (schéma + carte + `route_al
   netlist (attraction vers les voisins de nets, répulsion anti-recouvrement, grille,
   passe de séparation finale). Les composants fixés (`preplace`) restent en place.
   Résultat journalisé via `place` (undoable).
+
+## 14. Ordre du script + options par net
+
+- **Ordre** : schéma -> `write_netlist` -> carte (`project(...)`) -> placement
+  (`preplace` + `auto_place`) -> routage (`route_all`) -> `check()` -> `gerber()`.
+- **Options par net en un appel** : `net_options(net, width_mm=..., clearance_mm=...,
+  impedance=90, length_group="USB", tolerance_mm=0.5, plane="AGND", layer="bottom")`
+  — dispatche vers largeur de piste, règle custom de clearance, règle d'impédance,
+  groupe de length matching (créé si besoin) et plan cuivre. `class_rules` fusionne
+  net class + options par net ; tout est journalisé (undoable).
