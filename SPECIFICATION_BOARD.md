@@ -156,3 +156,11 @@ Côté carte, on passe les **objets** du schéma : `brd.net_options(J1.signal, .
 avec `{"net": R1.pin1, ...}`. Les nets anonymes sont nommés d'après leur première broche
 (ex. `J1.signal`). Le cœur accepte désormais `Net` comme valeur de connexion
 (`C1.pin2 = gnd`). `expected_nets` est résolu à la demande depuis les objets.
+
+## 17. Fusion au niveau racine
+
+Plus besoin de `import netgen_eda.board as brd` : le DSL carte est exposé sur
+`netgen_eda` lui-même, avec le même contexte courant que `display()`/`write_netlist()` :
+`ng.board(...)`, `ng.preplace(...)`, `ng.auto_place(...)`, `ng.route_all()`,
+`ng.check()`, `ng.gerber(...)`, `ng.net_options(...)` (délégation via `__getattr__`
+vers `current_board()`).

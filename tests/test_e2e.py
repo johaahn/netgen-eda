@@ -271,3 +271,27 @@ class TestNetlistObjects(unittest.TestCase):
         self.assertEqual({p["net"] for p in pads}, {"J1.signal", "GND"})
         # expected_nets résolu depuis les objets
         self.assertEqual(set(p.expected_nets), {"J1.signal", "GND"})
+
+
+class TestTopLevelFusion(unittest.TestCase):
+    def test_board_dsl_at_package_root(self):
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        import netgen_eda as ng
+        from userlib.connectors import BNC
+        from userlib.parts import Resistor0603_10k
+        sch = ng.new_schematic("fusion_test")
+        J1 = BNC(role="input")
+        R1 = Resistor0603_10k(value="10k")
+        gnd = sch.net("GND")
+        J1.signal = R1.pin1
+        R1.pin2 = gnd
+        J1.shield = gnd
+        ng.board(width_mm=40, height_mm=20)  # contexte courant, sans variable
+        ng.net_options(J1.signal, width_mm=0.3)
+        ng.preplace(J1, 5, 10, footprint={"w_mm": 8, "h_mm": 8, "pads": [
+            {"net": J1.signal, "x": 0, "y": -3, "size_mm": 1.6},
+            {"net": J1.shield, "x": 0, "y": 3, "size_mm": 1.6},
+        ]})
+        self.assertIn("J1", ng.current_board().state.data["placement"])
+        self.assertIn("J1.signal", ng.current_board().state.data["rules"]["net_options"])
