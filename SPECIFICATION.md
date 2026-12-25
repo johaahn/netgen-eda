@@ -733,3 +733,11 @@ chaque exécution pour ne reprendre que l'étage courant.
   identiques (pas de timestamp). Avec `check=True`, l'export est refusé si le DRC
   (géométrie + continuité) a des violations.
 - Tests : golden files (`tests/golden/board1/*.gbr`) + test de déterminisme.
+
+### 12.6 Validation de bout en bout (`tests/test_e2e.py`)
+
+Pipeline complet testé : BoardState (ex. filtre RC de `examples/`) -> `connect_net`
+(A*) -> `run_drc(expected_nets=...)` à 0 violation -> `write_gerber(check=True)` ->
+**re-parse indépendant des fichiers Gerber** (mini-parseur RS-274X) -> vérification que
+chaque pad est flashé aux bonnes coordonnées et que la continuité de chaque net est
+retrouvée dans le cuivre exporté (union-find sur flashs + draws + vias, 2 couches).

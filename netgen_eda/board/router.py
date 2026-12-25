@@ -92,16 +92,18 @@ def astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
     for layer_i in (0, 1):
         blocked[sx][sy][layer_i] = False
         blocked[gx][gy][layer_i] = False
-    # libère les cellules autour des pads du net cible (hors boîte composant élargie)
+    # libère les cellules autour des pads du net cible, assez loin pour sortir
+    # de la boîte élargie du composant (rayon = demi-pad + clearance + 2x grille)
     if net is not None:
+        pad_clearance = rules["clearance_mm"]
         for ref, entry in state.data["placement"].items():
             for pad in _pad_positions(ref, entry):
                 if pad["net"] != net:
                     continue
-                pr = pad["size_mm"] / 2 + grid_mm
+                pr = pad["size_mm"] / 2 + pad_clearance + 2 * grid_mm
                 pix, piy = cell(pad["x"], pad["y"])
-                for ix in range(max(0, pix - 2), min(nx, pix + 3)):
-                    for iy in range(max(0, piy - 2), min(ny, piy + 3)):
+                for ix in range(max(0, pix - 4), min(nx, pix + 5)):
+                    for iy in range(max(0, piy - 4), min(ny, piy + 5)):
                         if math.hypot(ix * grid_mm - pad["x"], iy * grid_mm - pad["y"]) <= pr:
                             layer_i = 0 if pad["layer"] == "top" else 1
                             blocked[ix][iy][layer_i] = False
