@@ -738,3 +738,48 @@ class TestNetOptions(unittest.TestCase):
         groups = [g for g in state.data["rules"]["length_groups"] if g["name"] == "BUS"]
         self.assertEqual(len(groups), 1)
         self.assertEqual(set(groups[0]["nets"]), {"D0", "D1"})
+
+
+SAMPLE_KICAD_MOD = '''(footprint "R_0603_1608Metric" (version 20221018) (generator kicad)
+  (layer "F.Cu")
+  (attr through_hole)
+  (fp_text reference "R1" (at 0 -1.5) (layer "F.SilkS"))
+  (pad "1" smd rect (at -0.825 0) (size 0.875 0.95) (layers "F.Cu" "F.Mask"))
+  (pad "2" smd rect (at 0.825 0) (size 0.875 0.95) (layers "F.Cu" "F.Mask"))
+  (fp_poly (pts (xy -1.6 0.8) (xy 1.6 0.8) (xy 1.6 -0.8) (xy -1.6 -0.8)) (layer "F.CrtYd") (width 0.05))
+)'''
+
+SAMPLE_KICAD_SYM = '''(kicad_symbol_lib (version 20231120)
+  (symbol "Resistor" (pin_numbers hide) (pin_names (offset 0))
+    (property "Reference" "R" (at 0 -3))
+    (symbol "Resistor_0_1"
+      (pin passive line (at -5.08 0 0) (length 2.54) (name "~" ) (number "1"))
+      (pin passive line (at 5.08 0 180) (length 2.54) (name "~") (number "2"))
+    )
+  )
+)'''
+
+
+class TestKicadLib(unittest.TestCase):
+    def test_parse_and_load_footprint(self):
+        import tempfile, os
+        from netgen_eda.board.kicad_lib import load_kicad_mod, load_kicad_sym_pins, footprint_for_component
+        with tempfile.TemporaryDirectory() as d:
+            mod = os.path.join(d, "R_0603_1608Metric.kicad_mod")
+            sym = os.path.join(d, "device.kicad_sym")
+            open(mod, "w").write(SAMPLE_KICAD_MOD)
+            open(sym, "w").write(SAMPLE_KICAD_SYM)
+            fp = load_kicad_mod(mod)
+            self.assertAlmostEqual(fp["w_mm"], 3.2, places=2)
+            self.assertAlmostEqual(fp["h_mm"], 1.6, places=2)
+            self.assertEqual(len(fp["pads"]), 2)
+            self.assertAlmostEqual(fp["pads"][0]["x"], -0.825, places=2)
+            pins = load_kicad_sym_pins(sym, "Resistor")
+            self.assertEqual(pins, {"1": "~", "2": "~"})
+            fp2 = footprint_for_component(d, "R_0603_1608Metric", {"1": "SIG_IN", "2": "SIG_OUT"})
+            self.assertEqual(fp2["pads"][0]["net"], "SIG_IN")
+
+    def test_missing_footprint_raises(self):
+        from netgen_eda.board.kicad_lib import kicad_footprint
+        with self.assertRaises(FileNotFoundError):
+            kicad_footprint("/nonexistent", "Nope")

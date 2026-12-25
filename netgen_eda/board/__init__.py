@@ -23,3 +23,10 @@ from .project import BoardProject, board, current_board, project
 def __getattr__(name):
     # délégation vers la carte du contexte courant : preplace(...), route_all(), ...
     return getattr(current_board(), name)
+from .kicad_lib import (
+    footprint_for_component,
+    kicad_footprint,
+    load_kicad_mod,
+    load_kicad_sym_pins,
+    parse_sexpr,
+)

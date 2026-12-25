@@ -164,3 +164,14 @@ Plus besoin de `import netgen_eda.board as brd` : le DSL carte est exposé sur
 `ng.board(...)`, `ng.preplace(...)`, `ng.auto_place(...)`, `ng.route_all()`,
 `ng.check()`, `ng.gerber(...)`, `ng.net_options(...)` (délégation via `__getattr__`
 vers `current_board()`).
+
+## 18. Librairies KiCad externes
+
+- Sources officielles : `github.com/KiCad/kicad-footprints` (dossiers `*.pretty`)
+  et `github.com/KiCad/kicad-symbols` — à cloner en cache local
+  (`git clone --depth 1 https://github.com/KiCad/kicad-footprints.git`).
+- `netgen_eda.board.kicad_lib` : parseur s-expr + `load_kicad_mod(path)` ->
+  footprint board `{w_mm,h_mm,pads[]}` (pads centrées, encombrement depuis le
+  courtyard), `load_kicad_sym_pins(sym_path, name)` -> {numéro: nom de broche},
+  `footprint_for_component(lib_dir, "R_0603_1608Metric", {"1": net, "2": net})`
+  pour brancher les nets sur les pads via le numéro de broche.
