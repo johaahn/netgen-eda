@@ -11,4 +11,5 @@ from .drc import (
 )
 from .render import render_svg
 from .router import astar_route, connect_net
+from .gerber import write_gerber
 from .agent import BoardAgent, apply_patch, default_llm, extract_patch

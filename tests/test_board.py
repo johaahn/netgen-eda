@@ -440,3 +440,62 @@ class TestRouter(unittest.TestCase):
         connect_net(state, "IN", grid_mm=0.5)
         state.revert_to(before)
         self.assertEqual(state.data["routing"]["nets"].get("IN", {}).get("segments", []), [])
+
+
+GOLDEN_DIR = os.path.join(os.path.dirname(__file__), "golden", "board1")
+
+
+def golden_state():
+    state = make_state(width_mm=30, height_mm=20, ipc_class="2")
+    state.place("R1", 5, 10, footprint=rlc_footprint())
+    state.place("C1", 25, 10, footprint=rlc_footprint())
+    state.route_net("IN", segments=[{"from": [3.5, 9], "to": [23.5, 9], "layer": "top", "width_mm": 0.3}])
+    state.route_net("OUT", segments=[{"from": [6.5, 11], "to": [26.5, 11], "layer": "top", "width_mm": 0.3}])
+    return state
+
+
+class TestGerber(unittest.TestCase):
+    def test_golden_files_match(self):
+        from netgen_eda.board import write_gerber
+        with tempfile.TemporaryDirectory() as d:
+            write_gerber(golden_state(), d, check=False)
+            for name in ("F.Cu.gbr", "B.Cu.gbr", "Edge.Cuts.gbr"):
+                with open(os.path.join(d, name), encoding="utf-8") as f:
+                    produced = f.read()
+                with open(os.path.join(GOLDEN_DIR, name), encoding="utf-8") as f:
+                    expected = f.read()
+                self.assertEqual(produced, expected, f"Gerber {name} différent du golden")
+
+    def test_export_is_deterministic(self):
+        from netgen_eda.board import write_gerber
+        with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
+            write_gerber(golden_state(), d1, check=False)
+            write_gerber(golden_state(), d2, check=False)
+            for name in ("F.Cu.gbr", "B.Cu.gbr", "Edge.Cuts.gbr"):
+                with open(os.path.join(d1, name)) as a, open(os.path.join(d2, name)) as b:
+                    self.assertEqual(a.read(), b.read())
+
+    def test_check_refuses_dirty_board(self):
+        from netgen_eda.board import write_gerber
+        state = golden_state()
+        state.place("C2", 5.5, 10, footprint=rlc_footprint())  # recouvrement
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(ValueError):
+                write_gerber(state, d, check=True)
+
+    def test_bottom_layer_and_via_exported(self):
+        from netgen_eda.board import write_gerber
+        state = golden_state()
+        state.route_net("IN", segments=[
+            {"from": [3.5, 9], "to": [12, 9], "layer": "top", "width_mm": 0.3},
+            {"from": [12, 9], "to": [23.5, 9], "layer": "bottom", "width_mm": 0.3},
+        ], vias=[{"x": 12, "y": 9, "drill_mm": 0.3, "pad_mm": 0.6}])
+        with tempfile.TemporaryDirectory() as d:
+            write_gerber(state, d, check=False)
+            with open(os.path.join(d, "B.Cu.gbr"), encoding="utf-8") as f:
+                bottom = f.read()
+            self.assertIn("X12000000Y9000000D03", bottom)  # flash du via
+            self.assertIn("D01", bottom)  # piste bottom
+            with open(os.path.join(d, "F.Cu.gbr"), encoding="utf-8") as f:
+                top = f.read()
+            self.assertIn("X12000000Y9000000D03", top)  # via flashé aussi en top

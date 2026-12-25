@@ -724,3 +724,12 @@ chaque exécution pour ne reprendre que l'étage courant.
 - `connect_net(state, net)` : relie tous les pads d'un net (A* + vias), chaque segment
   ajouté via l'historique (undoable). La continuité est aussi vérifiée côté DRC
   (union-find qui relie désormais les extrémités de segments contigus).
+
+### 12.5 Export Gerber (RS-274X)
+
+- `write_gerber(state, outdir, check=True)` : exporte `F.Cu.gbr`, `B.Cu.gbr`,
+  `Edge.Cuts.gbr` (unités mm, format 4.6, apertures circulaires pour pads/vias/largeurs
+  de piste, contour fermé sur Edge.Cuts). **Déterministe** : même état -> fichiers
+  identiques (pas de timestamp). Avec `check=True`, l'export est refusé si le DRC
+  (géométrie + continuité) a des violations.
+- Tests : golden files (`tests/golden/board1/*.gbr`) + test de déterminisme.
