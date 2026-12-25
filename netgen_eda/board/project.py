@@ -149,6 +149,17 @@ class BoardProject:
     def net_options(self, net, **kw):
         return self.state.net_options(self.resolve_net(net), **kw)
 
+    def diff_pair(self, name, net_p, net_m, **kw):
+        """Déclare une paire différentielle entre deux nets (objets Net/PinRef
+        ou noms) : length matching auto + DRC skew/largeur."""
+        return self.state.diff_pair(name, self.resolve_net(net_p),
+                                    self.resolve_net(net_m), **kw)
+
+    def route_diff_pair(self, name, grid_mm=0.1):
+        """Route les deux nets de la paire puis length-matche (trombone)."""
+        from .router import route_diff_pair as _rdp
+        return _rdp(self.state, name, grid_mm=grid_mm)
+
     def route(self, net, grid_mm=0.1):
         return connect_net(self.state, self.resolve_net(net), grid_mm=grid_mm)
 
@@ -184,13 +195,31 @@ class BoardProject:
         return connect_net(self.state, net, grid_mm=grid_mm)
 
     def route_all(self, grid_mm=0.1, skip_plane_nets=True):
-        """Route tous les nets de la netlist (sauf ceux servis par un plan)."""
+        """Route tous les nets de la netlist (sauf ceux servis par un plan).
+
+        Les paires différentielles déclarées (diff_pair) sont routées via
+        route_diff_pair (P puis M + length matching), les autres nets
+        individuellement."""
         plane_nets = {p["net"] for p in self.state.data["planes"].values()}
+        pairs = [r for r in self.state.data["rules"]["custom_rules"]
+                 if r.get("kind") == "diff_pair"]
+        paired_nets = {n for r in pairs for n in r.get("nets", [])}
         results = {}
+        for rule in pairs:
+            nets = [n for n in rule.get("nets", []) if n not in plane_nets or not skip_plane_nets]
+            if len(nets) == 2:
+                results[rule["name"]] = self.route_diff_pair(rule["name"], grid_mm=grid_mm)
+            else:
+                for n in nets:
+                    results[n] = self.route(n, grid_mm=grid_mm)
         for net in self.expected_nets:
             if skip_plane_nets and net in plane_nets:
                 continue
+            if net in paired_nets:
+                continue
             results[net] = self.route(net, grid_mm=grid_mm)
+        from .router import length_match_groups
+        results["_length_matched"] = length_match_groups(self.state)
         return results
 
     def check(self):

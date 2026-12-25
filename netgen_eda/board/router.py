@@ -88,6 +88,47 @@ def connect_net(state, net, grid_mm=0.1, max_attempts=50):
     return len(set(components())) == 1
 
 
+def route_diff_pair(state, name, grid_mm=0.1):
+    """Route une paire différentielle déclarée via `diff_pair(name, P, M)` :
+    route P puis M (les pistes de P servent d'obstacles à M), puis
+    length-matche le plus court avec un trombone. Retourne True si les
+    deux nets sont fully connectés."""
+    from .drc import net_length_mm
+    rule = next((r for r in state.data["rules"]["custom_rules"]
+                 if r.get("kind") == "diff_pair" and r.get("name") == name), None)
+    if rule is None:
+        raise ValueError(f"paire différentielle inconnue: {name!r}")
+    net_p, net_m = rule["nets"]
+    ok_p = connect_net(state, net_p, grid_mm=grid_mm)
+    ok_m = connect_net(state, net_m, grid_mm=grid_mm)
+    lp, lm = net_length_mm(state, net_p), net_length_mm(state, net_m)
+    tol = float(rule.get("tolerance_mm", 0.25))
+    if lp > 0 and lm > 0 and abs(lp - lm) > tol:
+        add_trombone(state, net_p if lp < lm else net_m, abs(lp - lm))
+    return ok_p and ok_m
+
+
+def length_match_groups(state):
+    """Length-matche tous les groupes de longueur : le net le plus court de
+    chaque groupe recoit un trombone pour rattraper le plus long (si l'ecart
+    depasse la tolerance du groupe). Journalisé. Retourne {groupe: skew_final}."""
+    from .drc import net_length_mm
+    out = {}
+    for group in state.data["rules"].get("length_groups", []):
+        lengths = {n: net_length_mm(state, n) for n in group["nets"]}
+        routed = {n: l for n, l in lengths.items() if l > 0}
+        if len(routed) < 2:
+            continue
+        target = max(routed.values())
+        tol = float(group.get("tolerance_mm", 0.5))
+        for n, l in routed.items():
+            if target - l > tol:
+                add_trombone(state, n, target - l)
+        out[group["name"]] = max(net_length_mm(state, n) for n in routed) - \
+            min(net_length_mm(state, n) for n in routed)
+    return out
+
+
 def add_trombone(state, net, extra_mm, amplitude_mm=1.0):
     """Allonge un net d'environ `extra_mm` par un zigzag (trombone) inséré
     au milieu de son plus long segment. Journalisé (undoable)."""
@@ -111,7 +152,7 @@ def add_trombone(state, net, extra_mm, amplitude_mm=1.0):
     def zigzag_length(a):
         return 2 * math.hypot(half, a) + (2 * n - 2) * math.hypot(half, 2 * a)
 
-    lo, hi = 0.0, extra_mm
+    lo, hi = 0.0, length  # amplitude max plausible : un zigzag ne peut guere depasser la longueur du segment
     for _ in range(60):
         mid = (lo + hi) / 2
         if zigzag_length(mid) < length + extra_mm:

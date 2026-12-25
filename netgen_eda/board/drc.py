@@ -667,6 +667,37 @@ def run_drc(state, expected_nets=None):
                     )
                 )
 
+    # paires différentielles : skew intra-paire + largeur identique
+    for rule in state.data["rules"]["custom_rules"]:
+        if rule.get("kind") != "diff_pair":
+            continue
+        nets_pair = rule.get("nets", [])
+        if len(nets_pair) != 2:
+            continue
+        p, m = nets_pair
+        lp, lm = net_length_mm(state, p), net_length_mm(state, m)
+        tol = float(rule.get("tolerance_mm", 0.25))
+        if lp > 0 and lm > 0 and abs(lp - lm) > tol + _EPS:
+            violations.append(
+                Violation(
+                    type="diff_pair_skew",
+                    message=f"paire {rule['name']} : skew {abs(lp - lm):.3f} mm > {tol} mm entre {p} ({lp:.3f}) et {m} ({lm:.3f})",
+                    rule="diff_pair_skew",
+                    net=p,
+                )
+            )
+        wp = nets[p].get("width_mm", class_rules(state, p)["trace_width_mm"]) if p in nets else None
+        wm = nets[m].get("width_mm", class_rules(state, m)["trace_width_mm"]) if m in nets else None
+        if wp is not None and wm is not None and abs(float(wp) - float(wm)) > _EPS:
+            violations.append(
+                Violation(
+                    type="diff_pair_width",
+                    message=f"paire {rule['name']} : largeurs différentes {p}={float(wp):.3f} mm, {m}={float(wm):.3f} mm",
+                    rule="diff_pair_width",
+                    net=p,
+                )
+            )
+
     # impédance contrôlée : largeur calculée vs largeur routée
     stackup = stackup_of(state)
     for rule in state.data["rules"]["custom_rules"]:
