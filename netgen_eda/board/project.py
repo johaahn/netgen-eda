@@ -218,6 +218,8 @@ class BoardProject:
             if net in paired_nets:
                 continue
             results[net] = self.route(net, grid_mm=grid_mm)
+        from .router import length_match_groups
+        results["_length_matched"] = length_match_groups(self.state)
         return results
 
     def check(self):

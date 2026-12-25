@@ -108,6 +108,27 @@ def route_diff_pair(state, name, grid_mm=0.1):
     return ok_p and ok_m
 
 
+def length_match_groups(state):
+    """Length-matche tous les groupes de longueur : le net le plus court de
+    chaque groupe recoit un trombone pour rattraper le plus long (si l'ecart
+    depasse la tolerance du groupe). Journalisé. Retourne {groupe: skew_final}."""
+    from .drc import net_length_mm
+    out = {}
+    for group in state.data["rules"].get("length_groups", []):
+        lengths = {n: net_length_mm(state, n) for n in group["nets"]}
+        routed = {n: l for n, l in lengths.items() if l > 0}
+        if len(routed) < 2:
+            continue
+        target = max(routed.values())
+        tol = float(group.get("tolerance_mm", 0.5))
+        for n, l in routed.items():
+            if target - l > tol:
+                add_trombone(state, n, target - l)
+        out[group["name"]] = max(net_length_mm(state, n) for n in routed) - \
+            min(net_length_mm(state, n) for n in routed)
+    return out
+
+
 def add_trombone(state, net, extra_mm, amplitude_mm=1.0):
     """Allonge un net d'environ `extra_mm` par un zigzag (trombone) inséré
     au milieu de son plus long segment. Journalisé (undoable)."""
@@ -131,7 +152,7 @@ def add_trombone(state, net, extra_mm, amplitude_mm=1.0):
     def zigzag_length(a):
         return 2 * math.hypot(half, a) + (2 * n - 2) * math.hypot(half, 2 * a)
 
-    lo, hi = 0.0, extra_mm
+    lo, hi = 0.0, length  # amplitude max plausible : un zigzag ne peut guere depasser la longueur du segment
     for _ in range(60):
         mid = (lo + hi) / 2
         if zigzag_length(mid) < length + extra_mm:

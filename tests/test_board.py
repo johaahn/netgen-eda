@@ -919,6 +919,41 @@ class TestDiffPair(unittest.TestCase):
         skew = abs(net_length_mm(prj.state, "USB_DP") - net_length_mm(prj.state, "USB_DM"))
         self.assertLessEqual(skew, 0.5 + 1e-9)
 
+    def test_route_all_length_matches_groups_and_impedance_sets_width(self):
+        from netgen_eda.board.project import BoardProject
+        from netgen_eda.board.drc import run_drc, net_length_mm
+        from netgen_eda import new_schematic, Component, IO, IOType
+
+        class U(Component):
+            ref_prefix = "U"
+            def __init__(self):
+                super().__init__(ios=[IO("A", IOType.PASSIVE, number="1"),
+                                      IO("B", IOType.PASSIVE, number="2")])
+
+        sch = new_schematic("t")
+        u = U(); u.A = "N1"; u.B = "N2"
+        prj = BoardProject(sch, None, width_mm=80, height_mm=40,
+                           auto_planes_from_schematic=False)
+        prj.state.place("U1", 10, 30, footprint={"w_mm": 6, "h_mm": 4,
+            "pads": [{"name": "1", "net": "N1", "x": 2, "y": -8, "size_mm": 0.6},
+                     {"name": "2", "net": "N2", "x": 2, "y": 8, "size_mm": 0.6}]})
+        prj.state.place("J1", 70, 30, footprint={"w_mm": 6, "h_mm": 4,
+            "pads": [{"name": "1", "net": "N1", "x": -2, "y": -8, "size_mm": 0.6},
+                     {"name": "2", "net": "N2", "x": -2, "y": 8, "size_mm": 0.6}]})
+        prj.net_options("N1", length_group="BUS", tolerance_mm=0.5)
+        prj.net_options("N2", length_group="BUS", tolerance_mm=0.5, impedance=50.0)
+        # largeur auto calculee pour Z0=50
+        w = prj.state.data["rules"]["net_options"]["N2"]["width_mm"]
+        self.assertAlmostEqual(w, 2.973, places=2)
+        res = prj.route_all(grid_mm=0.5)
+        self.assertTrue(res["N1"] and res["N2"])
+        errs = [x for x in run_drc(prj.state)
+                if x.severity == "error" and x.rule in ("length_match", "impedance_mismatch",
+                                                       "net_connectivity")]
+        self.assertFalse(errs)
+        skew = abs(net_length_mm(prj.state, "N1") - net_length_mm(prj.state, "N2"))
+        self.assertLessEqual(skew, 0.5 + 1e-9)
+
 
 class TestViaTypes(unittest.TestCase):
     def test_via_types_and_antipads(self):

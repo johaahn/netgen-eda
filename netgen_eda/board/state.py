@@ -478,6 +478,12 @@ class BoardState:
             opts["clearance_mm"] = float(clearance_mm)
         if impedance is not None:
             opts["impedance"] = float(impedance)
+            if width_mm is None:
+                # largeur auto calculee pour atteindre Z0 (microstrip, stackup de la carte)
+                from .impedance import stackup_of, width_for_impedance
+                st = stackup_of(self)
+                opts["width_mm"] = float(width_for_impedance(
+                    float(impedance), st["h_mm"], st["er"], st["t_mm"]))
         if length_group is not None:
             opts["length_group"] = length_group
         if plane is not None:
