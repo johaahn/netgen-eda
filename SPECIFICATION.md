@@ -704,3 +704,23 @@ chaque exécution pour ne reprendre que l'étage courant.
   (connectent les deux couches). Tout pad d'un net doit être dans la même composante
   connexe → sinon violation `net_connectivity` ; un net de `expected_nets` sans
   segment → violation `net_routed`.
+
+### 12.3 Règles façon KiCad/Allegro (net classes + custom rules)
+
+- `add_net_class(name, clearance_mm=..., trace_width_mm=..., via_drill_mm=..., via_pad_mm=..., same_net_clearance_mm=...)`
+  : classe de nets nommée (équivalent net class KiCad / constraint set Allegro), surchargeant la classe IPC globale.
+- `assign_net_class(net, class_name)` ; `add_custom_rule(name, kind, min_mm, net_a=..., net_b=...)`
+  avec patterns fnmatch (ex. `"HV*"`), kind `clearance` (entre deux nets) ou `same_net_clearance`.
+- Le DRC résout les règles par net (`class_rules`, `clearance_between`, `same_net_clearance`) :
+  largeur de piste, via et clearance inter-nets tiennent compte des classes ; toutes les
+  règles sont journalisées (undoable).
+
+### 12.4 Routeur déterministe (A* sur grille)
+
+- `astar_route(state, start, goal, net=..., layer=..., grid_mm=0.1)` : chemin A* 8 directions
+  sur grille, obstacles = boîtiers + keep-out + pistes des autres nets (clearance par
+  classe incluse), vias autorisés (changement de couche, coût fixe). Retourne
+  `{"segments": [...], "vias": [...]}` ou None.
+- `connect_net(state, net)` : relie tous les pads d'un net (A* + vias), chaque segment
+  ajouté via l'historique (undoable). La continuité est aussi vérifiée côté DRC
+  (union-find qui relie désormais les extrémités de segments contigus).

@@ -1,4 +1,14 @@
 from .state import BoardState, STATE_VERSION
-from .drc import IPC_CLASSES, Violation, ipc_rules, run_drc
+from .drc import (
+    IPC_CLASSES,
+    Violation,
+    class_rules,
+    clearance_between,
+    ipc_rules,
+    net_class_of,
+    run_drc,
+    same_net_clearance,
+)
 from .render import render_svg
+from .router import astar_route, connect_net
 from .agent import BoardAgent, apply_patch, default_llm, extract_patch

@@ -1,3 +1,4 @@
+import fnmatch
 import math
 from dataclasses import asdict, dataclass
 
@@ -47,6 +48,47 @@ def ipc_rules(ipc_class):
     if key not in IPC_CLASSES:
         raise KeyError(f"classe IPC inconnue: {ipc_class} (attendu: {sorted(IPC_CLASSES)})")
     return IPC_CLASSES[key]
+
+
+def net_class_of(state, net):
+    return state.data["rules"]["net_class_of"].get(net, "default")
+
+
+def class_rules(state, net):
+    """Règles effectives d'un net : classe IPC de base + surcharges de sa net class."""
+    base = dict(ipc_rules(state.data["board"].get("ipc_class", "2")))
+    base.setdefault("same_net_clearance_mm", 0.0)
+    base.update(state.data["rules"]["net_classes"].get(net_class_of(state, net), {}))
+    return base
+
+
+def _rule_match(pattern, net):
+    return pattern is None or fnmatch.fnmatchcase(net, pattern)
+
+
+def clearance_between(state, net_a, net_b):
+    """Clearance mini entre deux nets : max des classes + règles custom applicables."""
+    c = max(
+        class_rules(state, net_a)["clearance_mm"],
+        class_rules(state, net_b)["clearance_mm"],
+    )
+    for rule in state.data["rules"]["custom_rules"]:
+        if rule.get("kind", "clearance") != "clearance":
+            continue
+        pa, pb = rule.get("net_a"), rule.get("net_b")
+        if (_rule_match(pa, net_a) and _rule_match(pb, net_b)) or (
+            _rule_match(pb, net_a) and _rule_match(pa, net_b)
+        ):
+            c = max(c, float(rule["min_mm"]))
+    return c
+
+
+def same_net_clearance(state, net):
+    c = float(class_rules(state, net).get("same_net_clearance_mm", 0.0))
+    for rule in state.data["rules"]["custom_rules"]:
+        if rule.get("kind") == "same_net_clearance" and _rule_match(rule.get("net_a"), net):
+            c = max(c, float(rule["min_mm"]))
+    return c
 
 
 def _footprint_of(entry):
@@ -168,6 +210,18 @@ class _UnionFind:
             self.parent[ra] = rb
 
 
+def _union_touching_endpoints(uf, endpoints):
+    """Relie les extrémités de segments qui se touchent (même couche)."""
+    for i in range(len(endpoints)):
+        na, (ax, ay), la, ha = endpoints[i]
+        for j in range(i + 1, len(endpoints)):
+            nb, (bx, by), lb, hb = endpoints[j]
+            if la != lb:
+                continue
+            if math.hypot(ax - bx, ay - by) <= ha + hb + _EPS:
+                uf.union(na, nb)
+
+
 def _check_connectivity(state, expected_nets):
     """Continuité électrique : pads d'un net reliés par segments/vias (union-find).
 
@@ -197,6 +251,7 @@ def _check_connectivity(state, expected_nets):
             uf.union(f"s{i}a", f"s{i}b")
             endpoints.append((f"s{i}a", a, layer, w / 2))
             endpoints.append((f"s{i}b", b, layer, w / 2))
+        _union_touching_endpoints(uf, endpoints)
         for j, via in enumerate(entry.get("vias", [])):
             radius = float(via.get("pad_mm", 0.6)) / 2
             vx, vy = float(via["x"]), float(via["y"])
@@ -312,15 +367,16 @@ def run_drc(state, expected_nets=None):
     nets = state.data["routing"]["nets"]
     segs_by_net = {}
     for name, entry in nets.items():
-        net_width = entry.get("width_mm", rules["trace_width_mm"])
+        net_rules = class_rules(state, name)
+        net_width = entry.get("width_mm", net_rules["trace_width_mm"])
         for seg in entry.get("segments", []):
             w = float(seg.get("width_mm", net_width))
             a, b = _seg_of(seg)
-            if w < rules["trace_width_mm"] - _EPS:
+            if w < net_rules["trace_width_mm"] - _EPS:
                 violations.append(
                     Violation(
                         type="trace_width",
-                        message=f"piste de {name} : {w} mm < {rules['trace_width_mm']} mm (classe IPC {board.get('ipc_class', '2')})",
+                        message=f"piste de {name} : {w} mm < {net_rules['trace_width_mm']} mm (net class {net_class_of(state, name)})",
                         rule="min_trace_width",
                         net=name,
                         x=(a[0] + b[0]) / 2,
@@ -343,22 +399,22 @@ def run_drc(state, expected_nets=None):
         for via in entry.get("vias", []):
             drill = float(via.get("drill_mm", 0.0))
             pad = float(via.get("pad_mm", 0.0))
-            if drill < rules["via_drill_mm"] - _EPS:
+            if drill < net_rules["via_drill_mm"] - _EPS:
                 violations.append(
                     Violation(
                         type="via_drill",
-                        message=f"via de {name} : perçage {drill} mm < {rules['via_drill_mm']} mm",
+                        message=f"via de {name} : perçage {drill} mm < {net_rules['via_drill_mm']} mm (net class {net_class_of(state, name)})",
                         rule="min_via_drill",
                         net=name,
                         x=via["x"],
                         y=via["y"],
                     )
                 )
-            if pad < rules["via_pad_mm"] - _EPS:
+            if pad < net_rules["via_pad_mm"] - _EPS:
                 violations.append(
                     Violation(
                         type="via_pad",
-                        message=f"via de {name} : pad {pad} mm < {rules['via_pad_mm']} mm",
+                        message=f"via de {name} : pad {pad} mm < {net_rules['via_pad_mm']} mm (net class {net_class_of(state, name)})",
                         rule="min_via_pad",
                         net=name,
                         x=via["x"],
@@ -369,24 +425,49 @@ def run_drc(state, expected_nets=None):
     names = sorted(segs_by_net)
     for i, na in enumerate(names):
         for nb in names[i + 1 :]:
+            pair_clearance = clearance_between(state, na, nb)
             for layer_a, a1, b1, w1 in segs_by_net[na]:
                 for layer_b, a2, b2, w2 in segs_by_net[nb]:
                     if layer_a != layer_b:
                         continue
                     dist = _seg_seg_dist((a1, b1), (a2, b2))
-                    if dist - (w1 + w2) / 2 < clearance - _EPS:
+                    if dist - (w1 + w2) / 2 < pair_clearance - _EPS:
                         mx = (a1[0] + b1[0] + a2[0] + b2[0]) / 4
                         my = (a1[1] + b1[1] + a2[1] + b2[1]) / 4
                         violations.append(
                             Violation(
                                 type="clearance",
-                                message=f"clearance entre {na} et {nb} : {dist - (w1 + w2) / 2:.3f} mm < {clearance} mm",
+                                message=f"clearance entre {na} et {nb} : {dist - (w1 + w2) / 2:.3f} mm < {pair_clearance} mm",
                                 rule="net_clearance",
                                 net=nb,
                                 x=mx,
                                 y=my,
                             )
                         )
+
+    # same-net spacing : segments d'un même net trop proches (sauf extrémités communes)
+    for name, segs in segs_by_net.items():
+        same_c = same_net_clearance(state, name)
+        if same_c <= 0:
+            continue
+        for i in range(len(segs)):
+            for j in range(i + 1, len(segs)):
+                la, a1, b1, w1 = segs[i]
+                lb, a2, b2, w2 = segs[j]
+                if la != lb:
+                    continue
+                if a1 == a2 or a1 == b2 or b1 == a2 or b1 == b2:
+                    continue
+                dist = _seg_seg_dist((a1, b1), (a2, b2))
+                if dist - (w1 + w2) / 2 < same_c - _EPS:
+                    violations.append(
+                        Violation(
+                            type="clearance",
+                            message=f"same-net spacing sur {name} : {dist - (w1 + w2) / 2:.3f} mm < {same_c} mm",
+                            rule="same_net_clearance",
+                            net=name,
+                        )
+                    )
 
     violations.extend(_check_connectivity(state, expected_nets))
     waivers = state.data["drc"]["waivers"]

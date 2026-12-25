@@ -32,6 +32,7 @@ class BoardState:
             "placement": {},
             "routing": {"nets": {}},
             "drc": {"violations": [], "waivers": []},
+            "rules": {"net_classes": {"default": {}}, "net_class_of": {}, "custom_rules": []},
             "checkpoints": [],
             "snapshots": {},
             "history": [],
@@ -115,6 +116,20 @@ class BoardState:
                 vias = self.data["routing"]["nets"][op["net"]]["vias"]
                 if op["index"] < len(vias):
                     vias.pop(op["index"])
+            elif kind == "net_class":
+                if op["value"] is None:
+                    self.data["rules"]["net_classes"].pop(op["name"], None)
+                else:
+                    self.data["rules"]["net_classes"][op["name"]] = op["value"]
+            elif kind == "net_class_of":
+                if op["value"] is None:
+                    self.data["rules"]["net_class_of"].pop(op["net"], None)
+                else:
+                    self.data["rules"]["net_class_of"][op["net"]] = op["value"]
+            elif kind == "custom_rule":
+                rules = self.data["rules"]["custom_rules"]
+                if op["index"] < len(rules):
+                    rules.pop(op["index"])
             else:
                 raise ValueError(f"BoardState: opération d'annulation inconnue: {kind}")
 
@@ -335,6 +350,69 @@ class BoardState:
             [{"op": "via", "net": net, "index": index, "via": via}],
         )
         return via
+
+    # ------------------------------------------------------------------
+    # règles façon KiCad/Allegro : classes de nets + règles custom
+    # ------------------------------------------------------------------
+
+    def add_net_class(self, name, clearance_mm=None, trace_width_mm=None,
+                      via_drill_mm=None, via_pad_mm=None, same_net_clearance_mm=None):
+        """Classe de nets nommée (équivalent net class KiCad / constraint set Allegro)."""
+        overrides = {}
+        for key, value in (
+            ("clearance_mm", clearance_mm),
+            ("trace_width_mm", trace_width_mm),
+            ("via_drill_mm", via_drill_mm),
+            ("via_pad_mm", via_pad_mm),
+            ("same_net_clearance_mm", same_net_clearance_mm),
+        ):
+            if value is not None:
+                overrides[key] = float(value)
+        classes = self.data["rules"]["net_classes"]
+        old = copy.deepcopy(classes.get(name))
+        merged = dict(old or {})
+        merged.update(overrides)
+        classes[name] = merged
+        self._log(
+            "add_net_class",
+            "rules",
+            {"name": name, **overrides},
+            [{"op": "net_class", "name": name, "value": old}],
+        )
+        return merged
+
+    def assign_net_class(self, net, class_name):
+        mapping = self.data["rules"]["net_class_of"]
+        old = mapping.get(net)
+        mapping[net] = class_name
+        self._log(
+            "assign_net_class",
+            "rules",
+            {"net": net, "class": class_name},
+            [{"op": "net_class_of", "net": net, "value": old}],
+        )
+
+    def add_custom_rule(self, name, kind, min_mm, net_a=None, net_b=None):
+        """Règle custom (style KiCad custom rules / Allegro constraint manager).
+
+        kind="clearance" : clearance mini entre nets correspondant aux
+        patterns net_a/net_b (fnmatch, ex. "HV*") ; kind="same_net_clearance" :
+        espacement mini entre objets du même net (pattern net_a).
+        """
+        rule = {"name": name, "kind": kind, "min_mm": float(min_mm)}
+        if net_a is not None:
+            rule["net_a"] = net_a
+        if net_b is not None:
+            rule["net_b"] = net_b
+        rules = self.data["rules"]["custom_rules"]
+        rules.append(rule)
+        self._log(
+            "add_custom_rule",
+            "rules",
+            rule,
+            [{"op": "custom_rule", "index": len(rules) - 1}],
+        )
+        return rule
 
     # ------------------------------------------------------------------
     # DRC : résultats et dérogations
