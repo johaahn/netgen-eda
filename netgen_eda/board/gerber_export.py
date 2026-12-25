@@ -35,6 +35,47 @@ def _gerber_header(apertures, layer_name, function):
     return lines
 
 
+def _plane_draws(state, apertures, layer):
+    """Dessine les plans de `layer` : région en polarité dark, anti-pads
+    (zones de clearance) en polarité clear -> vrais trous dans le cuivre."""
+    from .drc import layer_index, layer_order, sync_plane_antipads
+    sync_plane_antipads(state)
+    body = []
+    order = layer_order(state)
+    for pname in sorted(state.data["planes"]):
+        plane = state.data["planes"][pname]
+        if plane["layer"] != layer:
+            continue
+        region = plane.get("region")
+        if not region:
+            continue
+        x0, y0, x1, y1 = region["x0"], region["y0"], region["x1"], region["y1"]
+        body.append("%LPD*%")
+        body.append("G36*")
+        body.append(f"X{_coord(x0)}Y{_coord(y0)}D02*")
+        body.append(f"X{_coord(x1)}Y{_coord(y0)}D01*")
+        body.append(f"X{_coord(x1)}Y{_coord(y1)}D01*")
+        body.append(f"X{_coord(x0)}Y{_coord(y1)}D01*")
+        body.append(f"X{_coord(x0)}Y{_coord(y0)}D01*")
+        body.append("G37*")
+        if plane.get("antipads"):
+            body.append("%LPC*%")
+            for ap in plane["antipads"]:
+                num = _aperture_number(apertures, "C", 2.0 * float(ap["r"]))
+                body.append(f"D{num}*")
+                body.append(f"X{_coord(ap['x'])}Y{_coord(ap['y'])}D03*")
+            body.append("%LPD*%")
+    return body
+
+
+def _inner_copper_gerber(state, layer, cu_name):
+    """Couche cuivre interne (plan) : ex. L2 -> In1.Cu.gbr."""
+    apertures = {}
+    body = _plane_draws(state, apertures, layer)
+    header = _gerber_header(apertures, layer, f"Copper,{cu_name},Inner")
+    return "\n".join(header + body + ["M02*", ""])
+
+
 def _layer_gerber(state, layer):
     """Contenu Gerber d'une couche cuivre ('top' -> F.Cu, 'bottom' -> B.Cu)."""
     apertures = {}
@@ -64,6 +105,7 @@ def _layer_gerber(state, layer):
             num = _aperture_number(apertures, "C", float(via.get("pad_mm", 0.6)))
             body.append(f"D{num}*")
             body.append(f"X{_coord(via['x'])}Y{_coord(via['y'])}D03*")
+    body.extend(_plane_draws(state, apertures, layer))
     header = _gerber_header(apertures, layer, "Copper,L1,Top" if layer == "top" else "Copper,L2,Bot")
     return "\n".join(header + body + ["M02*", ""])
 
@@ -93,7 +135,7 @@ def write_gerber(state, outdir, check=True):
     Retourne la liste des fichiers écrits.
     """
     if check:
-        violations = run_drc(state)
+        violations = [v for v in run_drc(state) if v.severity == "error"]
         if violations:
             msgs = "; ".join(f"{v.rule}: {v.message}" for v in violations[:10])
             raise ValueError(f"DRC non clean ({len(violations)} violations) : {msgs}")
@@ -103,6 +145,12 @@ def write_gerber(state, outdir, check=True):
         "B.Cu.gbr": _layer_gerber(state, "bottom"),
         "Edge.Cuts.gbr": _outline_gerber(state),
     }
+    from .drc import layer_order
+    order = layer_order(state)
+    for idx, lname in enumerate(order):
+        if lname in ("top", "bottom"):
+            continue
+        files[f"In{idx}.Cu.gbr"] = _inner_copper_gerber(state, lname, f"L{idx + 1}")
     written = []
     for name, content in files.items():
         path = os.path.join(outdir, name)

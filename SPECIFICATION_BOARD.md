@@ -164,3 +164,55 @@ Plus besoin de `import netgen_eda.board as brd` : le DSL carte est exposé sur
 `ng.board(...)`, `ng.preplace(...)`, `ng.auto_place(...)`, `ng.route_all()`,
 `ng.check()`, `ng.gerber(...)`, `ng.net_options(...)` (délégation via `__getattr__`
 vers `current_board()`).
+
+## 18. Librairies KiCad externes
+
+- Sources officielles : `github.com/KiCad/kicad-footprints` (dossiers `*.pretty`)
+  et `github.com/KiCad/kicad-symbols` — à cloner en cache local
+  (`git clone --depth 1 https://github.com/KiCad/kicad-footprints.git`).
+- `netgen_eda.board.kicad_lib` : parseur s-expr + `load_kicad_mod(path)` ->
+  footprint board `{w_mm,h_mm,pads[]}` (pads centrées, encombrement depuis le
+  courtyard), `load_kicad_sym_pins(sym_path, name)` -> {numéro: nom de broche},
+  `footprint_for_component(lib_dir, "R_0603_1608Metric", {"1": net, "2": net})`
+  pour brancher les nets sur les pads via le numéro de broche.
+
+### 18.1 Empreinte automatique depuis la librairie KiCad du composant
+
+Plus besoin de passer `footprint=` au placement : si le composant a un attribut
+`footprint` (ex. `"Resistor_SMD:R_0603_1608Metric"`), `preplace(J1, x=5, y=15, angle=75)`
+charge l'empreinte depuis la librairie (`set_kicad_lib_root(...)` ou env
+`KICAD_FOOTPRINTS_DIR`, racine d'un clone de `KiCad/kicad-footprints`) et mappe chaque
+pad sur la broche d'IO de même numéro -> net résolu. `auto_place()` fait de même pour
+tous les composants non fixés. `angle=` est un alias de `rot=`.
+
+### 18.2 Composant créé depuis la librairie : `kcadlib`
+
+`lib = kcadlib("kicad-symbols/Device.kicad_sym", footprints_root="kicad-footprints")` puis
+`R1 = lib.get("Resistor", value="10k")` : crée le composant dans le schéma courant avec
+ses broches (IO nom/numéro/type électrique depuis le symbole, `~` -> `pin<N>`), son
+préfixe (propriété `Reference`) et sa `footprint` (propriété `Footprint`, ex.
+`"Resistor_SMD:R_0603_1608Metric"`). Le placement (`preplace`/`auto_place`) charge alors
+l'empreinte toute seule et mappe les pads sur les nets via les numéros de broche.
+
+### 18.3 Exemple matrice LED avec kcadlib
+
+`examples/stm32_led_matrix_board.py` : composants génériques via
+`kcadlib("kicad-symbols/Device.kicad_sym", footprints_root="kicad-footprints")`
+(clone partiel sparse suffisant, voir en-tête du fichier), fallback userlib sinon ;
+puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias ->
+`route` chaîne LED -> `route_all` -> `check` -> `gerber`.
+
+## 19. Stratégies de plans (stackup) et types de via
+
+- `ng.plane_strategy("4L")` / `apply_plane_strategy(state, sch, stackup=...)` :
+  **2L** = bottom GND pleine carte + régions d'alim en top (gap 1 mm) ;
+  **4L** = L1/L4 signaux, L2 = plan GND, L3 = un plan par rail d'alim
+  (`signal_layers` dans `board`). Les plans internes ne bloquent pas le routage.
+- Types de via : `{"x","y","drill_mm","pad_mm","type": "through"|"blind"|"buried"|"micro",
+  "from_layer","to_layer"}` ; `via_span()`/`layer_order()` ; DRC `via_type` (microvia
+  portée ≤ 1 couche, blind/buried non pleine carte).
+- **Anti-pads** : DRC `plane_via_clearance` — un via d'un autre net traversant un plan
+  doit laisser le clearance (via même net = connexion au plan, OK). Les vias des autres
+  nets sont des obstacles circulaires pour le routeur (Python et Rust).
+- Routeur A* accéléré en **Rust/pyo3** (`rust/`, `cargo build --release`, .so à côté),
+  fallback Python automatique.

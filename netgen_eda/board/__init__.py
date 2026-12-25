@@ -6,15 +6,18 @@ from .drc import (
     clearance_between,
     ipc_rules,
     net_class_of,
+    layer_index,
+    layer_order,
     net_length_mm,
     run_drc,
     same_net_clearance,
+    via_span,
 )
 from .render import render_svg
 from .router import add_trombone, astar_route, connect_net
 from .gerber_export import write_gerber
 from .impedance import microstrip_impedance, stackup_of, width_for_impedance
-from .planes import auto_planes, in_region, region_of
+from .planes import apply_plane_strategy, auto_planes, in_region, region_of
 from .core_schematic import power_plans
 from .agent import BoardAgent, apply_patch, default_llm, extract_patch
 from .project import BoardProject, board, current_board, project
@@ -23,3 +26,11 @@ from .project import BoardProject, board, current_board, project
 def __getattr__(name):
     # délégation vers la carte du contexte courant : preplace(...), route_all(), ...
     return getattr(current_board(), name)
+from .kicad_lib import (
+    footprint_for_component,
+    kicad_footprint,
+    load_kicad_mod,
+    load_kicad_sym_pins,
+    parse_sexpr,
+)
+from .kicad_lib import KicadLib, kcadlib

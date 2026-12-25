@@ -1,0 +1,220 @@
+$PACKAGES
+'userlib:USBC' ! 'USB_C_Receptacle_GCT_USB4085' ; J1
+'userlib:Resistor0603_5k1' ! 'R_0603_1608Metric' ; R1
+'userlib:LDO_3V3' ! 'SOT-23-5' ; U1
+'userlib:Capacitor0805' ! 'C_0805_2012Metric' ; C1
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C2
+'userlib:STM32L053' ! 'LQFP-48_7x7mm_P0.8mm' ; U2
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C3
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C4
+'userlib:Capacitor0805_10u' ! 'C_0805_2012Metric' ; C5
+'userlib:FT232' ! 'SSOP-28_5.3x10.2mm_P0.65mm' ; U3
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C6
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C7
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C8
+'userlib:TVS_2CH' ! 'SOT-23-6' ; D1
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED1
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED2
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED3
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED4
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED5
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED6
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED7
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED8
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED9
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED10
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED11
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED12
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED13
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED14
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED15
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED16
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED17
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED18
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED19
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED20
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED21
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED22
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED23
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED24
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED25
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED26
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED27
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED28
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED29
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED30
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED31
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED32
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED33
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED34
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED35
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED36
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED37
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED38
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED39
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED40
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED41
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED42
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED43
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED44
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED45
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED46
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED47
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED48
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED49
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED50
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED51
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED52
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED53
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED54
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED55
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED56
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED57
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED58
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED59
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED60
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED61
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED62
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED63
+'userlib:WS2812B' ! 'LED_WS2812B_PLCC4_5.0x5.0mm_P3.2mm' ; LED64
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C9
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C10
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C11
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C12
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C13
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C14
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C15
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C16
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C17
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C18
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C19
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C20
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C21
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C22
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C23
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C24
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C25
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C26
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C27
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C28
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C29
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C30
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C31
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C32
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C33
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C34
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C35
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C36
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C37
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C38
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C39
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C40
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C41
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C42
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C43
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C44
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C45
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C46
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C47
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C48
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C49
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C50
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C51
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C52
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C53
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C54
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C55
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C56
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C57
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C58
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C59
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C60
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C61
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C62
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C63
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C64
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C65
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C66
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C67
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C68
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C69
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C70
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C71
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C72
+
+$NETS
+'/N$1' ; R1.1  J1.A5
+'/N$2' ; C6.1  U3.20  C1.1  U1.1  J1.A4  LED1.1  C9.1  LED2.1  C10.1  LED3.1  C11.1  LED4.1  C12.1  LED5.1  C13.1  LED6.1  C14.1  LED7.1  C15.1  LED8.1  C16.1  LED9.1  C17.1  LED10.1  C18.1  LED11.1  C19.1  LED12.1  C20.1  LED13.1  C21.1  LED14.1  C22.1  LED15.1  C23.1  LED16.1  C24.1  LED17.1  C25.1  LED18.1  C26.1  LED19.1  C27.1  LED20.1  C28.1  LED21.1  C29.1  LED22.1  C30.1  LED23.1  C31.1  LED24.1  C32.1  LED25.1  C33.1  LED26.1  C34.1  LED27.1  C35.1  LED28.1  C36.1  LED29.1  C37.1  LED30.1  C38.1  LED31.1  C39.1  LED32.1  C40.1  LED33.1  C41.1  LED34.1  C42.1  LED35.1  C43.1  LED36.1  C44.1  LED37.1  C45.1  LED38.1  C46.1  LED39.1  C47.1  LED40.1  C48.1  LED41.1  C49.1  LED42.1  C50.1  LED43.1  C51.1  LED44.1  C52.1  LED45.1  C53.1  LED46.1  C54.1  LED47.1  C55.1  LED48.1  C56.1  LED49.1  C57.1  LED50.1  C58.1  LED51.1  C59.1  LED52.1  C60.1  LED53.1  C61.1  LED54.1  C62.1  LED55.1  C63.1  LED56.1  C64.1  LED57.1  C65.1  LED58.1  C66.1  LED59.1  C67.1  LED60.1  C68.1  LED61.1  C69.1  LED62.1  C70.1  LED63.1  C71.1  LED64.1  C72.1
+'/N$3' ; C6.2  U3.GND  C7.2  C8.2  C5.2  U2.21  C3.2  U2.8  C4.2  C1.2  U1.2  C2.2  R1.2  J1.A1  U3.AGND  U3.TEST  D1.2  LED1.3  C9.2  LED2.3  C10.2  LED3.3  C11.2  LED4.3  C12.2  LED5.3  C13.2  LED6.3  C14.2  LED7.3  C15.2  LED8.3  C16.2  LED9.3  C17.2  LED10.3  C18.2  LED11.3  C19.2  LED12.3  C20.2  LED13.3  C21.2  LED14.3  C22.2  LED15.3  C23.2  LED16.3  C24.2  LED17.3  C25.2  LED18.3  C26.2  LED19.3  C27.2  LED20.3  C28.2  LED21.3  C29.2  LED22.3  C30.2  LED23.3  C31.2  LED24.3  C32.2  LED25.3  C33.2  LED26.3  C34.2  LED27.3  C35.2  LED28.3  C36.2  LED29.3  C37.2  LED30.3  C38.2  LED31.3  C39.2  LED32.3  C40.2  LED33.3  C41.2  LED34.3  C42.2  LED35.3  C43.2  LED36.3  C44.2  LED37.3  C45.2  LED38.3  C46.2  LED39.3  C47.2  LED40.3  C48.2  LED41.3  C49.2  LED42.3  C50.2  LED43.3  C51.2  LED44.3  C52.2  LED45.3  C53.2  LED46.3  C54.2  LED47.3  C55.2  LED48.3  C56.2  LED49.3  C57.2  LED50.3  C58.2  LED51.3  C59.2  LED52.3  C60.2  LED53.3  C61.2  LED54.3  C62.2  LED55.3  C63.2  LED56.3  C64.2  LED57.3  C65.2  LED58.3  C66.2  LED59.3  C67.2  LED60.3  C68.2  LED61.3  C69.2  LED62.3  C70.2  LED63.3  C71.2  LED64.3  C72.2
+'/N$4' ; C7.1  U3.1  C3.1  U2.9  C4.1  C5.1  C2.1  U1.3  U2.22  U2.1  U2.7
+'/N$5' ; C8.1  U3.17
+'/N$6' ; J1.A6  U3.15  D1.1
+'/N$7' ; J1.A7  U3.16  D1.3
+'/N$8' ; U3.19  U2.13
+'/N$9' ; U3.18  U2.12
+'/N$10' ; LED1.4  U2.10
+'/N$11' ; LED1.2  LED2.4
+'/N$12' ; LED2.2  LED3.4
+'/N$13' ; LED3.2  LED4.4
+'/N$14' ; LED4.2  LED5.4
+'/N$15' ; LED5.2  LED6.4
+'/N$16' ; LED6.2  LED7.4
+'/N$17' ; LED7.2  LED8.4
+'/N$18' ; LED8.2  LED9.4
+'/N$19' ; LED9.2  LED10.4
+'/N$20' ; LED10.2  LED11.4
+'/N$21' ; LED11.2  LED12.4
+'/N$22' ; LED12.2  LED13.4
+'/N$23' ; LED13.2  LED14.4
+'/N$24' ; LED14.2  LED15.4
+'/N$25' ; LED15.2  LED16.4
+'/N$26' ; LED16.2  LED17.4
+'/N$27' ; LED17.2  LED18.4
+'/N$28' ; LED18.2  LED19.4
+'/N$29' ; LED19.2  LED20.4
+'/N$30' ; LED20.2  LED21.4
+'/N$31' ; LED21.2  LED22.4
+'/N$32' ; LED22.2  LED23.4
+'/N$33' ; LED23.2  LED24.4
+'/N$34' ; LED24.2  LED25.4
+'/N$35' ; LED25.2  LED26.4
+'/N$36' ; LED26.2  LED27.4
+'/N$37' ; LED27.2  LED28.4
+'/N$38' ; LED28.2  LED29.4
+'/N$39' ; LED29.2  LED30.4
+'/N$40' ; LED30.2  LED31.4
+'/N$41' ; LED31.2  LED32.4
+'/N$42' ; LED32.2  LED33.4
+'/N$43' ; LED33.2  LED34.4
+'/N$44' ; LED34.2  LED35.4
+'/N$45' ; LED35.2  LED36.4
+'/N$46' ; LED36.2  LED37.4
+'/N$47' ; LED37.2  LED38.4
+'/N$48' ; LED38.2  LED39.4
+'/N$49' ; LED39.2  LED40.4
+'/N$50' ; LED40.2  LED41.4
+'/N$51' ; LED41.2  LED42.4
+'/N$52' ; LED42.2  LED43.4
+'/N$53' ; LED43.2  LED44.4
+'/N$54' ; LED44.2  LED45.4
+'/N$55' ; LED45.2  LED46.4
+'/N$56' ; LED46.2  LED47.4
+'/N$57' ; LED47.2  LED48.4
+'/N$58' ; LED48.2  LED49.4
+'/N$59' ; LED49.2  LED50.4
+'/N$60' ; LED50.2  LED51.4
+'/N$61' ; LED51.2  LED52.4
+'/N$62' ; LED52.2  LED53.4
+'/N$63' ; LED53.2  LED54.4
+'/N$64' ; LED54.2  LED55.4
+'/N$65' ; LED55.2  LED56.4
+'/N$66' ; LED56.2  LED57.4
+'/N$67' ; LED57.2  LED58.4
+'/N$68' ; LED58.2  LED59.4
+'/N$69' ; LED59.2  LED60.4
+'/N$70' ; LED60.2  LED61.4
+'/N$71' ; LED61.2  LED62.4
+'/N$72' ; LED62.2  LED63.4
+'/N$73' ; LED63.2  LED64.4
+'/LED_OUT' ; LED64.2
+$END

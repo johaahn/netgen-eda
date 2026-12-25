@@ -15,11 +15,36 @@ Usage dans le script de conception (même fichier, contexte courant) :
     b.gerber("gerber/")       # Gerber (refusé si DRC non clean)
 """
 
+import os
+
 from .drc import run_drc
 from .gerber_export import write_gerber
 from .planes import auto_planes
 from .router import connect_net
 from .state import BoardState
+
+_KICAD_LIB_ROOT = os.environ.get("KICAD_FOOTPRINTS_DIR", "kicad-footprints")
+
+
+def set_kicad_lib_root(path):
+    """Dossier racine des librairies d'empreintes KiCad (ex. clone de kicad-footprints)."""
+    global _KICAD_LIB_ROOT
+    _KICAD_LIB_ROOT = path
+
+
+def kicad_lib_root():
+    return _KICAD_LIB_ROOT
+
+
+def default_footprint_for(comp):
+    """Empreinte de secours générée depuis les broches du composant (pads en ligne,
+    net = PinRef de chaque IO) quand la librairie KiCad n'est pas disponible."""
+    ios = sorted(comp._ios.values(), key=lambda i: (0, int(i.number)) if i.number and i.number.isdigit() else (1, i.number or ""))
+    n = max(1, len(ios))
+    pads = [{"number": io.number, "net": comp._pinrefs[io.name],
+             "x": (k - (n - 1) / 2) * 2.0, "y": 0, "size_mm": 1.0}
+            for k, io in enumerate(ios)]
+    return {"w_mm": max(3.0, n * 2.2), "h_mm": 4.0, "pads": pads}
 
 
 class BoardProject:
@@ -72,22 +97,51 @@ class BoardProject:
     def _resolve_footprint(self, footprint):
         if footprint is None:
             return None
-        import copy
-        fp = copy.deepcopy(footprint)
-        for pad in fp.get("pads", []):
-            if pad.get("net") is not None and not isinstance(pad["net"], str):
-                pad["net"] = self.resolve_net(pad["net"])
+        from ..core.net import PinRef
+        fp = dict(footprint)
+        if "pads" in fp:
+            resolved = []
+            for p in fp["pads"]:
+                p = dict(p)
+                net = p.get("net")
+                if net is not None and not isinstance(net, str):
+                    p["net"] = self.resolve_net(net) if (not isinstance(net, PinRef) or net.net is not None) else None
+                resolved.append(p)
+            fp["pads"] = resolved
         return fp
 
     # --- wrappers qui résolvent les objets avant délégation ---
 
-    def place(self, ref, *a, footprint=None, **kw):
-        return self.state.place(self.resolve_ref(ref), *a,
-                                footprint=self._resolve_footprint(footprint), **kw)
+    def _footprint_for(self, ref, footprint):
+        """Footprint explicite, ou chargée depuis la librairie KiCad du composant,
+        ou générée depuis ses broches si la librairie est absente."""
+        if footprint is not None:
+            return self._resolve_footprint(footprint)
+        from ..core.component import Component
+        if isinstance(ref, Component):
+            from .kicad_lib import footprint_from_component
+            try:
+                raw = footprint_from_component(ref, kicad_lib_root())
+            except FileNotFoundError:
+                raw = default_footprint_for(ref)
+            return self._resolve_footprint(raw)
+        return None
 
-    def preplace(self, ref, *a, footprint=None, **kw):
-        return self.state.preplace(self.resolve_ref(ref), *a,
-                                    footprint=self._resolve_footprint(footprint), **kw)
+    def place(self, ref, x=None, y=None, rot=None, angle=None, footprint=None, **kw):
+        if angle is not None:
+            rot = angle
+        if rot is None:
+            rot = 0
+        return self.state.place(self.resolve_ref(ref), x, y, rot=rot,
+                                footprint=self._footprint_for(ref, footprint), **kw)
+
+    def preplace(self, ref, x=None, y=None, rot=None, angle=None, footprint=None, **kw):
+        if angle is not None:
+            rot = angle
+        if rot is None:
+            rot = 0
+        return self.state.preplace(self.resolve_ref(ref), x, y, rot=rot,
+                                    footprint=self._footprint_for(ref, footprint), **kw)
 
     def fix_component(self, ref, *a, **kw):
         return self.state.fix_component(self.resolve_ref(ref), *a, **kw)
@@ -104,13 +158,26 @@ class BoardProject:
     def add_plane(self, name, net, **kw):
         return self.state.add_plane(name, self.resolve_net(net), **kw)
 
-    def auto_place(self, footprints=None, **kw):
+    def plane_strategy(self, stackup="4L"):
+        from .planes import apply_plane_strategy
+        return apply_plane_strategy(self.state, self.schematic, stackup=stackup)
+
+    def auto_place(self, footprints=None, init_positions=None, **kw):
+        if init_positions:
+            init_positions = {self.resolve_ref(r): xy for r, xy in init_positions.items()}
         from .placement import auto_place as _ap
-        fps = None
-        if footprints:
-            fps = {self.resolve_ref(r): self._resolve_footprint(f)
-                   for r, f in footprints.items()}
-        return _ap(self.state, self.schematic, footprints=fps, **kw)
+        placed = self.state.data["placement"]
+        fixed = self.state.data["constraints"]["fixed_components"]
+        fps = {}
+        for c in self.schematic.components:
+            ref = c.designator
+            if ref in placed or ref in fixed:
+                continue  # déjà placé (ex. preplace)
+            f = (footprints or {}).get(c, (footprints or {}).get(ref))
+            if f or getattr(c, "footprint", None):
+                fps[ref] = self._footprint_for(c, f)
+        return _ap(self.state, self.schematic, footprints=fps or None,
+                   init_positions=init_positions, **kw)
 
     def route(self, net, grid_mm=0.1):
         """Route un net (A* + vias), journalisé."""
@@ -127,10 +194,15 @@ class BoardProject:
         return results
 
     def check(self):
-        """DRC complet ; retourne les violations et les stocke dans l'état."""
+        """DRC complet ; retourne les violations (erreurs + warnings) et les stocke."""
         violations = run_drc(self.state, expected_nets=self.expected_nets)
         self.state.record_violations(violations)
         return violations
+
+    def errors(self):
+        """Violations de sévérité erreur uniquement (bloquent l'export Gerber)."""
+        return [v for v in run_drc(self.state, expected_nets=self.expected_nets)
+                if v.severity == "error"]
 
     def gerber(self, outdir, check=True):
         return write_gerber(self.state, outdir, check=check)
