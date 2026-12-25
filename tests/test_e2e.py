@@ -181,3 +181,22 @@ class TestEndToEnd(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestExampleScript(unittest.TestCase):
+    def test_rc_filter_bnc_board_script(self):
+        import subprocess
+        repo = os.path.join(os.path.dirname(__file__), "..")
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join([repo, os.path.join(repo, "examples")]))
+            r = subprocess.run(
+                [sys.executable, os.path.join(repo, "examples", "rc_filter_bnc_board.py")],
+                cwd=d, env=env, capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+            self.assertIn("OK: netlist + gerber générés", r.stdout)
+            for f in ("rc_filter_bnc.net", "gerber/F.Cu.gbr", "gerber/B.Cu.gbr",
+                      "gerber/Edge.Cuts.gbr", "rc_filter_bnc_board.json"):
+                self.assertTrue(os.path.exists(os.path.join(d, f)), f)
+            with open(os.path.join(d, "rc_filter_bnc.net")) as f:
+                self.assertIn("/SIG_IN", f.read())

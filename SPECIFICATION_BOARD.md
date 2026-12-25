@@ -110,3 +110,14 @@ teardrops, zones avec thermal reliefs, échange Specctra DSN avec routeurs exter
 - **Preplacement manuel** : `preplace(ref, x, y, rot, layer, footprint)` (placé + verrouillé),
   `lock(ref)`/`unlock(ref)` ; `add_routing_keep_out(...)` = zone interdite au routage
   seulement (DRC `routing_keep_out`, le routeur la contourne).
+
+## 12. Spécification du routage depuis le script de schéma (code minimal)
+
+`netgen_eda.board.project(schematic, "board.json", width_mm=..., height_mm=...)` :
+`BoardProject` adosse un `BoardState` au schéma courant (nets attendus = nets nommés
+de la netlist, plans auto déduits des `set_power(plan=...)`). Délégation transparente
+vers `BoardState` (`preplace`, `place`, `add_plane`, `add_net_class`, ...) + helpers
+`route(net)`, `route_all()`, `check()`, `gerber(dir)`.
+
+Exemple complet : `examples/rc_filter_bnc_board.py` (schéma + carte + `route_all` +
+`check` + `write_netlist` + `gerber`), testé en subprocess dans `tests/test_e2e.py`.

@@ -273,7 +273,7 @@ class BoardState:
         old = copy.deepcopy(placement.get(ref))
         entry = {"x": x, "y": y, "rot": rot, "layer": layer, "locked": locked}
         if footprint is not None:
-            entry["footprint"] = footprint
+            entry["footprint"] = copy.deepcopy(footprint)
         elif old is not None and "footprint" in old:
             entry["footprint"] = old["footprint"]
         placement[ref] = entry
