@@ -201,3 +201,18 @@ l'empreinte toute seule et mappe les pads sur les nets via les numéros de broch
 (clone partiel sparse suffisant, voir en-tête du fichier), fallback userlib sinon ;
 puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias ->
 `route` chaîne LED -> `route_all` -> `check` -> `gerber`.
+
+## 19. Stratégies de plans (stackup) et types de via
+
+- `ng.plane_strategy("4L")` / `apply_plane_strategy(state, sch, stackup=...)` :
+  **2L** = bottom GND pleine carte + régions d'alim en top (gap 1 mm) ;
+  **4L** = L1/L4 signaux, L2 = plan GND, L3 = un plan par rail d'alim
+  (`signal_layers` dans `board`). Les plans internes ne bloquent pas le routage.
+- Types de via : `{"x","y","drill_mm","pad_mm","type": "through"|"blind"|"buried"|"micro",
+  "from_layer","to_layer"}` ; `via_span()`/`layer_order()` ; DRC `via_type` (microvia
+  portée ≤ 1 couche, blind/buried non pleine carte).
+- **Anti-pads** : DRC `plane_via_clearance` — un via d'un autre net traversant un plan
+  doit laisser le clearance (via même net = connexion au plan, OK). Les vias des autres
+  nets sont des obstacles circulaires pour le routeur (Python et Rust).
+- Routeur A* accéléré en **Rust/pyo3** (`rust/`, `cargo build --release`, .so à côté),
+  fallback Python automatique.

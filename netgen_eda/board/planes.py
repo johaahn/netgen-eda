@@ -30,3 +30,52 @@ def auto_planes(state, schematic, layer="bottom"):
             name = plan_name if len(net_names) == 1 else f"{plan_name}:{net_name}"
             created.append(state.add_plane(name, net_name, layer=layer))
     return created
+
+
+def apply_plane_strategy(state, schematic=None, stackup="4L"):
+    """Stratégie de plans selon le stackup :
+
+    - "2L" : bottom = plan GND pleine carte ; top = signaux + régions d'alim.
+    - "4L" : L1/L4 = signaux ; L2 = plan GND pleine carte ; L3 = un plan par
+      rail d'alimentation (régions côte à côte si plusieurs rails).
+    Les rails viennent des `set_power(plan=...)` du schéma (ou des nets déjà
+    déclarés comme plans). Retourne la liste des plans créés.
+    """
+    board = state.data["board"]
+    w = float(board["width_mm"])
+    rails = {}
+    if schematic is not None:
+        from .core_schematic import power_plans
+        for plan, nets in power_plans(schematic).items():
+            for n in nets:
+                rails.setdefault(plan, n)
+    else:
+        for pname, plane in list(state.data["planes"].items()):
+            rails.setdefault(pname, plane["net"])
+    gnd_net = rails.pop("main", None) or next((n for p, n in rails.items() if "gnd" in n.lower()), None)
+    if stackup == "2L":
+        board["layers"] = 2
+        if gnd_net:
+            state.add_plane("AGND", gnd_net, layer="bottom")
+        power = [n for p, n in rails.items() if n != gnd_net]
+        n = len(power)
+        gap = 1.0
+        for i, net in enumerate(sorted(power)):
+            region = {"x0": w * i / max(1, n) + gap / 2, "y0": 0,
+                      "x1": w * (i + 1) / max(1, n) - gap / 2, "y1": board["height_mm"]}
+            state.add_plane(f"PWR{i}", net, layer="top", region=region, clearance_mm=gap)
+        return list(state.data["planes"].values())
+    if stackup == "4L":
+        board["layers"] = 4
+        board["signal_layers"] = ["L1", "L4"]
+        if gnd_net:
+            state.add_plane("AGND", gnd_net, layer="L2")
+        power = [n for p, n in rails.items() if n != gnd_net]
+        n = len(power)
+        gap = 1.0
+        for i, net in enumerate(sorted(power)):
+            region = {"x0": w * i / max(1, n) + gap / 2, "y0": 0,
+                      "x1": w * (i + 1) / max(1, n) - gap / 2, "y1": board["height_mm"]}
+            state.add_plane(f"PWR{i}", net, layer="L3", region=region, clearance_mm=gap)
+        return list(state.data["planes"].values())
+    raise ValueError(f"stackup inconnu: {stackup} (2L/4L)")

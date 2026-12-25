@@ -460,7 +460,8 @@ class BoardState:
         )
 
     def net_options(self, net, width_mm=None, clearance_mm=None, impedance=None,
-                    length_group=None, tolerance_mm=0.5, plane=None, layer="bottom"):
+                    length_group=None, tolerance_mm=0.5, plane=None, layer="bottom",
+                    region=None):
         """Options par net, en un appel (journalisé, undoable) :
 
         - width_mm      : largeur de piste du net
@@ -495,8 +496,8 @@ class BoardState:
                 group = self.add_length_group(length_group, [net], tolerance_mm)
             elif net not in group["nets"]:
                 group["nets"].append(net)
-        if plane is not None and plane not in self.data["planes"]:
-            self.add_plane(plane, net, layer=layer)
+        if plane is not None:
+            self.add_plane(plane, net, layer=layer, region=region)
         self._log("net_options", "rules", {"net": net, **opts}, undo_ops)
         return opts
 

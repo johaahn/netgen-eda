@@ -86,28 +86,44 @@ D3.GND = J1.GND
 U3.TXD = U1.USART2_RX
 U3.RXD = U1.USART2_TX
 
+WS2812B.ref_prefix = "LED"
 LEDS = [WS2812B() for _ in range(64)]
 LEDS[0].DIN = U1.PA0
 for i in range(63):
     LEDS[i].DOUT = LEDS[i + 1].DIN
 LEDS[-1].DOUT = "LED_OUT"
+LED_CAPS = {}
 for led in LEDS:
     led.VDD = J1.VBUS
     led.GND = J1.GND
     c = get_passive("C", value="100n", tol="10%", vrating="16V")
     c.pin1 = led.VDD
     c.pin2 = led.GND
+    LED_CAPS[id(led)] = c
 
 write_netlist("stm32_led_matrix_8x8.net")
 
 # ---------- 2. Carte du contexte courant ----------
-ng.board("stm32_led_matrix_board.json", width_mm=120, height_mm=120)
+ng.board("stm32_led_matrix_board.json", width_mm=160, height_mm=130, auto_planes_from_schematic=False)
 
 ng.preplace(J1, x=6, y=60, angle=90)   # empreinte auto depuis la librairie KiCad
-ng.net_options(J1.GND, plane="AGND", layer="bottom")
-ng.net_options(U2.VOUT, plane="V3V3", layer="bottom")
+ng.plane_strategy("4L")   # L1/L4 = signaux, L2 = GND, L3 = rails d'alim (VBUS, V3V3)
 
-ng.auto_place(iterations=300)          # empreintes auto (librairie ou secours)
+# matrice 8x8 en grille (hint de placement) ; capas juste à côté de leur LED
+hints = {}
+for i, led in enumerate(LEDS):
+    row, col = i // 8, i % 8
+    # serpentin : rangées impaires tournées à 180° pour rapprocher DOUT -> DIN
+    x, y = 15 + (col if row % 2 == 0 else 7 - col) * 15, 15 + row * 15
+    hints[led] = (x, y, 180 if row % 2 == 1 else 0)
+    cap = LED_CAPS.get(id(led))
+    if cap is not None:
+        hints[cap] = (x + 7, y)
+# le reste (MCU, LDO, FT232, TVS, Rcc + leurs capas) sur la bande droite
+others = [c for c in sch.components if c not in hints]
+for k, c in enumerate(others):
+    hints[c] = (135, 8 + k * 9)
+ng.auto_place(iterations=300, init_positions=hints)
 
 # vias de descente des pads d'alim vers les plans
 from netgen_eda.board.drc import _pad_positions
@@ -119,9 +135,9 @@ for net in {p["net"] for p in state.data["planes"].values()}:
 
 # ---------- 3. Routage (chaîne LED d'abord) + vérif + Gerber ----------
 for led in LEDS[:-1]:
-    ng.route(led.DOUT, grid_mm=0.5)
-ng.route(LEDS[0].DIN, grid_mm=0.5)
-ng.route_all(grid_mm=0.5)
+    ng.route(led.DOUT, grid_mm=0.25)
+ng.route(LEDS[0].DIN, grid_mm=0.25)
+ng.route_all(grid_mm=0.25)
 
 violations = ng.check()
 for v in violations[:20]:

@@ -542,6 +542,8 @@ class TestPlanesMCU(unittest.TestCase):
 
     def test_planes_follow_power_rails_and_connect_pads(self):
         state = self._board()
+        # vias GND sous les plans VDD/VDDA : anti-pads à prévoir (waive ici)
+        state.waive("plane_via_clearance")
         violations = run_drc(state, expected_nets=["VDD", "VDDA", "GND"])
         # VDD : pads de U1 et C1 reliés via le plan VDD (aucun segment nécessaire)
         # VDDA : pads de U2 et U3 reliés via le plan VDDA ; GND via AGND (bottom)
@@ -783,3 +785,86 @@ class TestKicadLib(unittest.TestCase):
         from netgen_eda.board.kicad_lib import kicad_footprint
         with self.assertRaises(FileNotFoundError):
             kicad_footprint("/nonexistent", "Nope")
+
+
+class TestPlaneStrategy(unittest.TestCase):
+    def test_strategy_4l(self):
+        from netgen_eda.board import BoardState
+        from netgen_eda.board.planes import apply_plane_strategy
+        from netgen_eda import new_schematic, Component, IO, IOType
+
+        class Reg(Component):
+            ref_prefix = "U"
+            def __init__(self):
+                super().__init__(ios=[IO("VOUT", IOType.POWER, number="1"),
+                                      IO("GND", IOType.GROUND, number="2")])
+
+        sch = new_schematic("strat")
+        u = Reg()
+        u.VOUT.set_power(3.3, plan="v3v3")
+        u.GND.set_power(0.0, plan="main")
+        u.VOUT = "V3V3"
+        u.GND = "GND"
+        state = BoardState()
+        state.set_board(80, 60, layers=4, ipc_class="2")
+        planes = apply_plane_strategy(state, sch, stackup="4L")
+        layers = {p["layer"] for p in planes}
+        self.assertEqual(layers, {"L2", "L3"})
+        self.assertEqual(state.data["board"]["signal_layers"], ["L1", "L4"])
+        gnd = [p for p in planes if p["net"] == "GND"][0]
+        self.assertEqual(gnd["layer"], "L2")
+        v3v3 = [p for p in planes if p["net"] == "V3V3"][0]
+        self.assertEqual(v3v3["layer"], "L3")
+        self.assertEqual(run_drc(state), [])
+
+    def test_strategy_2l_splits_power_regions(self):
+        from netgen_eda.board import BoardState
+        from netgen_eda.board.planes import apply_plane_strategy
+        from netgen_eda import new_schematic, Component, IO, IOType
+
+        class Reg2(Component):
+            ref_prefix = "U"
+            def __init__(self):
+                super().__init__(ios=[IO("VOUT", IOType.POWER, number="1"),
+                                      IO("VIN", IOType.POWER, number="2"),
+                                      IO("GND", IOType.GROUND, number="3")])
+
+        sch = new_schematic("strat2l")
+        u = Reg2()
+        u.VOUT.set_power(3.3, plan="v3v3")
+        u.VIN.set_power(5.0, plan="usb")
+        u.GND.set_power(0.0, plan="main")
+        u.VOUT = "V3V3"; u.VIN = "VBUS"; u.GND = "GND"
+        state = BoardState()
+        state.set_board(80, 60, layers=2, ipc_class="2")
+        planes = apply_plane_strategy(state, sch, stackup="2L")
+        self.assertEqual(state.data["board"]["layers"], 2)
+        gnd = [q for q in planes if q["net"] == "GND"][0]
+        self.assertEqual(gnd["layer"], "bottom")
+        pwrs = [q for q in planes if q["layer"] == "top"]
+        self.assertEqual(len(pwrs), 2)
+        self.assertFalse(any(v.rule == "plane_overlap" for v in run_drc(state)))
+
+
+class TestViaTypes(unittest.TestCase):
+    def test_via_types_and_antipads(self):
+        from netgen_eda.board import BoardState
+        from netgen_eda.board.planes import apply_plane_strategy
+        state = make_state(width_mm=40, height_mm=30)
+        state.data["board"]["layers"] = 4
+        state.data["board"]["signal_layers"] = ["L1", "L4"]
+        state.add_plane("AGND", "GND", layer="L2")
+        state.route_net("SIG", vias=[{"x": 20, "y": 15, "drill_mm": 0.2, "pad_mm": 0.4,
+                                      "type": "blind", "from_layer": "L1", "to_layer": "L2"}])
+        # via d'un autre net traversant le plan L2 -> anti-pad exigé
+        v = run_drc(state)
+        self.assertTrue(any(x.rule == "plane_via_clearance" and x.net == "SIG" for x in v))
+        # via du même net que le plan : OK
+        state.route_net("GND", vias=[{"x": 20, "y": 15, "drill_mm": 0.3, "pad_mm": 0.6}])
+        v = run_drc(state)
+        self.assertFalse(any(x.rule == "plane_via_clearance" and x.net == "GND" for x in v))
+        # microvia sur plus d'une couche -> refusé
+        state.route_net("SIG2", vias=[{"x": 10, "y": 10, "drill_mm": 0.1, "pad_mm": 0.2,
+                                        "type": "micro", "from_layer": "L1", "to_layer": "L3"}])
+        v = run_drc(state)
+        self.assertTrue(any(x.rule == "via_type" and x.net == "SIG2" for x in v))

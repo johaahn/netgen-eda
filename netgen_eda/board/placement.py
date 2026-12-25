@@ -15,10 +15,12 @@ def _size_of(footprints, ref):
     return float(fp.get("w_mm", 2.0)), float(fp.get("h_mm", 2.0))
 
 
-def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300):
+def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300,
+               init_positions=None):
     """Place automatiquement les composants non fixés. Retourne {ref: (x, y, rot)}.
 
     `footprints` : {designator: {"w_mm","h_mm", ...}} ; défaut 2x2 mm.
+    `init_positions` : {designator: (x, y)} positions de départ (ex. matrice 8x8).
     """
     board = state.data["board"]
     w_board, h_board = float(board["width_mm"]), float(board["height_mm"])
@@ -39,6 +41,12 @@ def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300):
     pos = {}
     for ref, entry in state.data["placement"].items():
         pos[ref] = (float(entry["x"]), float(entry["y"]))
+    init_rot = {}
+    for ref, xy in (init_positions or {}).items():
+        if ref in refs:
+            pos[ref] = (float(xy[0]), float(xy[1]))
+            if len(xy) > 2:
+                init_rot[ref] = float(xy[2])
 
     # init : composants non placés sur une spirale déterministe autour du centre
     missing = [r for r in refs if r not in pos]
@@ -54,7 +62,7 @@ def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300):
         w, h = sizes[ref]
         return (min(max(x, w / 2), w_board - w / 2), min(max(y, h / 2), h_board - h / 2))
 
-    movable = [r for r in refs if r not in fixed and r in pos]
+    movable = [r for r in refs if r not in fixed and r in pos and r not in (init_positions or {})]
     for it in range(iterations):
         temp = max(0.05, 1.0 - it / iterations)  # refroidissement
         moved = False
@@ -130,6 +138,6 @@ def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300):
             continue
         x, y = pos[ref]
         fp = (footprints or {}).get(ref)
-        state.place(ref, x, y, footprint=fp)
-        placed[ref] = (x, y, 0)
+        state.place(ref, x, y, rot=init_rot.get(ref, 0), footprint=fp)
+        placed[ref] = (x, y, init_rot.get(ref, 0))
     return placed

@@ -69,6 +69,8 @@ def _obstacle_grid(state, net, grid_mm):
     for pname, plane in state.data.get("planes", {}).items():
         if net is not None and plane["net"] == net:
             continue
+        if plane.get("layer", "bottom") not in ("top", "bottom"):
+            continue  # plan interne (L2/L3...) : ne bloque pas les couches signal
         x0, y0, x1, y1 = region_of(plane, board)
         c = float(plane.get("clearance_mm", clearance))
         layer_i = 0 if plane.get("layer", "bottom") == "top" else 1
@@ -77,6 +79,8 @@ def _obstacle_grid(state, net, grid_mm):
     for name, entry in state.data["routing"]["nets"].items():
         if name == net:
             continue
+        for via in entry.get("vias", []):
+            mark(float(via["x"]), float(via["y"]), float(via.get("pad_mm", 0.6)) / 2 + clearance)
         net_width = float(entry.get("width_mm", class_rules(state, name)["trace_width_mm"]))
         pair_c = clearance_between(state, net, name) if net is not None else clearance
         for seg in entry.get("segments", []):
@@ -94,6 +98,13 @@ def _obstacle_grid(state, net, grid_mm):
 
 def astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
                 allow_via=True, via_cost=5.0, max_expansions=200000):
+    from .router_rust import rust_astar_route, HAS_RUST
+    if HAS_RUST:
+        r = rust_astar_route(state, start, goal, net=net, layer=layer, grid_mm=grid_mm,
+                             allow_via=allow_via, via_cost=via_cost,
+                             max_expansions=max_expansions * 10)
+        if r is not None:
+            return r
     """Route déterministe A* sur grille entre deux points.
 
     `start`/`goal` : (x, y) en mm. `layer` : couche de départ.

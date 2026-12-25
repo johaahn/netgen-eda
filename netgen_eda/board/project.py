@@ -158,7 +158,13 @@ class BoardProject:
     def add_plane(self, name, net, **kw):
         return self.state.add_plane(name, self.resolve_net(net), **kw)
 
-    def auto_place(self, footprints=None, **kw):
+    def plane_strategy(self, stackup="4L"):
+        from .planes import apply_plane_strategy
+        return apply_plane_strategy(self.state, self.schematic, stackup=stackup)
+
+    def auto_place(self, footprints=None, init_positions=None, **kw):
+        if init_positions:
+            init_positions = {self.resolve_ref(r): xy for r, xy in init_positions.items()}
         from .placement import auto_place as _ap
         placed = self.state.data["placement"]
         fixed = self.state.data["constraints"]["fixed_components"]
@@ -170,7 +176,8 @@ class BoardProject:
             f = (footprints or {}).get(c, (footprints or {}).get(ref))
             if f or getattr(c, "footprint", None):
                 fps[ref] = self._footprint_for(c, f)
-        return _ap(self.state, self.schematic, footprints=fps or None, **kw)
+        return _ap(self.state, self.schematic, footprints=fps or None,
+                   init_positions=init_positions, **kw)
 
     def route(self, net, grid_mm=0.1):
         """Route un net (A* + vias), journalisé."""
