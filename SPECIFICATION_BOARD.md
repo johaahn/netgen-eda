@@ -121,3 +121,11 @@ vers `BoardState` (`preplace`, `place`, `add_plane`, `add_net_class`, ...) + hel
 
 Exemple complet : `examples/rc_filter_bnc_board.py` (schéma + carte + `route_all` +
 `check` + `write_netlist` + `gerber`), testé en subprocess dans `tests/test_e2e.py`.
+
+## 13. Placement automatique
+
+- `auto_place(state, schematic, footprints={ref: {"w_mm","h_mm",...}}, grid_mm=0.5)`
+  (aussi via `BoardProject.auto_place(...)`) : force-directed **déterministe** depuis la
+  netlist (attraction vers les voisins de nets, répulsion anti-recouvrement, grille,
+  passe de séparation finale). Les composants fixés (`preplace`) restent en place.
+  Résultat journalisé via `place` (undoable).

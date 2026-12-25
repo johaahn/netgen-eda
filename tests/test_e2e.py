@@ -200,3 +200,37 @@ class TestExampleScript(unittest.TestCase):
                 self.assertTrue(os.path.exists(os.path.join(d, f)), f)
             with open(os.path.join(d, "rc_filter_bnc.net")) as f:
                 self.assertIn("/SIG_IN", f.read())
+
+
+class TestAutoPlace(unittest.TestCase):
+    def test_auto_place_rc_filter(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board import BoardState, auto_place, run_drc
+        from userlib.connectors import BNC
+        from userlib.parts import Capacitor0603_100n, Resistor0603_10k
+        sch = new_schematic("rc_auto")
+        J1 = BNC(role="input"); J2 = BNC(role="output")
+        R1 = Resistor0603_10k(value="10k"); C1 = Capacitor0603_100n(value="100n")
+        J1.signal = "SIG_IN"; R1.pin1 = "SIG_IN"
+        R1.pin2 = "SIG_OUT"; J2.signal = "SIG_OUT"; C1.pin1 = "SIG_OUT"
+        C1.pin2 = "GND"; J1.shield = "GND"; J2.shield = "GND"
+        state = BoardState()
+        state.set_board(50, 30, ipc_class="2")
+        state.preplace("J1", 5, 15, footprint={"w_mm": 8, "h_mm": 8})
+        state.preplace("J2", 45, 15, footprint={"w_mm": 8, "h_mm": 8})
+        fps = {"R1": {"w_mm": 2, "h_mm": 1}, "C1": {"w_mm": 2, "h_mm": 1}}
+        placed = auto_place(state, sch, footprints=fps, iterations=600)
+        self.assertEqual(set(placed), {"R1", "C1"})
+        # R1 entre J1 et J2 (chaîne SIG_IN -> SIG_OUT)
+        self.assertGreater(placed["R1"][0], 5)
+        self.assertLess(placed["R1"][0], 45)
+        # pas de recouvrement / clearance OK, déterministe
+        self.assertEqual(run_drc(state), [])
+        placed2 = auto_place(BoardState(), sch, footprints=fps, iterations=600)
+        state2 = BoardState()
+        state2.set_board(50, 30, ipc_class="2")
+        state2.preplace("J1", 5, 15, footprint={"w_mm": 8, "h_mm": 8})
+        state2.preplace("J2", 45, 15, footprint={"w_mm": 8, "h_mm": 8})
+        placed2 = auto_place(state2, sch, footprints=fps, iterations=600)
+        self.assertEqual(placed, placed2)

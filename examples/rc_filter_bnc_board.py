@@ -45,10 +45,9 @@ c_fp = {"w_mm": 2, "h_mm": 1, "pads": [
     {"net": "GND", "x": 0.95, "y": 0, "size_mm": 0.8},
 ]}
 
-b.preplace("J1", 5, 15, footprint=bnc_in_fp)
+b.preplace("J1", 5, 15, footprint=bnc_in_fp)    # connecteurs fixés
 b.preplace("J2", 45, 15, footprint=bnc_out_fp)
-b.place("R1", 20, 15, footprint=r_fp)
-b.place("C1", 32, 20, footprint=c_fp)
+b.auto_place(footprints={"R1": r_fp, "C1": c_fp})    # R1/C1 placés automatiquement
 
 # plan de masse pleine carte (GND déclaré dans le schéma)
 b.add_plane("AGND", "GND", layer="bottom")

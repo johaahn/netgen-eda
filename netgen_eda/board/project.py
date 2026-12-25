@@ -65,3 +65,7 @@ class BoardProject:
 
 def project(schematic, path="board_state.json", **board_kwargs):
     return BoardProject(schematic, path=path, **board_kwargs)
+
+    def auto_place(self, footprints=None, **kw):
+        from .placement import auto_place as _ap
+        return _ap(self.state, self.schematic, footprints=footprints, **kw)

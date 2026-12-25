@@ -18,3 +18,4 @@ from .planes import auto_planes, in_region, region_of
 from .core_schematic import power_plans
 from .agent import BoardAgent, apply_patch, default_llm, extract_patch
 from .project import BoardProject, project
+from .placement import auto_place
