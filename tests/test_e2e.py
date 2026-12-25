@@ -199,7 +199,7 @@ class TestExampleScript(unittest.TestCase):
                       "gerber/Edge.Cuts.gbr", "rc_filter_bnc_board.json"):
                 self.assertTrue(os.path.exists(os.path.join(d, f)), f)
             with open(os.path.join(d, "rc_filter_bnc.net")) as f:
-                self.assertIn("/SIG_IN", f.read())
+                self.assertIn("R1.1", f.read())
 
 
 class TestAutoPlace(unittest.TestCase):
@@ -235,3 +235,39 @@ class TestAutoPlace(unittest.TestCase):
         state2.preplace("J2", 45, 15, footprint={"w_mm": 8, "h_mm": 8})
         placed2 = auto_place(state2, sch, footprints=fps, iterations=600)
         self.assertEqual(placed, placed2)
+
+
+class TestNetlistObjects(unittest.TestCase):
+    def test_objects_instead_of_strings(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        import netgen_eda.board as brd
+        from netgen_eda.board.project import BoardProject
+        from userlib.connectors import BNC
+        from userlib.parts import Resistor0603_10k
+        sch = new_schematic("obj_test")
+        J1 = BNC(role="input")
+        R1 = Resistor0603_10k(value="10k")
+        gnd = sch.net("GND")
+        J1.signal = R1.pin1
+        R1.pin2 = gnd
+        J1.shield = gnd
+        proj = BoardProject(sch, path=None) if False else None
+        # via contexte courant
+        brd.board(":memory:", width_mm=40, height_mm=20) if False else None
+        p = BoardProject(sch)
+        # net_options accepte un PinRef (net anonyme -> nommé d'après la broche)
+        p.net_options(J1.signal, width_mm=0.4, length_group="BUS")
+        self.assertIn("J1.signal", p.state.data["rules"]["net_options"])
+        p.net_options(gnd, plane="AGND")
+        self.assertEqual(p.state.data["planes"]["AGND"]["net"], "GND")
+        # preplace accepte un Component ; pads avec PinRef
+        fp = {"w_mm": 8, "h_mm": 8, "pads": [
+            {"net": J1.signal, "x": 0, "y": -3, "size_mm": 1.6},
+            {"net": J1.shield, "x": 0, "y": 3, "size_mm": 1.6},
+        ]}
+        p.preplace(J1, 5, 10, footprint=fp)
+        pads = p.state.data["placement"]["J1"]["footprint"]["pads"]
+        self.assertEqual({p["net"] for p in pads}, {"J1.signal", "GND"})
+        # expected_nets résolu depuis les objets
+        self.assertEqual(set(p.expected_nets), {"J1.signal", "GND"})

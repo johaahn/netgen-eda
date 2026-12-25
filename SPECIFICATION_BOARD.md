@@ -148,3 +148,11 @@ courant (dernier créé ; on peut aussi passer le schematic en keyword via `proj
 Ensuite, plus de variable : `brd.preplace(...)`, `brd.auto_place(...)`, `brd.route_all()`,
 `brd.check()`, `brd.gerber(...)`, `brd.net_options(...)`... visent la carte courante
 (délégation de `netgen_eda.board` vers `current_board()`).
+
+## 16. Objets netlist au lieu de strings
+
+Côté carte, on passe les **objets** du schéma : `brd.net_options(J1.signal, ...)` (PinRef),
+`brd.net_options(gnd, ...)` (Net), `brd.preplace(J1, ...)` (Component), pads de footprint
+avec `{"net": R1.pin1, ...}`. Les nets anonymes sont nommés d'après leur première broche
+(ex. `J1.signal`). Le cœur accepte désormais `Net` comme valeur de connexion
+(`C1.pin2 = gnd`). `expected_nets` est résolu à la demande depuis les objets.

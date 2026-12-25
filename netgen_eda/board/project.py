@@ -29,15 +29,88 @@ class BoardProject:
         self.state = BoardState(path)
         if not self.state.data["history"]:
             self.state.set_board(width_mm, height_mm, layers=layers, ipc_class=ipc_class)
-        self.expected_nets = sorted(
-            {n.name for n in schematic.nets if n.name}
-        )
         if auto_planes_from_schematic and not self.state.data["planes"]:
             auto_planes(self.state, schematic)
+
+    @property
+    def expected_nets(self):
+        """Nets de la netlist (nommés à la volée si anonymes), calculés à la demande."""
+        return sorted({self.resolve_net(n) for n in self.schematic.nets})
 
     def __getattr__(self, name):
         # délégation transparente vers BoardState (place, preplace, add_plane, ...)
         return getattr(self.state, name)
+
+    # --- résolution des objets netlist (Component / Net / PinRef) ---
+
+    def resolve_net(self, obj):
+        """Accepte un nom (str), un Net ou un PinRef -> nom de net.
+
+        Un net anonyme est nommé d'après sa première broche (ex. "J1.signal").
+        """
+        from ..core.net import Net, PinRef
+        if isinstance(obj, str):
+            return obj
+        if isinstance(obj, PinRef):
+            net = obj.net
+        elif isinstance(obj, Net):
+            net = obj
+        else:
+            raise TypeError(f"net attendu (str/Net/PinRef), reçu {type(obj).__name__}")
+        if net is None:
+            raise ValueError("broche non connectée")
+        if net.name is None:
+            p = net.pins[0]
+            net.name = f"{p.component.designator}.{p.io.name}"
+        return net.name
+
+    def resolve_ref(self, obj):
+        """Accepte un designator (str) ou un Component -> designator."""
+        from ..core.component import Component
+        return obj.designator if isinstance(obj, Component) else obj
+
+    def _resolve_footprint(self, footprint):
+        if footprint is None:
+            return None
+        import copy
+        fp = copy.deepcopy(footprint)
+        for pad in fp.get("pads", []):
+            if pad.get("net") is not None and not isinstance(pad["net"], str):
+                pad["net"] = self.resolve_net(pad["net"])
+        return fp
+
+    # --- wrappers qui résolvent les objets avant délégation ---
+
+    def place(self, ref, *a, footprint=None, **kw):
+        return self.state.place(self.resolve_ref(ref), *a,
+                                footprint=self._resolve_footprint(footprint), **kw)
+
+    def preplace(self, ref, *a, footprint=None, **kw):
+        return self.state.preplace(self.resolve_ref(ref), *a,
+                                    footprint=self._resolve_footprint(footprint), **kw)
+
+    def fix_component(self, ref, *a, **kw):
+        return self.state.fix_component(self.resolve_ref(ref), *a, **kw)
+
+    def net_options(self, net, **kw):
+        return self.state.net_options(self.resolve_net(net), **kw)
+
+    def route(self, net, grid_mm=0.1):
+        return connect_net(self.state, self.resolve_net(net), grid_mm=grid_mm)
+
+    def route_net(self, net, **kw):
+        return self.state.route_net(self.resolve_net(net), **kw)
+
+    def add_plane(self, name, net, **kw):
+        return self.state.add_plane(name, self.resolve_net(net), **kw)
+
+    def auto_place(self, footprints=None, **kw):
+        from .placement import auto_place as _ap
+        fps = None
+        if footprints:
+            fps = {self.resolve_ref(r): self._resolve_footprint(f)
+                   for r, f in footprints.items()}
+        return _ap(self.state, self.schematic, footprints=fps, **kw)
 
     def route(self, net, grid_mm=0.1):
         """Route un net (A* + vias), journalisé."""
@@ -61,10 +134,6 @@ class BoardProject:
 
     def gerber(self, outdir, check=True):
         return write_gerber(self.state, outdir, check=check)
-
-    def auto_place(self, footprints=None, **kw):
-        from .placement import auto_place as _ap
-        return _ap(self.state, self.schematic, footprints=footprints, **kw)
 
 
 def project(schematic, path="board_state.json", **board_kwargs):
