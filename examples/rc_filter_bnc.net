@@ -1,0 +1,11 @@
+$PACKAGES
+'userlib:BNC' ! 'BNC_Amphenol_031-0107' ; J1
+'userlib:BNC' ! 'BNC_Amphenol_031-0107' ; J2
+'userlib:Resistor0603_10k' ! 'R_0603_1608Metric' ; R1
+'userlib:Capacitor0603_100n' ! 'C_0603_1608Metric' ; C1
+
+$NETS
+'/N$1' ; J1.1  R1.1
+'/N$2' ; R1.2  J2.1  C1.1
+'/GND' ; C1.2  J1.2  J2.2
+$END

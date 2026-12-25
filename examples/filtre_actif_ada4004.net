@@ -1,0 +1,21 @@
+$PACKAGES
+'userlib:BNC' ! 'BNC_Amphenol_031-0107' ; J1
+'userlib:BNC' ! 'BNC_Amphenol_031-0107' ; J2
+'userlib:Alim2P' ! 'TerminalBlock_2P_5.08mm' ; J3
+'userlib:ADA4004_2' ! 'SOIC-8_3.9x4.9mm_P1.27mm' ; U1
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C1
+'userlib:Capacitor0805' ! 'C_0805_2012Metric' ; C2
+'userlib:Resistor0603' ! 'R_0603_1608Metric' ; R1
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C3
+'userlib:Resistor0603' ! 'R_0603_1608Metric' ; R2
+'userlib:Capacitor0603' ! 'C_0603_1608Metric' ; C4
+
+$NETS
+'/N$1' ; C1.1  U1.8  C2.1  J3.1
+'/N$2' ; C1.2  U1.4  C2.2  J3.2  R1.2  C4.2  J1.2  J2.2
+'/N$3' ; J1.1  C3.1
+'/N$4' ; C3.2  U1.3  R1.1
+'/N$5' ; U1.2  U1.1  R2.1
+'/N$6' ; R2.2  U1.5  C4.1
+'/N$7' ; U1.6  U1.7  J2.1
+$END

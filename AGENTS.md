@@ -1,0 +1,63 @@
+# AGENTS.md — NetGen-EDA
+
+Règles de travail pour toute conception de schéma avec cette librairie (spec : `SPECIFICATION.md`).
+
+## 1. Analyse d'un composant (obligatoire avant de l'utiliser)
+
+1. **Chaque broche doit être analysée** : lister toutes les IO, leur type, et leur
+   connexion prévue dans le schéma. **Aucune broche ne doit rester non connectée**,
+   sauf si c'est explicite (IO déclarée `NC` dans la classe du composant, ou option de
+   montage documentée — ex. pad exposé soudé au GND, pin "no connect" du fabricant).
+2. **Lire la datasheet** du composant (références fabricants `mpns`) : vérifier
+   l'alimentation (tension min/max, rails multiples), les niveaux logiques, les
+   condensateurs recommandés, les résistances de terminaison/pull-up/pull-down
+   obligatoires (ex. 5,1 kΩ Rd sur CC d'un USB-C sink).
+3. **Consulter le montage de la carte d'évaluation** (eval board) du fabricant pour
+   valider le schéma d'application (découplage, ESD, filtrage).
+4. **Proposer la datasheet** retenue (fabricant + référence exacte) dans la classe du
+   composant (champ `mpns`, plusieurs références possibles).
+5. **Si le composant a des options de montage** (package, pad exposé, config par
+   straps, variantes de tension...), **demander à l'utilisateur** avant de figer le choix.
+
+## 2. Préconisations de bon sens électronique
+
+- **Alimentation** : chaque rail déclaré par `set_power(voltage, plan=..., current_limit=...)` ;
+  vérifier le bilan de consommation (`display_power()`) contre les limites ; un 0 Ω monté
+  est un fil pour le DRC, un 0 Ω non monté (`mounted=False`) est ignoré du DRC.
+- **Tensions admissibles** : `vrating` des condensateurs > tension max du net (DRC).
+
+### 2.1 Découplage des pins d'alimentation (règles impératives)
+
+1. **Toute pin d'alimentation (`POWER`) reçoit son condensateur de découplage dédié**,
+   typiquement **100 nF céramique X5R/X7R**, placé au plus près de la pin, entre la pin
+   et le GND — une capa **par pin d'alim**, pas une seule pour le composant.
+2. **Bulk par rail** : 4,7–10 µF par rail d'alimentation, proche du point d'injection.
+3. **Broches de sortie de régulateur interne** (ex. `V3V3OUT` du FT232) : le condensateur
+   exigé par la datasheet est **obligatoire** (ex. 100 nF sur 3V3OUT) même si la broche
+   n'alimente rien d'autre.
+4. **Marge de tension** : `vrating` du condensateur ≥ 1,5–2× la tension nominale du rail
+   (le DRC contrôle ce point, §9 de la spec).
+5. Les condensateurs de découplage sont ajoutés par la fonction de classe
+   `decoupling_alimentation(instance)` de chaque composant — ne pas les oublier à la main.
+6. Ne jamais déouder une pin d'alim « parce qu'elle est proche d'une autre » : chaque
+   pin POWER a sa capa.
+- **ESD** : TVS au plus près du connecteur sur toute ligne allant vers l'extérieur
+  (USB D+/D-, UART, etc.).
+- **Niveaux logiques** : vérifier VOH/VIH entre étages (ex. 3,3 V vers entrée 5 V
+  HUB75 non garanti → translateur de niveau 74AHCT).
+- **Signaux externes** : résistance série sur les sorties vers connecteur si besoin.
+- **Masse** : plan de masse unique, retour de masse court pour les signaux rapides.
+- **Connecteurs** : blindage/masse relié au GND ; pull-down CC pour USB-C sink.
+- **BOM** : renseigner `mpns` (1..n références fabricants vérifiées en stock chez
+  Farnell/Mouser/Octopart/FindChIP) ; marquer `mounted=False` les composants non peuplés.
+- **Netlist** : générer en KiCad legacy (`kicad`) ou S-expression (`sexpr`, `.kicad_net`) ;
+  lancer le DRC avant export (conflits de sorties, tensions, plans, surintensité,
+  broches non connectées = erreur sauf `NC` explicite).
+
+## 3. Organisation du dépôt
+
+- `SPECIFICATION.md` : spec vivante (modèle, DRC, formats, exemples).
+- `examples/userlib/` : bibliothèques utilisateur (composants + mapping), jamais
+  dans la librairie livrée.
+- `examples/*.py` : scripts de conception, style DSL léger (`R1.pin1 = C1.pin2`,
+  `set_power`, `new_schematic` implicite).
