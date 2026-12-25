@@ -47,7 +47,15 @@ def _obstacle_grid(state, net, grid_mm):
                 for layer in layers:
                     blocked[ix][iy][layer] = True
 
+    target_pads = set()
+    if net is not None:
+        for ref, entry in state.data["placement"].items():
+            for pad in _pad_positions(ref, entry):
+                if pad["net"] == net:
+                    target_pads.add(ref)
     for ref, entry in state.data["placement"].items():
+        if ref in target_pads:
+            continue  # boîtier du net cible : ses pads sont des points de connexion
         x0, y0, x1, y1 = _bbox(entry)
         mark_box(x0, y0, x1, y1, clearance)
 
@@ -266,8 +274,12 @@ def connect_net(state, net, grid_mm=0.1, max_attempts=50):
         others.sort(key=lambda t: t[0])
         routed = False
         for _dist, b in others:
-            result = astar_route(state, (a["x"], a["y"]), (b["x"], b["y"]),
-                                 net=net, layer=a["layer"], grid_mm=grid_mm)
+            result = None
+            for g in (grid_mm, grid_mm / 2, grid_mm / 4):
+                result = astar_route(state, (a["x"], a["y"]), (b["x"], b["y"]),
+                                    net=net, layer=a["layer"], grid_mm=g)
+                if result is not None:
+                    break
             if result is None:
                 continue
             for seg in result["segments"]:

@@ -36,6 +36,17 @@ def kicad_lib_root():
     return _KICAD_LIB_ROOT
 
 
+def default_footprint_for(comp):
+    """Empreinte de secours générée depuis les broches du composant (pads en ligne,
+    net = PinRef de chaque IO) quand la librairie KiCad n'est pas disponible."""
+    ios = sorted(comp._ios.values(), key=lambda i: (0, int(i.number)) if i.number and i.number.isdigit() else (1, i.number or ""))
+    n = max(1, len(ios))
+    pads = [{"number": io.number, "net": comp._pinrefs[io.name],
+             "x": (k - (n - 1) / 2) * 2.0, "y": 0, "size_mm": 1.0}
+            for k, io in enumerate(ios)]
+    return {"w_mm": max(3.0, n * 2.2), "h_mm": 4.0, "pads": pads}
+
+
 class BoardProject:
     def __init__(self, schematic, path="board_state.json", width_mm=100, height_mm=80,
                  layers=2, ipc_class="2", auto_planes_from_schematic=True):
@@ -86,23 +97,33 @@ class BoardProject:
     def _resolve_footprint(self, footprint):
         if footprint is None:
             return None
-        import copy
-        fp = copy.deepcopy(footprint)
-        for pad in fp.get("pads", []):
-            if pad.get("net") is not None and not isinstance(pad["net"], str):
-                pad["net"] = self.resolve_net(pad["net"])
+        from ..core.net import PinRef
+        fp = dict(footprint)
+        if "pads" in fp:
+            resolved = []
+            for p in fp["pads"]:
+                p = dict(p)
+                net = p.get("net")
+                if net is not None and not isinstance(net, str):
+                    p["net"] = self.resolve_net(net) if (not isinstance(net, PinRef) or net.net is not None) else None
+                resolved.append(p)
+            fp["pads"] = resolved
         return fp
 
     # --- wrappers qui résolvent les objets avant délégation ---
 
     def _footprint_for(self, ref, footprint):
-        """Footprint explicite, ou chargée depuis la librairie KiCad du composant."""
+        """Footprint explicite, ou chargée depuis la librairie KiCad du composant,
+        ou générée depuis ses broches si la librairie est absente."""
         if footprint is not None:
             return self._resolve_footprint(footprint)
         from ..core.component import Component
-        if isinstance(ref, Component) and getattr(ref, "footprint", None):
+        if isinstance(ref, Component):
             from .kicad_lib import footprint_from_component
-            raw = footprint_from_component(ref, kicad_lib_root())
+            try:
+                raw = footprint_from_component(ref, kicad_lib_root())
+            except FileNotFoundError:
+                raw = default_footprint_for(ref)
             return self._resolve_footprint(raw)
         return None
 

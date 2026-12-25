@@ -87,12 +87,14 @@ def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300):
         if not moved and it > iterations // 2:
             break
 
-    # passe de séparation déterministe : tant que deux boîtiers se touchent, on les écarte
-    for _ in range(200):
-        worst = None
+    # passe de séparation déterministe : toutes les paires en conflit sont écartées
+    # à chaque itération (pas de snap grille en cours de boucle, seulement à la fin)
+    for _ in range(300):
+        delta = {r: [0.0, 0.0] for r in refs if r in pos}
+        conflicts = 0
         for i, ra in enumerate(refs):
             for rb in refs[i + 1 :]:
-                if ra not in pos or rb not in pos:
+                if ra not in pos or rb not in pos or (ra in fixed and rb in fixed):
                     continue
                 xa, ya = pos[ra]
                 xb, yb = pos[rb]
@@ -101,22 +103,25 @@ def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300):
                 dx = max(0.0, max(xa - wa / 2 - (xb + wb / 2), xb - wb / 2 - (xa + wa / 2)))
                 dy = max(0.0, max(ya - ha / 2 - (yb + hb / 2), yb - hb / 2 - (ya + ha / 2)))
                 gap = math.hypot(dx, dy) - clearance
-                if gap < 0 and (worst is None or gap < worst[0]):
-                    worst = (gap, ra, rb, dx, dy)
-        if worst is None:
+                if gap >= 0:
+                    continue
+                conflicts += 1
+                d = math.hypot(xb - xa, yb - ya)
+                if d < 1e-9:
+                    ux, uy = 1.0, 0.0
+                else:
+                    ux, uy = (xb - xa) / d, (yb - ya) / d
+                push = (clearance - math.hypot(dx, dy)) / 2 + grid_mm / 2
+                if ra not in fixed:
+                    delta[ra][0] -= ux * push
+                    delta[ra][1] -= uy * push
+                if rb not in fixed:
+                    delta[rb][0] += ux * push
+                    delta[rb][1] += uy * push
+        if not conflicts:
             break
-        _gap, ra, rb, dx, dy = worst
-        xa, ya = pos[ra]
-        xb, yb = pos[rb]
-        d = math.hypot(xb - xa, yb - ya) or grid_mm
-        push = (clearance - math.hypot(dx, dy)) / 2 + grid_mm
-        ux, uy = (xb - xa) / d, (yb - ya) / d
-        if ra not in fixed:
-            pos[ra] = clamp(ra, xa - ux * push, ya - uy * push)
-        if rb not in fixed:
-            pos[rb] = clamp(rb, xb + ux * push, yb + uy * push)
-        pos[ra] = (round(pos[ra][0] / grid_mm) * grid_mm, round(pos[ra][1] / grid_mm) * grid_mm)
-        pos[rb] = (round(pos[rb][0] / grid_mm) * grid_mm, round(pos[rb][1] / grid_mm) * grid_mm)
+        for r, (dx, dy) in delta.items():
+            pos[r] = clamp(r, pos[r][0] + dx, pos[r][1] + dy)
 
     # applique dans l'état (journalisé) avec les empreintes fournies
     placed = {}

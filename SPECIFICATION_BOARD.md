@@ -193,3 +193,11 @@ ses broches (IO nom/numéro/type électrique depuis le symbole, `~` -> `pin<N>`)
 préfixe (propriété `Reference`) et sa `footprint` (propriété `Footprint`, ex.
 `"Resistor_SMD:R_0603_1608Metric"`). Le placement (`preplace`/`auto_place`) charge alors
 l'empreinte toute seule et mappe les pads sur les nets via les numéros de broche.
+
+### 18.3 Exemple matrice LED avec kcadlib
+
+`examples/stm32_led_matrix_board.py` : composants génériques via
+`kcadlib("kicad-symbols/Device.kicad_sym", footprints_root="kicad-footprints")`
+(clone partiel sparse suffisant, voir en-tête du fichier), fallback userlib sinon ;
+puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias ->
+`route` chaîne LED -> `route_all` -> `check` -> `gerber`.
