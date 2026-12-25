@@ -184,3 +184,12 @@ charge l'empreinte depuis la librairie (`set_kicad_lib_root(...)` ou env
 `KICAD_FOOTPRINTS_DIR`, racine d'un clone de `KiCad/kicad-footprints`) et mappe chaque
 pad sur la broche d'IO de même numéro -> net résolu. `auto_place()` fait de même pour
 tous les composants non fixés. `angle=` est un alias de `rot=`.
+
+### 18.2 Composant créé depuis la librairie : `kcadlib`
+
+`lib = kcadlib("kicad-symbols/Device.kicad_sym", footprints_root="kicad-footprints")` puis
+`R1 = lib.get("Resistor", value="10k")` : crée le composant dans le schéma courant avec
+ses broches (IO nom/numéro/type électrique depuis le symbole, `~` -> `pin<N>`), son
+préfixe (propriété `Reference`) et sa `footprint` (propriété `Footprint`, ex.
+`"Resistor_SMD:R_0603_1608Metric"`). Le placement (`preplace`/`auto_place`) charge alors
+l'empreinte toute seule et mappe les pads sur les nets via les numéros de broche.

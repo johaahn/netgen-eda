@@ -30,3 +30,4 @@ from .kicad_lib import (
     load_kicad_sym_pins,
     parse_sexpr,
 )
+from .kicad_lib import KicadLib, kcadlib

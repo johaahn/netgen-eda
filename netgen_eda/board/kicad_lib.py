@@ -177,3 +177,75 @@ def footprint_from_component(comp, lib_root):
         io = next((i for i in comp._ios.values() if i.number == pad["number"]), None)
         pad["net"] = comp._pinrefs[io.name] if io is not None else None
     return fp
+
+
+_PIN_TYPE_MAP = {
+    "input": "entree", "output": "sortie", "bidirectional": "passive",
+    "tri_state": "passive", "passive": "passive", "free": "passive",
+    "power_in": "power", "power_out": "power", "open_collector": "sortie",
+    "open_emitter": "sortie", "unspecified": "passive",
+}
+
+
+class KicadLib:
+    """Librairie KiCad (symboles .kicad_sym + empreintes .pretty) :
+
+        lib = kcadlib("kicad-symbols/Device.kicad_sym", footprints_root="kicad-footprints")
+        R1 = lib.get("Resistor", value="10k")   # crée le composant : broches + footprint
+    """
+
+    def __init__(self, symbols_path, footprints_root=None):
+        self.symbols_path = symbols_path
+        self.footprints_root = footprints_root
+        if footprints_root:
+            from .project import set_kicad_lib_root
+            set_kicad_lib_root(footprints_root)
+        with open(symbols_path, encoding="utf-8") as f:
+            self._tree = parse_sexpr(f.read())
+
+    def symbols(self):
+        return [str(s[1]).strip('"') for s in _find_all(self._tree, "symbol")
+                if len(s) > 1 and isinstance(s[1], str)]
+
+    def _symbol_node(self, name):
+        for sym in _find_all(self._tree, "symbol"):
+            if len(sym) > 1 and str(sym[1]).strip('"') == name:
+                return sym
+        raise KeyError(f"symbole introuvable: {name} dans {self.symbols_path}")
+
+    def get(self, name, **comp_kwargs):
+        """Crée une instance de composant depuis le symbole : broches (IO avec
+        numéro), préfixe (propriété Reference), et footprint (propriété Footprint,
+        ex. "Resistor_SMD:R_0603_1608Metric") automatiquement rattachée."""
+        from ..core.component import Component
+        from ..core.io import IO, IOType
+        sym = self._symbol_node(name)
+        ref_prefix = None
+        footprint = None
+        for prop in _find_all(sym, "property"):
+            if len(prop) > 2:
+                key, val = str(prop[1]).strip('"'), str(prop[2]).strip('"')
+                if key == "Reference":
+                    ref_prefix = val
+                elif key == "Footprint":
+                    footprint = val
+        ios = []
+        for pin in _find_all(sym, "pin"):
+            if len(pin) < 2:
+                continue
+            elec = str(pin[1]).strip('"')
+            nm = _find(pin, "name")
+            num = _find(pin, "number")
+            raw_name = str(nm[1]).strip('"') if nm is not None and len(nm) > 1 else ""
+            number = str(num[1]).strip('"') if num is not None and len(num) > 1 else None
+            io_name = raw_name if raw_name not in ("~", "") else f"pin{number or len(ios) + 1}"
+            ios.append(IO(io_name, IOType(_PIN_TYPE_MAP.get(elec, "passive")), number=number))
+        cls = type(name, (Component,), {"ref_prefix": ref_prefix or name[0].upper()})
+        comp = cls(ios=ios, footprint=footprint, **comp_kwargs)
+        return comp
+
+
+def kcadlib(symbols_path, footprints_root=None):
+    """Ouvre une librairie de symboles KiCad ; `lib.get("Nom")` crée le composant
+    complet (broches + footprint) dans le schéma courant."""
+    return KicadLib(symbols_path, footprints_root=footprints_root)

@@ -327,3 +327,41 @@ class TestFootprintFromLibrary(unittest.TestCase):
             self.assertAlmostEqual(entry["footprint"]["w_mm"], 3.2, places=2)
             nets = {p["number"]: p["net"] for p in entry["footprint"]["pads"]}
             self.assertEqual(nets, {"1": "SIG", "2": "GND"})
+
+
+class TestKicadLibGet(unittest.TestCase):
+    def test_lib_get_creates_component_with_pins_and_footprint(self):
+        import os, sys, tempfile
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        import netgen_eda as ng
+        from netgen_eda.board import kcadlib
+        from tests.test_board import SAMPLE_KICAD_MOD
+        sym = '''(kicad_symbol_lib (version 20231120)
+          (symbol "Resistor" (pin_names (offset 0))
+            (property "Reference" "R" (at 0 -3))
+            (property "Footprint" "Resistor_SMD:R_0603_1608Metric" (at 0 0))
+            (symbol "Resistor_0_1"
+              (pin passive line (at -5.08 0 0) (length 2.54) (name "~") (number "1"))
+              (pin passive line (at 5.08 0 180) (length 2.54) (name "~") (number "2"))
+            )
+          )
+        )'''
+        with tempfile.TemporaryDirectory() as d:
+            sym_path = os.path.join(d, "Device.kicad_sym")
+            open(sym_path, "w").write(sym)
+            pretty = os.path.join(d, "Resistor_SMD.pretty")
+            os.makedirs(pretty)
+            open(os.path.join(pretty, "R_0603_1608Metric.kicad_mod"), "w").write(SAMPLE_KICAD_MOD)
+            lib = kcadlib(sym_path, footprints_root=d)
+            sch = ng.new_schematic("lib_get")
+            R1 = lib.get("Resistor", value="10k")
+            gnd = sch.net("GND"); sig = sch.net("SIG")
+            R1.pin1 = sig; R1.pin2 = gnd
+            self.assertEqual(R1.designator, "R1")
+            self.assertEqual(R1.footprint, "Resistor_SMD:R_0603_1608Metric")
+            ng.board(width_mm=40, height_mm=20)
+            ng.preplace(R1, x=5, y=15, angle=75)
+            entry = ng.current_board().state.data["placement"]["R1"]
+            self.assertAlmostEqual(entry["footprint"]["w_mm"], 3.2, places=2)
+            self.assertEqual({p["number"]: p["net"] for p in entry["footprint"]["pads"]},
+                             {"1": "SIG", "2": "GND"})
