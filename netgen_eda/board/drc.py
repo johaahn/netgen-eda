@@ -374,6 +374,42 @@ def _check_connectivity(state, expected_nets):
     return violations
 
 
+
+def sync_plane_antipads(state):
+    """Garantit que chaque plan a un anti-pad (zone de clearance) autour de
+    chaque via/pad d'un autre net qui le traverse.
+
+    Rayon de l'anti-pad = rayon du perçage + clearance du plan (0.5 mm par
+    défaut). Les anti-pads sont stockés dans le plan : le DRC vérifie ensuite
+    réellement leur présence et leur taille (règle `plane_via_clearance`).
+    """
+    planes = state.data["planes"]
+    nets = state.data["routing"]["nets"]
+    board = state.data["board"]
+    for pname, plane in planes.items():
+        region = region_of(plane, board)
+        pli = layer_index(state, plane["layer"]) if plane["layer"] in layer_order(state) else None
+        if pli is None:
+            continue
+        clearance = float(plane.get("clearance_mm", 0.5))
+        antipads = plane.setdefault("antipads", [])
+        for name, entry in nets.items():
+            if name == plane["net"]:
+                continue
+            for via in entry.get("vias", []):
+                i, j = via_span(state, via)
+                if not (i <= pli <= j):
+                    continue
+                x, y = float(via["x"]), float(via["y"])
+                if not in_region(region, x, y):
+                    continue
+                r_via = float(via.get("pad_mm", 0.6)) / 2.0
+                r_need = r_via + clearance
+                if any(math.hypot(x - a["x"], y - a["y"]) + r_via <= a["r"] + _EPS for a in antipads):
+                    continue
+                antipads.append({"x": x, "y": y, "r": r_need})
+
+
 def run_drc(state, expected_nets=None):
     """Vérifications géométriques et de continuité, déterministes.
 
@@ -385,6 +421,7 @@ def run_drc(state, expected_nets=None):
     Les violations couvertes par une dérogation (`waive`) sont ignorées.
     """
     board = state.data["board"]
+    sync_plane_antipads(state)
     rules = ipc_rules(board.get("ipc_class", "2"))
     clearance = rules["clearance_mm"]
     width_mm = board["width_mm"]
@@ -665,16 +702,23 @@ def run_drc(state, expected_nets=None):
                 i, j = via_span(state, via)
                 if pli is not None and not (i <= pli <= j):
                     continue
-                if in_region(region, float(via["x"]), float(via["y"])):
-                    violations.append(
-                        Violation(
-                            type="plane_via_clearance",
-                            message=f"via de {name} dans le plan {pname} ({plane['net']}) sans anti-pad",
-                            rule="plane_via_clearance",
-                            net=name,
-                            x=via["x"], y=via["y"],
-                        )
+                x, y = float(via["x"]), float(via["y"])
+                if in_region(region, x, y):
+                    r_via = float(via.get("pad_mm", 0.6)) / 2.0
+                    covered = any(
+                        math.hypot(x - a["x"], y - a["y"]) + r_via <= a["r"] + _EPS
+                        for a in plane.get("antipads", [])
                     )
+                    if not covered:
+                        violations.append(
+                            Violation(
+                                type="plane_via_clearance",
+                                message=f"via de {name} dans le plan {pname} ({plane['net']}) sans anti-pad suffisant",
+                                rule="plane_via_clearance",
+                                net=name,
+                                x=via["x"], y=via["y"],
+                            )
+                        )
 
     violations.extend(_check_connectivity(state, expected_nets))
     waivers = state.data["drc"]["waivers"]

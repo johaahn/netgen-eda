@@ -194,10 +194,15 @@ class BoardProject:
         return results
 
     def check(self):
-        """DRC complet ; retourne les violations et les stocke dans l'état."""
+        """DRC complet ; retourne les violations (erreurs + warnings) et les stocke."""
         violations = run_drc(self.state, expected_nets=self.expected_nets)
         self.state.record_violations(violations)
         return violations
+
+    def errors(self):
+        """Violations de sévérité erreur uniquement (bloquent l'export Gerber)."""
+        return [v for v in run_drc(self.state, expected_nets=self.expected_nets)
+                if v.severity == "error"]
 
     def gerber(self, outdir, check=True):
         return write_gerber(self.state, outdir, check=check)

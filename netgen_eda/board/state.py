@@ -565,7 +565,7 @@ class BoardState:
         Deux plans de nets différents sur la même couche ne doivent pas se
         chevaucher (vérifié par le DRC, règle `plane_overlap`).
         """
-        plane = {"net": net, "layer": layer}
+        plane = {"net": net, "layer": layer, "antipads": []}
         if region is not None:
             plane["region"] = {k: float(region[k]) for k in ("x0", "y0", "x1", "y1")}
         if clearance_mm is not None:

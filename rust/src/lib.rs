@@ -187,5 +187,100 @@ fn astar_route(payload: &str) -> PyResult<String> {
 #[pymodule]
 fn netgen_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(astar_route, m)?)?;
+    m.add_function(wrap_pyfunction!(auto_place, m)?)?;
     Ok(())
+}
+
+#[derive(Deserialize)]
+struct PlacePayload {
+    width: f64, height: f64, grid: f64, clearance: f64,
+    refs: Vec<String>,
+    fixed: Vec<String>,
+    sizes: Vec<(f64, f64)>,                 // w,h par ref (même ordre que refs)
+    neighbors: Vec<Vec<usize>>,             // indices de refs voisins
+    init: Vec<(f64, f64)>,                 // position initiale par ref
+    iterations: usize,
+}
+
+#[derive(Serialize)]
+struct PlaceOut { pos: Vec<(f64, f64)> }
+
+#[pyfunction]
+fn auto_place(payload: &str) -> PyResult<String> {
+    let p: PlacePayload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let n = p.refs.len();
+    let fixed: std::collections::HashSet<usize> = p.refs.iter().enumerate()
+        .filter(|(_, r)| p.fixed.contains(r)).map(|(i, _)| i).collect();
+    let mut pos: Vec<(f64, f64)> = p.init.clone();
+    let clamp = |i: usize, x: f64, y: f64| {
+        let (w, h) = p.sizes[i];
+        (x.clamp(w / 2.0, p.width - w / 2.0), y.clamp(h / 2.0, p.height - h / 2.0))
+    };
+    // force-directed
+    for it in 0..p.iterations {
+        let temp = (1.0 - it as f64 / p.iterations as f64).max(0.05);
+        let mut moved = false;
+        for i in 0..n {
+            if fixed.contains(&i) { continue; }
+            let (x, y) = pos[i];
+            let (mut fx, mut fy) = (0.0, 0.0);
+            let nb = &p.neighbors[i];
+            if !nb.is_empty() {
+                let nx = nb.iter().map(|&j| pos[j].0).sum::<f64>() / nb.len() as f64;
+                let ny = nb.iter().map(|&j| pos[j].1).sum::<f64>() / nb.len() as f64;
+                fx += (nx - x) * 0.15;
+                fy += (ny - y) * 0.15;
+            }
+            for j in 0..n {
+                if j == i { continue; }
+                let (ox, oy) = pos[j];
+                let dx = x - ox; let dy = y - oy;
+                let dist = dx.hypot(dy);
+                let (wa, ha) = p.sizes[i];
+                let (wb, hb) = p.sizes[j];
+                let min_dist = (wa.hypot(ha) + wb.hypot(hb)) / 2.0 + p.clearance;
+                if dist < min_dist {
+                    let (dx, dy, dist) = if dist < 1e-9 { (p.grid, 0.0, p.grid) } else { (dx, dy, dist) };
+                    let push = (min_dist - dist) * 1.5;
+                    fx += dx / dist * push;
+                    fy += dy / dist * push;
+                }
+            }
+            let (nx, ny) = clamp(i, x + fx * temp * p.grid * 2.0, y + fy * temp * p.grid * 2.0);
+            let nx = (nx / p.grid).round() * p.grid;
+            let ny = (ny / p.grid).round() * p.grid;
+            if (nx, ny) != pos[i] { pos[i] = (nx, ny); moved = true; }
+        }
+        if !moved && it > p.iterations / 2 { break; }
+    }
+    // séparation déterministe (toutes paires par itération)
+    for _ in 0..300 {
+        let mut delta = vec![(0.0, 0.0); n];
+        let mut conflicts = 0usize;
+        for i in 0..n {
+            for j in (i + 1)..n {
+                if fixed.contains(&i) && fixed.contains(&j) { continue; }
+                let (xa, ya) = pos[i];
+                let (xb, yb) = pos[j];
+                let (wa, ha) = p.sizes[i];
+                let (wb, hb) = p.sizes[j];
+                let dx = (xa - wa / 2.0 - (xb + wb / 2.0)).max(xb - wb / 2.0 - (xa + wa / 2.0)).max(0.0);
+                let dy = (ya - ha / 2.0 - (yb + hb / 2.0)).max(yb - hb / 2.0 - (ya + ha / 2.0)).max(0.0);
+                let gap = dx.hypot(dy) - p.clearance;
+                if gap >= 0.0 { continue; }
+                conflicts += 1;
+                let d = (xb - xa).hypot(yb - ya);
+                let (ux, uy) = if d < 1e-9 { (1.0, 0.0) } else { ((xb - xa) / d, (yb - ya) / d) };
+                let push = (p.clearance - dx.hypot(dy)) / 2.0 + p.grid / 2.0;
+                if !fixed.contains(&i) { delta[i].0 -= ux * push; delta[i].1 -= uy * push; }
+                if !fixed.contains(&j) { delta[j].0 += ux * push; delta[j].1 += uy * push; }
+            }
+        }
+        if conflicts == 0 { break; }
+        for i in 0..n {
+            if fixed.contains(&i) { continue; }
+            pos[i] = clamp(i, pos[i].0 + delta[i].0, pos[i].1 + delta[i].1);
+        }
+    }
+    Ok(serde_json::to_string(&PlaceOut { pos }).unwrap())
 }

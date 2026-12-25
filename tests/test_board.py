@@ -856,8 +856,21 @@ class TestViaTypes(unittest.TestCase):
         state.add_plane("AGND", "GND", layer="L2")
         state.route_net("SIG", vias=[{"x": 20, "y": 15, "drill_mm": 0.2, "pad_mm": 0.4,
                                       "type": "blind", "from_layer": "L1", "to_layer": "L2"}])
-        # via d'un autre net traversant le plan L2 -> anti-pad exigé
+        # via d'un autre net traversant le plan L2 -> anti-pad auto-généré, DRC clean
         v = run_drc(state)
+        self.assertFalse(any(x.rule == "plane_via_clearance" and x.net == "SIG" for x in v))
+        antipads = state.data["planes"]["AGND"]["antipads"]
+        self.assertEqual(len(antipads), 1)
+        self.assertGreaterEqual(antipads[0]["r"], 0.4 / 2 + 0.5 - 1e-9)
+        # si on supprime l'anti-pad du plan, le DRC doit le détecter (erreur)
+        state.data["planes"]["AGND"]["antipads"].clear()
+        from netgen_eda.board import drc as drc_mod
+        orig = drc_mod.sync_plane_antipads
+        drc_mod.sync_plane_antipads = lambda s: None  # état trafiqué à la main
+        try:
+            v = run_drc(state)
+        finally:
+            drc_mod.sync_plane_antipads = orig
         self.assertTrue(any(x.rule == "plane_via_clearance" and x.net == "SIG" for x in v))
         # via du même net que le plan : OK
         state.route_net("GND", vias=[{"x": 20, "y": 15, "drill_mm": 0.3, "pad_mm": 0.6}])

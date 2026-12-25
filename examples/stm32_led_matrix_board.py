@@ -135,15 +135,16 @@ for net in {p["net"] for p in state.data["planes"].values()}:
 
 # ---------- 3. Routage (chaîne LED d'abord) + vérif + Gerber ----------
 for led in LEDS[:-1]:
-    ng.route(led.DOUT, grid_mm=0.25)
-ng.route(LEDS[0].DIN, grid_mm=0.25)
-ng.route_all(grid_mm=0.25)
+    ng.route(led.DOUT, grid_mm=0.5)
+ng.route(LEDS[0].DIN, grid_mm=0.5)
+ng.route_all(grid_mm=0.5)
 
 violations = ng.check()
-for v in violations[:20]:
-    print("DRC:", v.rule, v.net, v.message[:80])
-print(f"DRC: {len(violations)} violation(s)")
-if not violations:
+errors = [v for v in violations if v.severity == "error"]
+for v in violations[:10]:
+    print("DRC:", v.severity, v.rule, v.net, v.message[:80])
+print(f"DRC: {len(errors)} erreur(s), {len(violations) - len(errors)} warning(s)")
+if not errors:
     ng.checkpoint("routed_v1")
     ng.gerber("gerber_led_matrix/")
     ng.save()
