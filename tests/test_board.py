@@ -890,6 +890,35 @@ class TestDiffPair(unittest.TestCase):
         v = run_drc(state2)
         self.assertTrue(any(x.rule == "diff_pair_width" for x in v))
 
+    def test_route_all_handles_diff_pairs(self):
+        from netgen_eda.board.project import BoardProject
+        from netgen_eda.board.drc import run_drc, net_length_mm
+        from netgen_eda import new_schematic, Component, IO, IOType
+
+        class U(Component):
+            ref_prefix = "U"
+            def __init__(self):
+                super().__init__(ios=[IO("DP", IOType.PASSIVE, number="1"),
+                                      IO("DM", IOType.PASSIVE, number="2")])
+
+        sch = new_schematic("t")
+        u = U(); u.DP = "USB_DP"; u.DM = "USB_DM"
+        prj = BoardProject(sch, None, width_mm=60, height_mm=40,
+                           auto_planes_from_schematic=False)
+        prj.state.place("U1", 10, 20, footprint={"w_mm": 4, "h_mm": 4,
+            "pads": [{"name": "1", "net": "USB_DP", "x": 2, "y": -2, "size_mm": 0.6},
+                     {"name": "2", "net": "USB_DM", "x": 2, "y": 2, "size_mm": 0.6}]})
+        prj.state.place("J1", 50, 20, footprint={"w_mm": 4, "h_mm": 4,
+            "pads": [{"name": "1", "net": "USB_DP", "x": -2, "y": -2, "size_mm": 0.6},
+                     {"name": "2", "net": "USB_DM", "x": -2, "y": 2, "size_mm": 0.6}]})
+        prj.diff_pair("USB", "USB_DP", "USB_DM", tolerance_mm=0.5, width_mm=0.2)
+        res = prj.route_all(grid_mm=0.5)
+        self.assertTrue(res["USB"])
+        errs = [x for x in run_drc(prj.state) if x.severity == "error"]
+        self.assertFalse(errs)
+        skew = abs(net_length_mm(prj.state, "USB_DP") - net_length_mm(prj.state, "USB_DM"))
+        self.assertLessEqual(skew, 0.5 + 1e-9)
+
 
 class TestViaTypes(unittest.TestCase):
     def test_via_types_and_antipads(self):
