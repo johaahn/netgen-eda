@@ -679,3 +679,17 @@ chaque exécution pour ne reprendre que l'étage courant.
   `state.record_violations(...)`.
 - Rôle du LLM (orchestrateur externe, ex. MCP) : il **propose** des patchs JSON
   (placement/routage) ; la librairie **applique, journalise et vérifie** (DRC).
+
+### 12.1 Orchestration LLM (LangChain, optionnel) et analyse d'image
+
+- `BoardAgent(state, llm=...)` : boucle **prompt LLM -> patch JSON -> `apply_patch`
+  -> `run_drc`** jusqu'à DRC clean par étage (`run_stage("placement"|"routing")`),
+  avec checkpoint automatique. Le LLM est un simple callable `str -> str` ;
+  `default_llm()` le construit via **LangChain** (`init_chat_model`, import lazy :
+  `pip install langchain langchain-mistralai`), mais tout autre callable convient.
+- `render_svg(state, path)` : rendu SVG pur stdlib (contour, keep-out, composants,
+  pistes par couche, vias) pour inspection visuelle.
+- `BoardAgent.vision_check(image_path, question)` : **analyse d'image** — envoie le
+  rendu de la carte à un modèle vision (`vision_llm(prompt, image_path)`) pour un
+  contrôle croisé humain/LLM (ex. "pistes bien centrées sur les pads ?"), après
+  conversion SVG -> PNG si le modèle n'accepte que du raster.

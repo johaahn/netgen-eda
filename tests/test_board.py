@@ -198,3 +198,79 @@ class TestGeometricDRC(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRender(unittest.TestCase):
+    def test_render_svg_contains_elements(self):
+        from netgen_eda.board import render_svg
+        state = make_state(width_mm=50, height_mm=40)
+        state.add_keep_out(30, 30, 40, 38)
+        state.place("R1", 10, 10, footprint={"w_mm": 2, "h_mm": 1})
+        state.route_net("VCC", segments=[{"from": [0, 0], "to": [8, 0], "layer": "top", "width_mm": 0.5}],
+                        vias=[{"x": 8, "y": 0, "drill_mm": 0.3, "pad_mm": 0.6}])
+        svg = render_svg(state)
+        self.assertIn("<svg", svg)
+        self.assertIn("R1", svg)
+        self.assertIn("VCC", svg)
+        self.assertIn("#ffcccc", svg)
+
+
+class TestAgent(unittest.TestCase):
+    def test_extract_patch_from_markdown(self):
+        from netgen_eda.board import extract_patch
+        raw = 'Voici le patch:\n```json\n{"ops": [{"op": "place", "ref": "R1", "x": 5, "y": 5}]}\n```'
+        patch = extract_patch(raw)
+        self.assertEqual(patch["ops"][0]["ref"], "R1")
+
+    def test_apply_patch_places_and_logs(self):
+        from netgen_eda.board import apply_patch
+        state = make_state()
+        apply_patch(state, {"ops": [{"op": "place", "ref": "R1", "x": 10, "y": 10, "rot": 90}]})
+        self.assertEqual(state.data["placement"]["R1"]["rot"], 90)
+        self.assertEqual(state.data["history"][-1]["action"], "place")
+
+    def test_apply_patch_rejects_unknown_op(self):
+        from netgen_eda.board import apply_patch
+        state = make_state()
+        with self.assertRaises(ValueError):
+            apply_patch(state, {"ops": [{"op": "delete_everything"}]})
+
+    def test_run_stage_with_fake_llm_fixes_violation(self):
+        from netgen_eda.board import BoardAgent
+        state = make_state(ipc_class="2")
+        state.place("R1", 10, 10, footprint={"w_mm": 4, "h_mm": 4})
+        state.place("C1", 11, 10, footprint={"w_mm": 4, "h_mm": 4})  # recouvrement
+        responses = iter([
+            '{"ops": [{"op": "move", "ref": "C1", "x": 30, "y": 30}]}',
+        ])
+        agent = BoardAgent(state, llm=lambda prompt: next(responses), max_iterations=3)
+        violations = agent.run_stage("placement", checkpoint="placement_v1")
+        self.assertEqual(violations, [])
+        self.assertEqual(state.data["placement"]["C1"]["x"], 30)
+        self.assertIn("placement_v1", state.data["checkpoints"])
+        self.assertEqual(state.data["drc"]["violations"], [])
+
+    def test_vision_check_requires_vision_llm(self):
+        from netgen_eda.board import BoardAgent
+        agent = BoardAgent(make_state(), llm=lambda p: "{}")
+        with self.assertRaises(ValueError):
+            agent.vision_check("/tmp/board.svg")
+
+    def test_vision_check_renders_and_calls(self):
+        import os
+        import tempfile
+        from netgen_eda.board import BoardAgent
+        state = make_state()
+        state.place("R1", 10, 10)
+        seen = {}
+
+        def vision(prompt, image_path):
+            seen["prompt"] = prompt
+            seen["exists"] = os.path.exists(image_path)
+            return "OK"
+
+        with tempfile.TemporaryDirectory() as d:
+            agent = BoardAgent(state, llm=lambda p: "{}", vision_llm=vision)
+            result = agent.vision_check(os.path.join(d, "board.svg"))
+        self.assertEqual(result, "OK")
+        self.assertTrue(seen["exists"])
