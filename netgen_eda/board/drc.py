@@ -15,7 +15,16 @@ def layer_order(state):
 
 
 def layer_index(state, name):
-    return layer_order(state).index(name)
+    """Index d'une couche dans layer_order. Accepte aussi les alias
+    'top'/'bottom' (extrémités du stackup) pour compat 2 couches."""
+    order = layer_order(state)
+    if name in order:
+        return order.index(name)
+    if name == "top":
+        return 0
+    if name == "bottom":
+        return len(order) - 1
+    raise KeyError(f"couche inconnue: {name!r}")
 
 
 def via_span(state, via):
@@ -295,7 +304,7 @@ def _check_connectivity(state, expected_nets):
             region = region_of(plane, state.data["board"])
             pnode = ("plane", pname)
             for k, pad in enumerate(pads):
-                if pad["layer"] == plane["layer"] and in_region(region, pad["x"], pad["y"]):
+                if layer_index(state, pad["layer"]) == layer_index(state, plane["layer"]) and in_region(region, pad["x"], pad["y"]):
                     uf.union(f"p{k}", pnode)
         endpoints = []  # (node, (x, y), layer, demi-largeur)
         for i, seg in enumerate(entry.get("segments", [])):
@@ -337,7 +346,7 @@ def _check_connectivity(state, expected_nets):
                     uf.union(f"v{j}", ("plane", pname))
         for k, pad in enumerate(pads):
             for node, (ex, ey), layer, half_w in endpoints:
-                if layer != pad["layer"]:
+                if layer_index(state, layer) != layer_index(state, pad["layer"]):
                     continue
                 if math.hypot(ex - pad["x"], ey - pad["y"]) <= pad["size_mm"] / 2 + half_w + _EPS:
                     uf.union(f"p{k}", node)
