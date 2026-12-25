@@ -16,15 +16,36 @@ if not HAS_RUST:
     )
 
 
+import time as _time
+
+ROUTE_STATS = {"calls": 0, "timeouts": 0, "failures": 0, "ms_total": 0.0, "per_net_ms": {}}
+
+
 def astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
-                allow_via=True, via_cost=5.0, max_expansions=200000):
-    """Route A* (Rust) entre deux points. Retourne {"segments", "vias"} ou None."""
-    return rust_astar_route(state, start, goal, net=net, layer=layer, grid_mm=grid_mm,
-                           allow_via=allow_via, via_cost=via_cost,
-                           max_expansions=max_expansions * 10)
+                allow_via=True, via_cost=5.0, max_expansions=200000,
+                soft=False, penalty=3.0, history=None, time_budget_ms=2000):
+    """Route A* (Rust) entre deux points. Retourne {"segments", "vias"} ou None.
+    soft=True : les pistes des autres nets ne bloquent pas, elles coutent
+    `penalty` de plus (congestion négociée PathFinder) ; `history` est une
+    liste de [x, y, layer, cost] de cellules déjà congestionnées."""
+    t0 = _time.perf_counter()
+    r = rust_astar_route(state, start, goal, net=net, layer=layer, grid_mm=grid_mm,
+                         allow_via=allow_via, via_cost=via_cost,
+                         max_expansions=max_expansions * 10,
+                         soft=soft, penalty=penalty, history=history,
+                         time_budget_ms=time_budget_ms)
+    dt = (_time.perf_counter() - t0) * 1000.0
+    ROUTE_STATS["calls"] += 1
+    ROUTE_STATS["ms_total"] += dt
+    if net:
+        ROUTE_STATS["per_net_ms"][net] = ROUTE_STATS["per_net_ms"].get(net, 0.0) + dt
+    if r is None:
+        ROUTE_STATS["failures"] += 1
+    return r
 
 
-def connect_net(state, net, grid_mm=0.1, max_attempts=50):
+def connect_net(state, net, grid_mm=0.1, max_attempts=50, soft=False, penalty=3.0, history=None,
+                max_expansions=200000, time_budget_ms=2000):
     """Connecte entre eux tous les pads d'un net (A* Rust + vias), journalisé."""
     pads = []
     for ref, entry in state.data["placement"].items():
@@ -51,8 +72,9 @@ def connect_net(state, net, grid_mm=0.1, max_attempts=50):
                 if math.hypot(ex - float(via["x"]), ey - float(via["y"])) <= radius + hw + 1e-9:
                     uf.union(f"v{j}", node)
         for k, pad in enumerate(pads):
+            from .drc import layer_index
             for node, (ex, ey), layer, hw in endpoints:
-                if layer != pad["layer"]:
+                if layer_index(state, layer) != layer_index(state, pad["layer"]):
                     continue
                 if math.hypot(ex - pad["x"], ey - pad["y"]) <= pad["size_mm"] / 2 + hw + 1e-9:
                     uf.union(f"p{k}", node)
@@ -72,7 +94,10 @@ def connect_net(state, net, grid_mm=0.1, max_attempts=50):
             result = None
             for g in (grid_mm, grid_mm / 2):
                 result = astar_route(state, (a["x"], a["y"]), (b["x"], b["y"]),
-                                    net=net, layer=a["layer"], grid_mm=g)
+                                    net=net, layer=a["layer"], grid_mm=g,
+                                    soft=soft, penalty=penalty, history=history,
+                                    max_expansions=max_expansions,
+                                    time_budget_ms=time_budget_ms)
                 if result is not None:
                     break
             if result is None:
@@ -86,6 +111,65 @@ def connect_net(state, net, grid_mm=0.1, max_attempts=50):
         if not routed:
             return False
     return len(set(components())) == 1
+
+
+def _net_conflicts(state, nets, grid_mm):
+    """Cellules de la grille occupées par au moins 2 nets différents
+    (conflits de congestion PathFinder). Retourne [(x_mm, y_mm, layer_idx)]."""
+    from collections import defaultdict
+    from .drc import ipc_rules, clearance_between
+    board = state.data["board"]
+    clearance = ipc_rules(board.get("ipc_class", "2"))["clearance_mm"]
+    owners = defaultdict(set)
+    for net in nets:
+        entry = state.data["routing"]["nets"].get(net)
+        if not entry:
+            continue
+        nw = float(entry.get("width_mm", 0.2))
+        for seg in entry.get("segments", []):
+            from .drc import layer_index
+            l = layer_index(state, seg.get("layer", "top"))
+            r = float(seg.get("width_mm", nw)) / 2 + clearance
+            x1, y1 = seg["from"]; x2, y2 = seg["to"]
+            steps = max(1, int(math.hypot(x2 - x1, y2 - y1) / (grid_mm / 2)))
+            for s in range(steps + 1):
+                t = s / steps
+                cx, cy = x1 + t * (x2 - x1), y1 + t * (y2 - y1)
+                ix0 = max(0, int((cx - r) / grid_mm)); ix1 = int((cx + r) / grid_mm)
+                iy0 = max(0, int((cy - r) / grid_mm)); iy1 = int((cy + r) / grid_mm)
+                for x in range(ix0, ix1 + 1):
+                    for y in range(iy0, iy1 + 1):
+                        if math.hypot(x * grid_mm - cx, y * grid_mm - cy) <= r + grid_mm / 2:
+                            owners[(x, y, l)].add(net)
+        for via in entry.get("vias", []):
+            owners[(int(round(via["x"] / grid_mm)), int(round(via["y"] / grid_mm)), 0)].add(net)
+            owners[(int(round(via["x"] / grid_mm)), int(round(via["y"] / grid_mm)), 1)].add(net)
+    return [(x * grid_mm, y * grid_mm, l) for (x, y, l), ns in owners.items() if len(ns) > 1]
+
+
+def pathfinder_route_all(state, nets, grid_mm=0.5, max_iter=12, penalty=3.0,
+                        max_expansions=30000, time_budget_ms=300):
+    """Routage avec congestion négociée (PathFinder) : à chaque itération, tous
+    les nets sont re-routés, les cellules déjà occupées par un autre net
+    coûtent `penalty * (1 + it)` de plus ; les cellules en conflit voient leur
+    coût d'historique augmenté et les nets concernés sont rip-up et re-routés.
+    Retourne True si aucun conflit ne reste."""
+    nets = [n for n in nets if state.data["routing"]["nets"].get(n) is not None or True]
+    history = []
+    for it in range(max_iter):
+        for net in nets:
+            state.route_net(net, segments=[], vias=[])
+        for net in nets:
+            connect_net(state, net, grid_mm=grid_mm, soft=True,
+                        penalty=penalty * (1.0 + it), history=history,
+                        max_attempts=4, max_expansions=max_expansions,
+                        time_budget_ms=time_budget_ms)
+        conflicts = _net_conflicts(state, nets, grid_mm)
+        if not conflicts:
+            return True
+        for (x, y, l) in conflicts:
+            history.append([x, y, l, 1.0])
+    return False
 
 
 def route_diff_pair(state, name, grid_mm=0.1):

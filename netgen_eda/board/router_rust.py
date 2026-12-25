@@ -25,13 +25,19 @@ except ImportError:
 
 
 def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
-                     allow_via=True, via_cost=5.0, max_expansions=2000000):
+                     allow_via=True, via_cost=5.0, max_expansions=2000000,
+                     soft=False, penalty=3.0, history=None, time_budget_ms=2000):
     """A* en Rust. Retourne {"segments": [...], "vias": [...]} ou None."""
     if not HAS_RUST:
         return None
-    from .drc import _bbox, _pad_positions, class_rules, clearance_between, ipc_rules
+    from .drc import _bbox, _pad_positions, class_rules, clearance_between, ipc_rules, layer_order, via_span
     from .planes import region_of
     board = state.data["board"]
+    order = layer_order(state)
+    nl = len(order)
+    lidx = {name: i for i, name in enumerate(order)}
+    def L(name):
+        return lidx.get(name, 0 if name == "top" else nl - 1)
     rules = ipc_rules(board.get("ipc_class", "2"))
     clearance = rules["clearance_mm"]
     target_pads = set()
@@ -42,7 +48,7 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
                 if pad["net"] == net:
                     target_pads.add(ref)
                     pad_pts.append([pad["x"], pad["y"], pad["size_mm"] / 2 + clearance + 2 * grid_mm,
-                                    0 if pad["layer"] == "top" else 1])
+                                    L(pad["layer"])])
     boxes = []
     for ref, entry in state.data["placement"].items():
         if ref in target_pads:
@@ -54,12 +60,13 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
     for pname, plane in state.data.get("planes", {}).items():
         if net is not None and plane["net"] == net:
             continue
-        if plane.get("layer", "bottom") not in ("top", "bottom"):
-            continue  # plan interne : ne bloque pas les couches signal
+        if plane.get("layer", "bottom") not in order:
+            continue  # couche inconnue du stackup : ignorée
         x0, y0, x1, y1 = region_of(plane, board)
         c = float(plane.get("clearance_mm", clearance))
-        layer_boxes.append([x0 - c, y0 - c, x1 + c, y1 + c, 0 if plane.get("layer", "bottom") == "top" else 1])
+        layer_boxes.append([x0 - c, y0 - c, x1 + c, y1 + c, L(plane["layer"])])
     segs = []
+    soft_segs = []
     for name, entry in state.data["routing"]["nets"].items():
         if name == net:
             continue
@@ -67,23 +74,34 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
         pc = clearance_between(state, net, name) if net is not None else clearance
         for seg in entry.get("segments", []):
             w = float(seg.get("width_mm", nw))
-            segs.append([seg["from"][0], seg["from"][1], seg["to"][0], seg["to"][1],
-                         0 if seg.get("layer", "top") == "top" else 1, w + 2 * pc])
+            row = [seg["from"][0], seg["from"][1], seg["to"][0], seg["to"][1],
+                   L(seg.get("layer", "top")), w + 2 * pc]
+            if soft:
+                soft_segs.append(row + [penalty])
+            else:
+                segs.append(row)
     circles = []
     for name, entry in state.data["routing"]["nets"].items():
         if name == net:
             continue
         for via in entry.get("vias", []):
-            circles.append([via["x"], via["y"], float(via.get("pad_mm", 0.6)) / 2 + clearance, 3])
+            i, j = via_span(state, via)
+            mask = 0
+            for l in range(i, j + 1):
+                mask |= 1 << l
+            circles.append([via["x"], via["y"], float(via.get("pad_mm", 0.6)) / 2 + clearance, mask])
     payload = {
         "width": board["width_mm"], "height": board["height_mm"],
         "circles": circles,
         "grid": grid_mm, "clearance": clearance,
         "boxes": boxes, "layer_boxes": layer_boxes, "segs": segs,
         "start": list(start), "goal": list(goal),
-        "start_layer": 0 if layer == "top" else 1,
+        "start_layer": L(layer),
+        "n_layers": nl, "layer_names": list(order),
         "pad_pts": pad_pts, "via_cost": via_cost, "allow_via": allow_via,
         "max_expansions": max_expansions,
+        "soft_segs": soft_segs, "history": [list(h) for h in (history or [])],
+        "time_budget_ms": int(time_budget_ms),
     }
     out = netgen_rust.astar_route(json.dumps(payload))
     if out == "null":

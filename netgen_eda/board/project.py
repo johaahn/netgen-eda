@@ -190,11 +190,14 @@ class BoardProject:
         return _ap(self.state, self.schematic, footprints=fps or None,
                    init_positions=init_positions, **kw)
 
-    def route(self, net, grid_mm=0.1):
-        """Route un net (A* + vias), journalisé."""
-        return connect_net(self.state, net, grid_mm=grid_mm)
+    def route(self, net, grid_mm=0.1, max_attempts=50, time_budget_ms=2000):
+        """Route un net (A* + vias), journalisé. `time_budget_ms` : budget par
+        appel A* (timeout court côté Rust)."""
+        return connect_net(self.state, net, grid_mm=grid_mm, max_attempts=max_attempts,
+                           time_budget_ms=time_budget_ms)
 
-    def route_all(self, grid_mm=0.1, skip_plane_nets=True):
+    def route_all(self, grid_mm=0.1, skip_plane_nets=True, use_pathfinder=False,
+                  pathfinder_iter=12, time_budget_ms=500):
         """Route tous les nets de la netlist (sauf ceux servis par un plan).
 
         Les paires différentielles déclarées (diff_pair) sont routées via
@@ -212,15 +215,72 @@ class BoardProject:
             else:
                 for n in nets:
                     results[n] = self.route(n, grid_mm=grid_mm)
-        for net in self.expected_nets:
-            if skip_plane_nets and net in plane_nets:
-                continue
-            if net in paired_nets:
-                continue
-            results[net] = self.route(net, grid_mm=grid_mm)
+        singles = [net for net in self.expected_nets
+                   if not (skip_plane_nets and net in plane_nets) and net not in paired_nets]
+        if use_pathfinder and singles:
+            from .router import pathfinder_route_all
+            ok = pathfinder_route_all(self.state, singles, grid_mm=grid_mm,
+                                      max_iter=pathfinder_iter,
+                                      time_budget_ms=min(time_budget_ms, 300))
+            for net in singles:
+                results[net] = ok
+        else:
+            for net in singles:
+                results[net] = self.route(net, grid_mm=grid_mm,
+                                          time_budget_ms=time_budget_ms)
+        # retry des nets toujours non connectes en grille de plus en plus fine
+        from .drc import run_drc
         from .router import length_match_groups
+        for factor in (4,):
+            failing = sorted({v.net for v in run_drc(self.state, expected_nets=self.expected_nets)
+                              if v.rule == "net_connectivity" and v.severity == "error"})
+            if not failing:
+                break
+            for net in failing:
+                results[net] = self.route(net, grid_mm=grid_mm / factor,
+                                          max_attempts=5, time_budget_ms=300)
         results["_length_matched"] = length_match_groups(self.state)
         return results
+
+    def suggest_layers(self, utilization_max=0.45):
+        """Estime si les couches signal actuelles suffisent (heuristique).
+
+        Demande = somme des longueurs de nets (routées, sinon estimation
+        Manhattan entre pads) x (largeur + clearance). Offre = surface carte
+        x nb couches signal x utilization_max. Retourne un dict avec
+        l'utilisation estimée et le nombre de couches signal recommandé.
+        """
+        from .drc import net_length_mm, ipc_rules, class_rules, _pad_positions
+        board = self.state.data["board"]
+        area = float(board["width_mm"]) * float(board["height_mm"])
+        n_sig = len(self.state.data["board"].get("signal_layers") or ["top", "bottom"])
+        clearance = ipc_rules(board.get("ipc_class", "2"))["clearance_mm"]
+        demand = 0.0
+        for net in self.expected_nets:
+            entry = self.state.data["routing"]["nets"].get(net)
+            if entry and entry.get("segments"):
+                length = net_length_mm(self.state, net)
+            else:
+                pads = [p for ref, e in self.state.data["placement"].items()
+                        for p in _pad_positions(ref, e) if p["net"] == net]
+                length = 0.0
+                for i in range(len(pads)):
+                    for j in range(i + 1, len(pads)):
+                        length += abs(pads[i]["x"] - pads[j]["x"]) + abs(pads[i]["y"] - pads[j]["y"])
+                length = max(length, 1.0)
+            w = float((entry or {}).get("width_mm", class_rules(self.state, net)["trace_width_mm"]))
+            demand += length * (w + 2 * clearance)
+        supply = area * n_sig
+        util = demand / supply if supply > 0 else 1.0
+        recommended = n_sig
+        while util > utilization_max and recommended < 8:
+            recommended += 1
+            util = demand / (area * recommended)
+        return {"signal_layers": n_sig, "recommended": recommended,
+                "utilization": util, "demand_mm2": demand, "supply_mm2": supply,
+                "reason": ("densite de routage %.0f%% > %.0f%% : ajouter des couches signal"
+                           % (util * 100, utilization_max * 100)) if recommended > n_sig
+                          else "densite de routage %.0f%% OK sur %d couche(s) signal" % (util * 100, n_sig)}
 
     def check(self):
         """DRC complet ; retourne les violations (erreurs + warnings) et les stocke."""
