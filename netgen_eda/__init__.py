@@ -42,3 +42,21 @@ def power_analysis():
 
 def display_power():
     return current_schematic().display_power()
+
+
+# --- DSL carte au niveau racine (contexte courant, comme display()/netlist()) ---
+from .board.project import board as _board, current_board as _current_board
+
+
+def board(path="board_state.json", **board_kwargs):
+    """Crée/recharge la carte du schéma courant (dernier créé)."""
+    return _board(path, **board_kwargs)
+
+
+current_board = _current_board
+
+
+def __getattr__(name):
+    # délégation vers la carte courante : preplace(...), auto_place(...), route_all(),
+    # check(), gerber(...), net_options(...), save(), checkpoint(...)...
+    return getattr(_current_board(), name)

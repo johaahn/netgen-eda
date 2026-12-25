@@ -654,3 +654,98 @@ Vérifications d'usage (alimentations) :
 
 - Un `Net` connecte au minimum 2 broches ; les nets à 1 broche sont des nets nommés orphelins.
 - Extensions possibles : bus, feuilles hiérarchiques, export KiCad/EasyEDA, calcul automatique des fc d'un filtre.
+
+## 12. État de carte, historique et DRC géométrique (module `board`)
+
+Le module `netgen_eda.board` gère la **géométrie de la carte** (placement, routage)
+dans un fichier JSON indépendant du script de schéma (`BoardState`), rejouable à
+chaque exécution pour ne reprendre que l'étage courant.
+
+- `BoardState(path)` : charge/sauvegarde l'état (`board`, `constraints`, `placement`,
+  `routing`, `drc`, `checkpoints`, `history`).
+- Contraintes de départ : `set_board(w, h, layers, ipc_class)`, `fix_component(ref, x, y, rot)`,
+  `add_keep_out(...)`.
+- Placement : `place / move / rotate / unplace` (ex. tourner un composant de 90° pour
+  router sur les deux couches) ; `rotate` échange la bounding box à 90/270°.
+- Routage : `route_net / add_segment / remove_segment / add_via / remove_via / remove_net`
+  (pour refaire une piste autrement) ; chaque segment a un `layer` (`top`/`bottom`).
+- **Historique** : chaque mutation est journalisée avec son inverse → `undo()`,
+  `revert_to(seq)`, plus `checkpoint(name)` / `restore(name)`.
+- DRC géométrique déterministe : `run_drc(state)` vérifie contour de carte,
+  non-recouvrement + clearance des composants, zones interdites, largeur de piste,
+  perçage/pad de via et clearance entre pistes de nets différents sur la même couche,
+  selon la **classe IPC** (`IPC_CLASSES` : 1/2/3). Dérogations explicites via
+  `state.waive(rule, ref=..., net=...)`. Les violations se stockent avec
+  `state.record_violations(...)`.
+- Rôle du LLM (orchestrateur externe, ex. MCP) : il **propose** des patchs JSON
+  (placement/routage) ; la librairie **applique, journalise et vérifie** (DRC).
+
+### 12.1 Orchestration LLM (LangChain, optionnel) et analyse d'image
+
+- `BoardAgent(state, llm=...)` : boucle **prompt LLM -> patch JSON -> `apply_patch`
+  -> `run_drc`** jusqu'à DRC clean par étage (`run_stage("placement"|"routing")`),
+  avec checkpoint automatique. Le LLM est un simple callable `str -> str` ;
+  `default_llm()` le construit via **LangChain** (`init_chat_model`, import lazy :
+  `pip install langchain langchain-mistralai`), mais tout autre callable convient.
+- `render_svg(state, path)` : rendu SVG pur stdlib (contour, keep-out, composants,
+  pistes par couche, vias) pour inspection visuelle.
+- `BoardAgent.vision_check(image_path, question)` : **analyse d'image** — envoie le
+  rendu de la carte à un modèle vision (`vision_llm(prompt, image_path)`) pour un
+  contrôle croisé humain/LLM (ex. "pistes bien centrées sur les pads ?"), après
+  conversion SVG -> PNG si le modèle n'accepte que du raster.
+
+### 12.2 Continuité électrique (connectivity check)
+
+- Le `footprint` d'un composant placé peut contenir ses pads :
+  `"pads": [{"net": "VCC", "x": -1.5, "y": 0, "size_mm": 1.2}, ...]` (offsets relatifs
+  au centre, pivotés selon `rot`).
+- `run_drc(state, expected_nets=[...])` vérifie la **continuité** par union-find :
+  pads ↔ segments (même couche, distance ≤ taille pad/2 + largeur piste/2) ↔ vias
+  (connectent les deux couches). Tout pad d'un net doit être dans la même composante
+  connexe → sinon violation `net_connectivity` ; un net de `expected_nets` sans
+  segment → violation `net_routed`.
+
+### 12.3 Règles façon KiCad/Allegro (net classes + custom rules)
+
+- `add_net_class(name, clearance_mm=..., trace_width_mm=..., via_drill_mm=..., via_pad_mm=..., same_net_clearance_mm=...)`
+  : classe de nets nommée (équivalent net class KiCad / constraint set Allegro), surchargeant la classe IPC globale.
+- `assign_net_class(net, class_name)` ; `add_custom_rule(name, kind, min_mm, net_a=..., net_b=...)`
+  avec patterns fnmatch (ex. `"HV*"`), kind `clearance` (entre deux nets) ou `same_net_clearance`.
+- Le DRC résout les règles par net (`class_rules`, `clearance_between`, `same_net_clearance`) :
+  largeur de piste, via et clearance inter-nets tiennent compte des classes ; toutes les
+  règles sont journalisées (undoable).
+
+### 12.4 Routeur déterministe (A* sur grille)
+
+- `astar_route(state, start, goal, net=..., layer=..., grid_mm=0.1)` : chemin A* 8 directions
+  sur grille, obstacles = boîtiers + keep-out + pistes des autres nets (clearance par
+  classe incluse), vias autorisés (changement de couche, coût fixe). Retourne
+  `{"segments": [...], "vias": [...]}` ou None.
+- `connect_net(state, net)` : relie tous les pads d'un net (A* + vias), chaque segment
+  ajouté via l'historique (undoable). La continuité est aussi vérifiée côté DRC
+  (union-find qui relie désormais les extrémités de segments contigus).
+
+### 12.5 Export Gerber (RS-274X)
+
+- `write_gerber(state, outdir, check=True)` : exporte `F.Cu.gbr`, `B.Cu.gbr`,
+  `Edge.Cuts.gbr` (unités mm, format 4.6, apertures circulaires pour pads/vias/largeurs
+  de piste, contour fermé sur Edge.Cuts). **Déterministe** : même état -> fichiers
+  identiques (pas de timestamp). Avec `check=True`, l'export est refusé si le DRC
+  (géométrie + continuité) a des violations.
+- Tests : golden files (`tests/golden/board1/*.gbr`) + test de déterminisme.
+
+### 12.6 Validation de bout en bout (`tests/test_e2e.py`)
+
+Pipeline complet testé : BoardState (ex. filtre RC de `examples/`) -> `connect_net`
+(A*) -> `run_drc(expected_nets=...)` à 0 violation -> `write_gerber(check=True)` ->
+**re-parse indépendant des fichiers Gerber** (mini-parseur RS-274X) -> vérification que
+chaque pad est flashé aux bonnes coordonnées et que la continuité de chaque net est
+retrouvée dans le cuivre exporté (union-find sur flashs + draws + vias, 2 couches).
+
+### 12.7 Plans (alimentations/masses)
+
+- `add_plane(name, net, layer, region=None, clearance_mm=None)` ; `auto_planes(state, schematic)`
+  déduit les plans des rails `set_power(..., plan=...)`. Les plans de nets différents sur la
+  même couche ne doivent pas se chevaucher (DRC `plane_overlap`) — exigence clé pour les
+  partitions isolées (ex. USB/ADuM). Un plan connecte les pads/vias de son net dans sa région.
+- Document de specs complet : `SPECIFICATION_BOARD.md`.

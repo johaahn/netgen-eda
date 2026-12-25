@@ -1,0 +1,166 @@
+# Spécification — Génération de PCB (module `netgen_eda.board`)
+
+Exigences fonctionnelles et de vérification pour la chaîne **schéma → placement →
+routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateur.
+
+## 1. Principes directeurs
+
+- **Le LLM propose, la librairie dispose** : le LLM (via LangChain/MCP ou tout
+  callable) renvoie des *patchs JSON* ; `BoardState` applique, journalise et
+  vérifie. La source de vérité est le fichier JSON d'état + l'historique.
+- **Déterminisme** : état identique → Gerber identique (golden tests).
+- **Rejouabilité** : le JSON d'état est indépendant du script de schéma ; chaque
+  étage reprend là où il s'est arrêté (pas de reprise à zéro).
+
+## 2. État de carte (`BoardState`, JSON)
+
+- Sections : `board` (taille, couches, classe IPC), `constraints` (composants
+  figés, zones interdites), `rules`, `planes`, `placement`, `routing`, `drc`,
+  `checkpoints`, `snapshots`, `history`.
+- Routage par net : segments `{from, to, layer, width_mm}`, vias
+  `{x, y, drill_mm, pad_mm}` ; unités mm, grille 0,1 mm, couches `top`/`bottom`.
+- **Historique annulable** : chaque mutation journalisée avec son inverse →
+  `undo()`, `revert_to(seq)`, `remove_segment(net, i)` / `remove_net(net)` pour
+  refaire une piste autrement, `move`/`rotate` (ex. tourner un composant de 90°
+  en cours de routage), `checkpoint(name)`/`restore(name)`.
+
+## 3. Règles de conception (style KiCad/Allegro)
+
+- Classe **IPC** globale (1/2/3) : clearance, largeur de piste, via (perçage/pad).
+- **Net classes nommées** (`add_net_class`, `assign_net_class`) : surchargent
+  clearance/largeur/via par net ; **règles custom** à patterns fnmatch
+  (`add_custom_rule`, ex. `HV*`) ; **same-net spacing**.
+- Toutes les règles sont journalisées (undoable) et appliquées par le DRC.
+
+## 4. DRC déterministe (`run_drc`)
+
+- Géométrie : contour de carte, non-recouvrement + clearance des composants
+  (bounding box pivotée selon `rot`), zones interdites, largeur de piste,
+  perçage/pad de via, clearance inter-nets (même couche) — le tout résolu par
+  net via les net classes et règles custom.
+- **Continuité** : union-find pads ↔ segments ↔ vias ↔ plans ; tout pad d'un
+  net doit être dans la même composante (`net_connectivity`) ; net de la
+  netlist sans cuivre ni plan → `net_routed` (`expected_nets`).
+- **Plans** : `plane_outline`, `plane_overlap` (deux plans de nets différents
+  sur la même couche ne doivent pas se chevaucher, clearance incluse).
+- Dérogations explicites : `waive(rule, ref=, net=)`.
+
+## 5. Plans (alimentations / masses)
+
+- `add_plane(name, net, layer, region=None, clearance_mm=None)` ; région = rectangle
+  ou carte entière. `auto_planes(state, schematic)` déduit les plans des rails
+  déclarés par `set_power(voltage, plan=...)` dans le schéma.
+- Un plan connecte les pads de son net (bonne couche, dans la région) et les
+  vias s'y trouvant — aucun segment nécessaire pour un rail servi par plan.
+- Le routeur traite le plan comme conducteur pour son net, obstacle pour les autres.
+- **Partitions isolées** (ex. isolation USB par ADuM) : chaque partition a son
+  plan propre ; le DRC interdit tout chevauchement entre plans de nets différents
+  de part et d'autre de la barrière d'isolation.
+
+## 6. Routage
+
+- **Déterministe** : `astar_route` (A* sur grille 8 directions, vias avec
+  coût, sans couper les coins, obstacles = boîtiers + keep-out + pistes et plans
+  des autres nets) ; `connect_net(state, net)` relie tous les pads d'un net,
+  chaque segment journalisé (undoable).
+- **LLM** : `BoardAgent` (LangChain optionnel via `default_llm`, tout callable
+  accepté) boucle prompt → patch JSON → `apply_patch` → DRC par étage
+  (`run_stage("placement"|"routing")`), checkpoint auto si DRC clean.
+
+## 7. Rendu visuel et analyse d'image
+
+- `render_svg(state, path)` : SVG stdlib (contour, keep-out, plans, composants,
+  pistes par couche, vias).
+- `BoardAgent.vision_check(image_path, question)` : envoie le rendu à un modèle
+  vision pour contrôle croisé (SVG → PNG si besoin).
+
+## 8. Export Gerber (`write_gerber`)
+
+- RS-274X : `F.Cu.gbr`, `B.Cu.gbr`, `Edge.Cuts.gbr` (mm, format 4.6, apertures
+  circulaires, contour fermé). Déterministe. `check=True` refuse l'export si
+  le DRC a des violations.
+- Validation : golden files + **re-parse indépendant des Gerber** (connectivité
+  recalculée depuis le cuivre exporté) — voir `tests/test_e2e.py`.
+
+## 9. Scénarios de test exigés
+
+- **MCU + ADC + chaîne analogique** (`TestPlanesMCU`) : plans propres VDD
+  (digital), VDDA (ADC et FEC), AGND ; connexions via plans sans pistes ;
+  chevauchement de plans détecté ; le routeur évite les plans des autres nets.
+- **Isolation USB (ADuM)** (`TestPlanesUSBIsolation`) : partitions primaire/secondaire
+  avec plans GND/GND_ISO disjoints (barrière d'isolation) ; tout chevauchement
+  de part et d'autre de la barrière est une violation.
+- E2E (`tests/test_e2e.py`) : filtre RC de `examples/` → routage A* → DRC 0
+  violation → Gerber → re-parse → continuité retrouvée dans le cuivre exporté.
+
+## 10. Extensions prévues
+
+Export ODB++/IPC-2581, push-and-shove complet, paires différentielles,
+teardrops, zones avec thermal reliefs, échange Specctra DSN avec routeurs externes.
+
+## 11. Options avancées
+
+- **Length matching** : `add_length_group(name, nets, tolerance_mm)` ; DRC `length_match`
+  (écart de longueur routée dans le groupe) ; `add_trombone(state, net, extra_mm)`
+  allonge un net par zigzag (amplitude résolue numériquement, undoable).
+- **Impédance contrôlée** : stackup dans `board.stackup` (er, h_mm, t_mm) ;
+  `add_impedance_rule(name, z0_ohm, net_pattern, tolerance_pct)` ; DRC `impedance_mismatch`
+  compare la largeur routée à `width_for_impedance(z0, h, er, t)` (microstrip Hammerstad,
+  `microstrip_impedance` pour le sens inverse).
+- **Preplacement manuel** : `preplace(ref, x, y, rot, layer, footprint)` (placé + verrouillé),
+  `lock(ref)`/`unlock(ref)` ; `add_routing_keep_out(...)` = zone interdite au routage
+  seulement (DRC `routing_keep_out`, le routeur la contourne).
+
+## 12. Spécification du routage depuis le script de schéma (code minimal)
+
+`netgen_eda.board.project(schematic, "board.json", width_mm=..., height_mm=...)` :
+`BoardProject` adosse un `BoardState` au schéma courant (nets attendus = nets nommés
+de la netlist, plans auto déduits des `set_power(plan=...)`). Délégation transparente
+vers `BoardState` (`preplace`, `place`, `add_plane`, `add_net_class`, ...) + helpers
+`route(net)`, `route_all()`, `check()`, `gerber(dir)`.
+
+Exemple complet : `examples/rc_filter_bnc_board.py` (schéma + carte + `route_all` +
+`check` + `write_netlist` + `gerber`), testé en subprocess dans `tests/test_e2e.py`.
+
+## 13. Placement automatique
+
+- `auto_place(state, schematic, footprints={ref: {"w_mm","h_mm",...}}, grid_mm=0.5)`
+  (aussi via `BoardProject.auto_place(...)`) : force-directed **déterministe** depuis la
+  netlist (attraction vers les voisins de nets, répulsion anti-recouvrement, grille,
+  passe de séparation finale). Les composants fixés (`preplace`) restent en place.
+  Résultat journalisé via `place` (undoable).
+
+## 14. Ordre du script + options par net
+
+- **Ordre** : schéma -> `write_netlist` -> carte (`project(...)`) -> placement
+  (`preplace` + `auto_place`) -> routage (`route_all`) -> `check()` -> `gerber()`.
+- **Options par net en un appel** : `net_options(net, width_mm=..., clearance_mm=...,
+  impedance=90, length_group="USB", tolerance_mm=0.5, plane="AGND", layer="bottom")`
+  — dispatche vers largeur de piste, règle custom de clearance, règle d'impédance,
+  groupe de length matching (créé si besoin) et plan cuivre. `class_rules` fusionne
+  net class + options par net ; tout est journalisé (undoable).
+
+## 15. Contexte courant (pas de variable)
+
+Comme `new_schematic()`/`display()` pour le schéma, la carte a son **contexte courant** :
+`brd.board("board.json", width_mm=..., height_mm=...)` crée/recharge la carte du schéma
+courant (dernier créé ; on peut aussi passer le schematic en keyword via `project(sch, ...)`).
+Ensuite, plus de variable : `brd.preplace(...)`, `brd.auto_place(...)`, `brd.route_all()`,
+`brd.check()`, `brd.gerber(...)`, `brd.net_options(...)`... visent la carte courante
+(délégation de `netgen_eda.board` vers `current_board()`).
+
+## 16. Objets netlist au lieu de strings
+
+Côté carte, on passe les **objets** du schéma : `brd.net_options(J1.signal, ...)` (PinRef),
+`brd.net_options(gnd, ...)` (Net), `brd.preplace(J1, ...)` (Component), pads de footprint
+avec `{"net": R1.pin1, ...}`. Les nets anonymes sont nommés d'après leur première broche
+(ex. `J1.signal`). Le cœur accepte désormais `Net` comme valeur de connexion
+(`C1.pin2 = gnd`). `expected_nets` est résolu à la demande depuis les objets.
+
+## 17. Fusion au niveau racine
+
+Plus besoin de `import netgen_eda.board as brd` : le DSL carte est exposé sur
+`netgen_eda` lui-même, avec le même contexte courant que `display()`/`write_netlist()` :
+`ng.board(...)`, `ng.preplace(...)`, `ng.auto_place(...)`, `ng.route_all()`,
+`ng.check()`, `ng.gerber(...)`, `ng.net_options(...)` (délégation via `__getattr__`
+vers `current_board()`).

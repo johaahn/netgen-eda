@@ -35,15 +35,18 @@ class Component:
             object.__setattr__(self, name, value)
 
     def _connect(self, pinref, value):
+        from .net import Net
         from .schematic import current_schematic
         sch = current_schematic()
         if isinstance(value, PinRef):
             sch.connect_pins(pinref, value)
+        elif isinstance(value, Net):
+            sch._attach(pinref, value)
         elif isinstance(value, str):
             sch.connect_pin_name(pinref, value)
         else:
             raise TypeError(
-                f"connexion invalide pour {pinref}: {value!r} (attendu: broche ou nom de net)"
+                f"connexion invalide pour {pinref}: {value!r} (attendu: broche, Net ou nom de net)"
             )
 
     @property

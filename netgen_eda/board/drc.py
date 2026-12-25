@@ -1,0 +1,620 @@
+import fnmatch
+import math
+from dataclasses import asdict, dataclass
+
+from .planes import in_region, region_of
+from .impedance import stackup_of, width_for_impedance
+
+
+def net_length_mm(state, net):
+    """Longueur routée d'un net (mm) : somme des segments (vias non comptés)."""
+    entry = state.data["routing"]["nets"].get(net)
+    if entry is None:
+        return 0.0
+    total = 0.0
+    for seg in entry.get("segments", []):
+        a, b = _seg_of(seg)
+        total += math.hypot(b[0] - a[0], b[1] - a[1])
+    return total
+
+# Règles géométriques par classe IPC (inspirées d'IPC-2221, valeurs par défaut
+# ajustables). Classe 3 = haute densité (spécifications plus serrées).
+IPC_CLASSES = {
+    "1": {
+        "clearance_mm": 0.25,
+        "trace_width_mm": 0.20,
+        "via_drill_mm": 0.40,
+        "via_pad_mm": 0.80,
+    },
+    "2": {
+        "clearance_mm": 0.20,
+        "trace_width_mm": 0.15,
+        "via_drill_mm": 0.30,
+        "via_pad_mm": 0.60,
+    },
+    "3": {
+        "clearance_mm": 0.10,
+        "trace_width_mm": 0.10,
+        "via_drill_mm": 0.20,
+        "via_pad_mm": 0.40,
+    },
+}
+
+_EPS = 1e-9
+
+
+@dataclass
+class Violation:
+    type: str
+    message: str
+    rule: str
+    ref: str | None = None
+    net: str | None = None
+    x: float | None = None
+    y: float | None = None
+    severity: str = "error"
+
+    def to_dict(self):
+        return asdict(self)
+
+
+def ipc_rules(ipc_class):
+    key = str(ipc_class)
+    if key not in IPC_CLASSES:
+        raise KeyError(f"classe IPC inconnue: {ipc_class} (attendu: {sorted(IPC_CLASSES)})")
+    return IPC_CLASSES[key]
+
+
+def net_class_of(state, net):
+    return state.data["rules"]["net_class_of"].get(net, "default")
+
+
+def class_rules(state, net):
+    """Règles effectives d'un net : classe IPC + net class + options par net."""
+    base = dict(ipc_rules(state.data["board"].get("ipc_class", "2")))
+    base.setdefault("same_net_clearance_mm", 0.0)
+    base.update(state.data["rules"]["net_classes"].get(net_class_of(state, net), {}))
+    opts = state.data["rules"].get("net_options", {}).get(net, {})
+    if "width_mm" in opts:
+        base["trace_width_mm"] = opts["width_mm"]
+    if "clearance_mm" in opts:
+        base["clearance_mm"] = opts["clearance_mm"]
+    return base
+
+
+def _rule_match(pattern, net):
+    return pattern is None or fnmatch.fnmatchcase(net, pattern)
+
+
+def clearance_between(state, net_a, net_b):
+    """Clearance mini entre deux nets : max des classes + règles custom applicables."""
+    c = max(
+        class_rules(state, net_a)["clearance_mm"],
+        class_rules(state, net_b)["clearance_mm"],
+    )
+    for rule in state.data["rules"]["custom_rules"]:
+        if rule.get("kind", "clearance") != "clearance":
+            continue
+        pa, pb = rule.get("net_a"), rule.get("net_b")
+        if (_rule_match(pa, net_a) and _rule_match(pb, net_b)) or (
+            _rule_match(pb, net_a) and _rule_match(pa, net_b)
+        ):
+            c = max(c, float(rule["min_mm"]))
+    return c
+
+
+def same_net_clearance(state, net):
+    c = float(class_rules(state, net).get("same_net_clearance_mm", 0.0))
+    for rule in state.data["rules"]["custom_rules"]:
+        if rule.get("kind") == "same_net_clearance" and _rule_match(rule.get("net_a"), net):
+            c = max(c, float(rule["min_mm"]))
+    return c
+
+
+def _footprint_of(entry):
+    fp = entry.get("footprint") or {}
+    return float(fp.get("w_mm", 2.0)), float(fp.get("h_mm", 2.0))
+
+
+def _bbox(entry):
+    w, h = _footprint_of(entry)
+    if float(entry.get("rot", 0)) % 180 != 0:
+        w, h = h, w
+    x, y = float(entry["x"]), float(entry["y"])
+    return x - w / 2, y - h / 2, x + w / 2, y + h / 2
+
+
+def _box_distance(a, b):
+    ax0, ay0, ax1, ay1 = a
+    bx0, by0, bx1, by1 = b
+    dx = max(0.0, max(ax0 - bx1, bx0 - ax1))
+    dy = max(0.0, max(ay0 - by1, by0 - ay1))
+    return math.hypot(dx, dy)
+
+
+def _point_seg_dist(px, py, x1, y1, x2, y2):
+    dx, dy = x2 - x1, y2 - y1
+    if dx == 0 and dy == 0:
+        return math.hypot(px - x1, py - y1)
+    t = ((px - x1) * dx + (py - y1) * dy) / (dx * dx + dy * dy)
+    t = max(0.0, min(1.0, t))
+    return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
+
+
+def _segments_intersect(a, b):
+    (x1, y1), (x2, y2) = a
+    (x3, y3), (x4, y4) = b
+
+    def orient(px, py, qx, qy, rx, ry):
+        return (qy - py) * (rx - qx) - (qx - px) * (ry - qy)
+
+    o1 = orient(x1, y1, x2, y2, x3, y3)
+    o2 = orient(x1, y1, x2, y2, x4, y4)
+    o3 = orient(x3, y3, x4, y4, x1, y1)
+    o4 = orient(x3, y3, x4, y4, x2, y2)
+    if (o1 > 0) != (o2 > 0) and (o3 > 0) != (o4 > 0):
+        return True
+    return False
+
+
+def _seg_seg_dist(a, b):
+    if _segments_intersect(a, b):
+        return 0.0
+    (x1, y1), (x2, y2) = a
+    (x3, y3), (x4, y4) = b
+    return min(
+        _point_seg_dist(x1, y1, x3, y3, x4, y4),
+        _point_seg_dist(x2, y2, x3, y3, x4, y4),
+        _point_seg_dist(x3, y3, x1, y1, x2, y2),
+        _point_seg_dist(x4, y4, x1, y1, x2, y2),
+    )
+
+
+def _seg_of(segment):
+    frm, to = segment["from"], segment["to"]
+    return (float(frm[0]), float(frm[1])), (float(to[0]), float(to[1]))
+
+
+def _waived(violation, waivers):
+    for w in waivers:
+        if w.get("rule") != violation.rule:
+            continue
+        if w.get("ref") is not None and w.get("ref") != violation.ref:
+            continue
+        if w.get("net") is not None and w.get("net") != violation.net:
+            continue
+        return True
+    return False
+
+
+def _pad_positions(ref, entry):
+    """Positions absolues des pads d'un composant (offsets pivotés selon rot)."""
+    rot = float(entry.get("rot", 0)) % 360
+    cx, cy = float(entry["x"]), float(entry["y"])
+    pads = []
+    for pad in (entry.get("footprint") or {}).get("pads", []):
+        px, py = float(pad["x"]), float(pad["y"])
+        if rot == 90:
+            px, py = -py, px
+        elif rot == 180:
+            px, py = -px, -py
+        elif rot == 270:
+            px, py = py, -px
+        pads.append(
+            {
+                "ref": ref,
+                "net": pad.get("net"),
+                "x": cx + px,
+                "y": cy + py,
+                "size_mm": float(pad.get("size_mm", 1.0)),
+                "layer": entry.get("layer", "top"),
+            }
+        )
+    return pads
+
+
+class _UnionFind:
+    def __init__(self):
+        self.parent = {}
+
+    def find(self, x):
+        self.parent.setdefault(x, x)
+        while self.parent[x] != x:
+            self.parent[x] = self.parent[self.parent[x]]
+            x = self.parent[x]
+        return x
+
+    def union(self, a, b):
+        ra, rb = self.find(a), self.find(b)
+        if ra != rb:
+            self.parent[ra] = rb
+
+
+def _union_touching_endpoints(uf, endpoints):
+    """Relie les extrémités de segments qui se touchent (même couche)."""
+    for i in range(len(endpoints)):
+        na, (ax, ay), la, ha = endpoints[i]
+        for j in range(i + 1, len(endpoints)):
+            nb, (bx, by), lb, hb = endpoints[j]
+            if la != lb:
+                continue
+            if math.hypot(ax - bx, ay - by) <= ha + hb + _EPS:
+                uf.union(na, nb)
+
+
+def _check_connectivity(state, expected_nets):
+    """Continuité électrique : pads d'un net reliés par segments/vias (union-find).
+
+    Un via connecte les deux couches ; un pad ne se connecte qu'aux segments
+    de sa couche (ou à un via). Tout pad d'un net doit être dans la même
+    composante connexe que les autres pads du net.
+    """
+    violations = []
+    pads_by_net = {}
+    for ref, entry in state.data["placement"].items():
+        for pad in _pad_positions(ref, entry):
+            if pad["net"]:
+                pads_by_net.setdefault(pad["net"], []).append(pad)
+
+    nets = state.data["routing"]["nets"]
+    for name in sorted(set(nets) | set(pads_by_net)):
+        pads = pads_by_net.get(name, [])
+        if not pads:
+            continue
+        entry = nets.get(name, {"segments": [], "vias": []})
+        uf = _UnionFind()
+        # un plan connecte les pads de son net (bonne couche, dans la région)
+        for pname, plane in state.data.get("planes", {}).items():
+            if plane["net"] != name:
+                continue
+            region = region_of(plane, state.data["board"])
+            pnode = ("plane", pname)
+            for k, pad in enumerate(pads):
+                if pad["layer"] == plane["layer"] and in_region(region, pad["x"], pad["y"]):
+                    uf.union(f"p{k}", pnode)
+        endpoints = []  # (node, (x, y), layer, demi-largeur)
+        for i, seg in enumerate(entry.get("segments", [])):
+            a, b = _seg_of(seg)
+            w = float(seg.get("width_mm", entry.get("width_mm", 0.2)))
+            layer = seg.get("layer", "top")
+            uf.union(f"s{i}a", f"s{i}b")
+            endpoints.append((f"s{i}a", a, layer, w / 2))
+            endpoints.append((f"s{i}b", b, layer, w / 2))
+        _union_touching_endpoints(uf, endpoints)
+        # les segments du net qui touchent la région d'un de ses plans s'y connectent
+        for pname, plane in state.data.get("planes", {}).items():
+            if plane["net"] != name:
+                continue
+            region = region_of(plane, state.data["board"])
+            for node, (ex, ey), el, hw in endpoints:
+                if el == plane["layer"] and in_region(region, ex, ey):
+                    uf.union(node, ("plane", pname))
+        for j, via in enumerate(entry.get("vias", [])):
+            radius = float(via.get("pad_mm", 0.6)) / 2
+            vx, vy = float(via["x"]), float(via["y"])
+            for node, (ex, ey), _layer, half_w in endpoints:
+                if math.hypot(ex - vx, ey - vy) <= radius + half_w + _EPS:
+                    uf.union(f"v{j}", node)
+            # un via sur un pad de son net connecte le pad
+            for k, pad in enumerate(pads):
+                if math.hypot(pad["x"] - vx, pad["y"] - vy) <= pad["size_mm"] / 2 + radius + _EPS:
+                    uf.union(f"p{k}", f"v{j}")
+            # un via dans la région d'un plan de son net s'y connecte (2 couches)
+            for pname, plane in state.data.get("planes", {}).items():
+                if plane["net"] != name:
+                    continue
+                if in_region(region_of(plane, state.data["board"]), vx, vy):
+                    uf.union(f"v{j}", ("plane", pname))
+        for k, pad in enumerate(pads):
+            for node, (ex, ey), layer, half_w in endpoints:
+                if layer != pad["layer"]:
+                    continue
+                if math.hypot(ex - pad["x"], ey - pad["y"]) <= pad["size_mm"] / 2 + half_w + _EPS:
+                    uf.union(f"p{k}", node)
+        roots = {uf.find(f"p{k}") for k in range(len(pads))}
+        if len(roots) > 1:
+            root0 = uf.find("p0")
+            orphan = next(p for k, p in enumerate(pads) if uf.find(f"p{k}") != root0)
+            violations.append(
+                Violation(
+                    type="unconnected",
+                    message=f"net {name} : le pad de {orphan['ref']} n'est pas relié au reste du net",
+                    rule="net_connectivity",
+                    ref=orphan["ref"],
+                    net=name,
+                    x=orphan["x"],
+                    y=orphan["y"],
+                )
+            )
+
+    plane_nets = {p["net"] for p in state.data.get("planes", {}).values()}
+    for name in expected_nets or []:
+        if name in plane_nets:
+            continue  # servi par un plan cuivre
+        entry = state.data["routing"]["nets"].get(name)
+        if entry is None or not entry.get("segments"):
+            violations.append(
+                Violation(
+                    type="unrouted",
+                    message=f"net {name} attendu par la netlist mais non routé",
+                    rule="net_routed",
+                    net=name,
+                )
+            )
+    return violations
+
+
+def run_drc(state, expected_nets=None):
+    """Vérifications géométriques et de continuité, déterministes.
+
+    Couvre : contour de carte, non-recouvrement des composants, zones
+    interdites, largeur de piste, perçage/pad de via, clearance entre
+    pistes de nets différents, et continuité électrique des nets routés
+    (pads reliés par segments/vias) — selon la classe IPC déclarée.
+    `expected_nets` : noms de nets de la netlist devant être routés.
+    Les violations couvertes par une dérogation (`waive`) sont ignorées.
+    """
+    board = state.data["board"]
+    rules = ipc_rules(board.get("ipc_class", "2"))
+    clearance = rules["clearance_mm"]
+    width_mm = board["width_mm"]
+    height_mm = board["height_mm"]
+    violations = []
+
+    placement = state.data["placement"]
+    bboxes = {ref: _bbox(entry) for ref, entry in placement.items()}
+
+    # contour de carte + zones interdites
+    for ref, entry in placement.items():
+        x0, y0, x1, y1 = bboxes[ref]
+        if x0 < -_EPS or y0 < -_EPS or x1 > width_mm + _EPS or y1 > height_mm + _EPS:
+            violations.append(
+                Violation(
+                    type="bounds",
+                    message=f"{ref} hors du contour de carte ({width_mm}x{height_mm} mm)",
+                    rule="board_outline",
+                    ref=ref,
+                    x=entry["x"],
+                    y=entry["y"],
+                )
+            )
+        for zone in state.data["constraints"]["keep_out"]:
+            zx0, zy0, zx1, zy1 = zone["x0"], zone["y0"], zone["x1"], zone["y1"]
+            if _box_distance(bboxes[ref], (zx0, zy0, zx1, zy1)) == 0.0:
+                violations.append(
+                    Violation(
+                        type="keep_out",
+                        message=f"{ref} recouvre une zone interdite {zone}",
+                        rule="keep_out",
+                        ref=ref,
+                        x=entry["x"],
+                        y=entry["y"],
+                    )
+                )
+
+    # non-recouvrement + clearance entre composants
+    refs = sorted(placement)
+    for i, ra in enumerate(refs):
+        for rb in refs[i + 1 :]:
+            dist = _box_distance(bboxes[ra], bboxes[rb])
+            if dist < clearance - _EPS:
+                violations.append(
+                    Violation(
+                        type="overlap" if dist == 0.0 else "clearance",
+                        message=(
+                            f"recouvrement de {ra} et {rb}"
+                            if dist == 0.0
+                            else f"clearance {dist:.3f} mm < {clearance} mm entre {ra} et {rb}"
+                        ),
+                        rule="component_clearance",
+                        ref=rb,
+                        x=placement[rb]["x"],
+                        y=placement[rb]["y"],
+                    )
+                )
+
+    # routage : largeur, contour, vias, clearance inter-nets
+    nets = state.data["routing"]["nets"]
+    segs_by_net = {}
+    for name, entry in nets.items():
+        net_rules = class_rules(state, name)
+        net_width = entry.get("width_mm", net_rules["trace_width_mm"])
+        for seg in entry.get("segments", []):
+            w = float(seg.get("width_mm", net_width))
+            a, b = _seg_of(seg)
+            if w < net_rules["trace_width_mm"] - _EPS:
+                violations.append(
+                    Violation(
+                        type="trace_width",
+                        message=f"piste de {name} : {w} mm < {net_rules['trace_width_mm']} mm (net class {net_class_of(state, name)})",
+                        rule="min_trace_width",
+                        net=name,
+                        x=(a[0] + b[0]) / 2,
+                        y=(a[1] + b[1]) / 2,
+                    )
+                )
+            for px, py in (a, b):
+                if not (-_EPS <= px <= width_mm + _EPS and -_EPS <= py <= height_mm + _EPS):
+                    violations.append(
+                        Violation(
+                            type="bounds",
+                            message=f"piste de {name} hors du contour de carte en ({px}, {py})",
+                            rule="board_outline",
+                            net=name,
+                            x=px,
+                            y=py,
+                        )
+                    )
+            segs_by_net.setdefault(name, []).append((seg.get("layer", "top"), a, b, w))
+        for via in entry.get("vias", []):
+            drill = float(via.get("drill_mm", 0.0))
+            pad = float(via.get("pad_mm", 0.0))
+            if drill < net_rules["via_drill_mm"] - _EPS:
+                violations.append(
+                    Violation(
+                        type="via_drill",
+                        message=f"via de {name} : perçage {drill} mm < {net_rules['via_drill_mm']} mm (net class {net_class_of(state, name)})",
+                        rule="min_via_drill",
+                        net=name,
+                        x=via["x"],
+                        y=via["y"],
+                    )
+                )
+            if pad < net_rules["via_pad_mm"] - _EPS:
+                violations.append(
+                    Violation(
+                        type="via_pad",
+                        message=f"via de {name} : pad {pad} mm < {net_rules['via_pad_mm']} mm (net class {net_class_of(state, name)})",
+                        rule="min_via_pad",
+                        net=name,
+                        x=via["x"],
+                        y=via["y"],
+                    )
+                )
+
+    names = sorted(segs_by_net)
+    for i, na in enumerate(names):
+        for nb in names[i + 1 :]:
+            pair_clearance = clearance_between(state, na, nb)
+            for layer_a, a1, b1, w1 in segs_by_net[na]:
+                for layer_b, a2, b2, w2 in segs_by_net[nb]:
+                    if layer_a != layer_b:
+                        continue
+                    dist = _seg_seg_dist((a1, b1), (a2, b2))
+                    if dist - (w1 + w2) / 2 < pair_clearance - _EPS:
+                        mx = (a1[0] + b1[0] + a2[0] + b2[0]) / 4
+                        my = (a1[1] + b1[1] + a2[1] + b2[1]) / 4
+                        violations.append(
+                            Violation(
+                                type="clearance",
+                                message=f"clearance entre {na} et {nb} : {dist - (w1 + w2) / 2:.3f} mm < {pair_clearance} mm",
+                                rule="net_clearance",
+                                net=nb,
+                                x=mx,
+                                y=my,
+                            )
+                        )
+
+    # same-net spacing : segments d'un même net trop proches (sauf extrémités communes)
+    for name, segs in segs_by_net.items():
+        same_c = same_net_clearance(state, name)
+        if same_c <= 0:
+            continue
+        for i in range(len(segs)):
+            for j in range(i + 1, len(segs)):
+                la, a1, b1, w1 = segs[i]
+                lb, a2, b2, w2 = segs[j]
+                if la != lb:
+                    continue
+                if a1 == a2 or a1 == b2 or b1 == a2 or b1 == b2:
+                    continue
+                dist = _seg_seg_dist((a1, b1), (a2, b2))
+                if dist - (w1 + w2) / 2 < same_c - _EPS:
+                    violations.append(
+                        Violation(
+                            type="clearance",
+                            message=f"same-net spacing sur {name} : {dist - (w1 + w2) / 2:.3f} mm < {same_c} mm",
+                            rule="same_net_clearance",
+                            net=name,
+                        )
+                    )
+
+    # plans : contour de carte + anti-chevauchement entre nets différents
+    planes = state.data.get("planes", {})
+    plane_boxes = {}
+    for pname, plane in planes.items():
+        x0, y0, x1, y1 = region_of(plane, board)
+        if x0 < -_EPS or y0 < -_EPS or x1 > width_mm + _EPS or y1 > height_mm + _EPS:
+            violations.append(
+                Violation(
+                    type="bounds",
+                    message=f"plan {pname} hors du contour de carte",
+                    rule="plane_outline",
+                    net=plane["net"],
+                )
+            )
+        plane_boxes[pname] = (x0, y0, x1, y1, plane)
+    pnames = sorted(planes)
+    for i, na in enumerate(pnames):
+        for nb in pnames[i + 1 :]:
+            pa, pb = planes[na], planes[nb]
+            if pa["layer"] != pb["layer"] or pa["net"] == pb["net"]:
+                continue
+            dist = _box_distance(plane_boxes[na][:4], plane_boxes[nb][:4])
+            c = max(
+                float(pa.get("clearance_mm", clearance)),
+                float(pb.get("clearance_mm", clearance)),
+            )
+            if dist < c - _EPS:
+                violations.append(
+                    Violation(
+                        type="plane_overlap",
+                        message=f"plans {na} ({pa['net']}) et {nb} ({pb['net']}) se chevauchent sur {pa['layer']} : {dist:.3f} mm < {c} mm",
+                        rule="plane_overlap",
+                        net=pb["net"],
+                    )
+                )
+
+    # zones interdites au routage (les composants peuvent s'y placer)
+    for zone in state.data["constraints"].get("routing_keep_out", []):
+        zbox = (zone["x0"], zone["y0"], zone["x1"], zone["y1"])
+        for name, entry in nets.items():
+            for seg in entry.get("segments", []):
+                a, b = _seg_of(seg)
+                if _box_distance((min(a[0], b[0]), min(a[1], b[1]),
+                                   max(a[0], b[0]), max(a[1], b[1])), zbox) == 0.0:
+                    violations.append(
+                        Violation(
+                            type="routing_keep_out",
+                            message=f"piste de {name} traverse une zone sans routage {zone}",
+                            rule="routing_keep_out",
+                            net=name,
+                            x=(a[0] + b[0]) / 2,
+                            y=(a[1] + b[1]) / 2,
+                        )
+                    )
+
+    # length matching : longueurs égales dans un groupe de nets
+    for group in state.data["rules"].get("length_groups", []):
+        lengths = {n: net_length_mm(state, n) for n in group["nets"]
+                   if n in nets and net_length_mm(state, n) > 0}
+        if len(lengths) >= 2:
+            lo, hi = min(lengths.values()), max(lengths.values())
+            if hi - lo > group["tolerance_mm"] + _EPS:
+                shortest = min(lengths, key=lengths.get)
+                violations.append(
+                    Violation(
+                        type="length_match",
+                        message=f"groupe {group['name']} : écart {hi - lo:.3f} mm > {group['tolerance_mm']} mm entre {shortest} ({lo:.3f} mm) et le plus long ({hi:.3f} mm)",
+                        rule="length_match",
+                        net=shortest,
+                    )
+                )
+
+    # impédance contrôlée : largeur calculée vs largeur routée
+    stackup = stackup_of(state)
+    for rule in state.data["rules"]["custom_rules"]:
+        if rule.get("kind") != "impedance":
+            continue
+        for name, entry in nets.items():
+            if not _rule_match(rule.get("net_a"), name):
+                continue
+            seg_widths = [float(s.get("width_mm", entry.get("width_mm", class_rules(state, name)["trace_width_mm"])))
+                          for s in entry.get("segments", [])]
+            if not seg_widths:
+                continue
+            w_required = width_for_impedance(rule["z0_ohm"], stackup["h_mm"], stackup["er"], stackup["t_mm"])
+            w_actual = max(seg_widths)
+            if abs(w_actual - w_required) / w_required * 100 > rule.get("tolerance_pct", 10.0) + _EPS:
+                violations.append(
+                    Violation(
+                        type="impedance",
+                        message=f"{name} : largeur {w_actual:.3f} mm hors cible {w_required:.3f} mm pour Z0={rule['z0_ohm']} ohm (> {rule.get('tolerance_pct', 10.0)} %)",
+                        rule="impedance_mismatch",
+                        net=name,
+                    )
+                )
+
+    violations.extend(_check_connectivity(state, expected_nets))
+    waivers = state.data["drc"]["waivers"]
+    return [v for v in violations if not _waived(v, waivers)]

@@ -1,0 +1,96 @@
+import html
+
+_LAYER_COLORS = {
+    "top": "#d42a2a",
+    "bottom": "#2a6fd4",
+    "outline": "#222222",
+    "keepout": "#ffcccc",
+    "component": "#2a2a2a",
+    "component_fill": "#eeeeee",
+    "via": "#7a3fd4",
+}
+
+
+def render_svg(state, path=None, scale=5.0, show_keep_out=True):
+    """Rendu SVG de la carte (contour, zones interdites, composants, pistes, vias).
+
+    Pur stdlib : utile pour l'inspection visuelle et pour nourrir un modèle
+    vision (analyse d'image de la carte après conversion SVG -> PNG).
+    """
+    board = state.data["board"]
+    w, h = float(board["width_mm"]), float(board["height_mm"])
+    W, H = w * scale, h * scale
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{W:.0f}" height="{H:.0f}" '
+        f'viewBox="0 0 {W:.1f} {H:.1f}">',
+        f'<rect x="0" y="0" width="{W:.1f}" height="{H:.1f}" fill="#ffffff"/>',
+        f'<rect x="0" y="0" width="{W:.1f}" height="{H:.1f}" fill="none" '
+        f'stroke="{_LAYER_COLORS["outline"]}" stroke-width="{scale * 0.3:.1f}"/>',
+    ]
+    if show_keep_out:
+        for zone in state.data["constraints"]["keep_out"]:
+            parts.append(
+                f'<rect x="{zone["x0"] * scale:.1f}" y="{zone["y0"] * scale:.1f}" '
+                f'width="{(zone["x1"] - zone["x0"]) * scale:.1f}" '
+                f'height="{(zone["y1"] - zone["y0"]) * scale:.1f}" '
+                f'fill="{_LAYER_COLORS["keepout"]}" fill-opacity="0.6"/>'
+            )
+    for pname, plane in sorted(state.data.get("planes", {}).items()):
+        from .planes import region_of
+        x0, y0, x1, y1 = region_of(plane, board)
+        color = _LAYER_COLORS.get(plane.get("layer", "bottom"), "#888888")
+        parts.append(
+            f'<rect x="{x0 * scale:.1f}" y="{y0 * scale:.1f}" '
+            f'width="{(x1 - x0) * scale:.1f}" height="{(y1 - y0) * scale:.1f}" '
+            f'fill="{color}" fill-opacity="0.15" stroke="{color}" stroke-width="0.5">'
+            f'<title>plan {html.escape(pname)} ({html.escape(plane["net"])}, {plane.get("layer", "bottom")})</title></rect>'
+        )
+        parts.append(
+            f'<text x="{((x0 + x1) / 2) * scale:.1f}" y="{((y0 + y1) / 2) * scale:.1f}" '
+            f'font-size="{scale:.1f}" text-anchor="middle" fill="{color}" fill-opacity="0.7">'
+            f'{html.escape(pname)}</text>'
+        )
+    for layer in ("bottom", "top"):
+        for name, entry in state.data["routing"]["nets"].items():
+            for seg in entry.get("segments", []):
+                if seg.get("layer", "top") != layer:
+                    continue
+                (x1, y1), (x2, y2) = seg["from"], seg["to"]
+                width = float(seg.get("width_mm", entry.get("width_mm", 0.2)))
+                parts.append(
+                    f'<line x1="{x1 * scale:.1f}" y1="{y1 * scale:.1f}" '
+                    f'x2="{x2 * scale:.1f}" y2="{y2 * scale:.1f}" '
+                    f'stroke="{_LAYER_COLORS[layer]}" stroke-width="{width * scale:.1f}" '
+                    f'stroke-linecap="round"><title>{html.escape(name)}</title></line>'
+                )
+    for name, entry in state.data["routing"]["nets"].items():
+        for via in entry.get("vias", []):
+            pad = float(via.get("pad_mm", 0.6))
+            parts.append(
+                f'<circle cx="{via["x"] * scale:.1f}" cy="{via["y"] * scale:.1f}" '
+                f'r="{pad * scale / 2:.1f}" fill="{_LAYER_COLORS["via"]}">'
+                f'<title>via {html.escape(name)}</title></circle>'
+            )
+    for ref, entry in state.data["placement"].items():
+        fp = entry.get("footprint") or {}
+        fw, fh = float(fp.get("w_mm", 2.0)), float(fp.get("h_mm", 2.0))
+        if float(entry.get("rot", 0)) % 180 != 0:
+            fw, fh = fh, fw
+        x, y = float(entry["x"]) * scale - fw * scale / 2, float(entry["y"]) * scale - fh * scale / 2
+        parts.append(
+            f'<rect x="{x:.1f}" y="{y:.1f}" width="{fw * scale:.1f}" height="{fh * scale:.1f}" '
+            f'fill="{_LAYER_COLORS["component_fill"]}" stroke="{_LAYER_COLORS["component"]}" '
+            f'stroke-width="{scale * 0.2:.1f}" rx="{scale * 0.2:.1f}">'
+            f'<title>{html.escape(ref)}</title></rect>'
+        )
+        parts.append(
+            f'<text x="{float(entry["x"]) * scale:.1f}" y="{float(entry["y"]) * scale:.1f}" '
+            f'font-size="{scale * 0.8:.1f}" text-anchor="middle" dominant-baseline="middle">'
+            f'{html.escape(ref)}</text>'
+        )
+    parts.append("</svg>")
+    svg = "\n".join(parts)
+    if path is not None:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(svg)
+    return svg

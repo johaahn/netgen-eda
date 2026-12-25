@@ -1,0 +1,297 @@
+"""Test de bout en bout : schéma (ex. RC filter) -> BoardState -> routage A*
+-> DRC -> export Gerber -> re-parse des Gerber -> vérification de la continuité
+lue depuis les fichiers (indépendamment du JSON d'état)."""
+
+import os
+import re
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from netgen_eda.board import BoardState, connect_net, run_drc, write_gerber
+
+
+def parse_gerber(path):
+    """Mini-parseur RS-274X : retourne (apertures, flashes, draws) en mm.
+
+    apertures: {num: diamètre}; flashes: [(x, y, diam)]; draws: [(x1,y1,x2,y2,w)].
+    """
+    apertures = {}
+    flashes = []
+    draws = []
+    current = None
+    last = None
+    with open(path, encoding="utf-8") as f:
+        content = f.read()
+    for cmd in content.split("*"):
+        cmd = cmd.strip().strip("%").strip()
+        if not cmd:
+            continue
+        m = re.search(r"ADD(\d+)C,([\d.]+)$", cmd)
+        if m:
+            apertures[int(m.group(1))] = float(m.group(2))
+            continue
+        m = re.fullmatch(r"D(\d+)", cmd)
+        if m and int(m.group(1)) in apertures:
+            current = int(m.group(1))
+            continue
+        m = re.search(r"X(-?\d+)Y(-?\d+)D0(\d)$", cmd)
+        if m:
+            x, y = int(m.group(1)) / 1e6, int(m.group(2)) / 1e6
+            op = m.group(3)
+            if op == "2":
+                last = (x, y)
+            elif op == "3":
+                flashes.append((x, y, apertures[current]))
+            elif op == "1" and last is not None:
+                draws.append((last[0], last[1], x, y, apertures[current]))
+                last = (x, y)
+    return apertures, flashes, draws
+
+
+class UnionFind:
+    def __init__(self):
+        self.p = {}
+
+    def find(self, x):
+        self.p.setdefault(x, x)
+        while self.p[x] != x:
+            self.p[x] = self.p[self.p[x]]
+            x = self.p[x]
+        return x
+
+    def union(self, a, b):
+        ra, rb = self.find(a), self.find(b)
+        if ra != rb:
+            self.p[ra] = rb
+
+
+def gerber_connectivity(top, bottom, via_coords):
+    """Union-find sur le cuivre relu des Gerber (2 couches + vias)."""
+    uf = UnionFind()
+    endpoints = []  # (node, x, y, layer, half_width)
+    for layer, (aps, flashes, draws) in (("top", top), ("bottom", bottom)):
+        for i, (x1, y1, x2, y2, w) in enumerate(draws):
+            uf.union((layer, "a", i), (layer, "b", i))
+            endpoints.append(((layer, "a", i), x1, y1, layer, w / 2))
+            endpoints.append(((layer, "b", i), x2, y2, layer, w / 2))
+    for i in range(len(endpoints)):
+        for j in range(i + 1, len(endpoints)):
+            na, ax, ay, la, ha = endpoints[i]
+            nb, bx, by, lb, hb = endpoints[j]
+            if la == lb and (ax - bx) ** 2 + (ay - by) ** 2 <= (ha + hb + 1e-9) ** 2:
+                uf.union(na, nb)
+    for li, (aps, flashes, draws) in enumerate((top, bottom)):
+        layer = "top" if li == 0 else "bottom"
+        for fi, (x, y, d) in enumerate(flashes):
+            for node, ex, ey, el, hw in endpoints:
+                if el == layer and (ex - x) ** 2 + (ey - y) ** 2 <= (d / 2 + hw + 1e-9) ** 2:
+                    uf.union((layer, "f", fi), node)
+    # vias : flash même coordonnées sur les deux couches -> union inter-couches
+    top_flashes = {(round(x, 6), round(y, 6)): i for i, (x, y, d) in enumerate(top[1])}
+    for i, (x, y, d) in enumerate(bottom[1]):
+        key = (round(x, 6), round(y, 6))
+        if key in top_flashes and key in via_coords:
+            uf.union(("top", "f", top_flashes[key]), ("bottom", "f", i))
+    return uf, top, bottom
+
+
+def build_rc_board():
+    """BoardState du filtre RC (examples/rc_filter_bnc) : J1 - R1 - J2, C1 -> GND."""
+    state = BoardState()
+    state.set_board(40, 30, layers=2, ipc_class="2")
+    bnc = {"w_mm": 6, "h_mm": 6, "pads": [
+        {"net": None, "x": 0, "y": -2, "size_mm": 1.5},   # signal (renseigné après)
+        {"net": "GND", "x": 0, "y": 2, "size_mm": 1.5},    # shield
+    ]}
+    state.fix_component("J1", 5, 15, layer="top")
+    state.data["placement"]["J1"]["footprint"] = {
+        "w_mm": 6, "h_mm": 6,
+        "pads": [{"net": "SIG_IN", "x": 0, "y": -2, "size_mm": 1.5},
+                 {"net": "GND", "x": 0, "y": 2, "size_mm": 1.5}],
+    }
+    state.fix_component("J2", 35, 15, layer="top")
+    state.data["placement"]["J2"]["footprint"] = {
+        "w_mm": 6, "h_mm": 6,
+        "pads": [{"net": "SIG_OUT", "x": 0, "y": -2, "size_mm": 1.5},
+                 {"net": "GND", "x": 0, "y": 2, "size_mm": 1.5}],
+    }
+    state.place("R1", 15, 13, footprint={
+        "w_mm": 4, "h_mm": 2,
+        "pads": [{"net": "SIG_IN", "x": -2.5, "y": 0, "size_mm": 1.0},
+                 {"net": "SIG_OUT", "x": 2.5, "y": 0, "size_mm": 1.0}],
+    })
+    state.place("C1", 25, 17, footprint={
+        "w_mm": 4, "h_mm": 2,
+        "pads": [{"net": "SIG_OUT", "x": 0, "y": -2, "size_mm": 1.0},
+                 {"net": "GND", "x": 0, "y": 2, "size_mm": 1.0}],
+    })
+    return state
+
+
+class TestEndToEnd(unittest.TestCase):
+    def test_rc_filter_full_pipeline(self):
+        state = build_rc_board()
+        nets = ["SIG_IN", "SIG_OUT", "GND"]
+        for net in nets:
+            self.assertTrue(connect_net(state, net, grid_mm=0.5), f"routage impossible: {net}")
+
+        violations = run_drc(state, expected_nets=nets)
+        self.assertEqual(violations, [], f"DRC: {violations}")
+
+        with tempfile.TemporaryDirectory() as d:
+            files = write_gerber(state, d, check=True)
+            self.assertEqual(len(files), 3)
+            top = parse_gerber(os.path.join(d, "F.Cu.gbr"))
+            bottom = parse_gerber(os.path.join(d, "B.Cu.gbr"))
+            edge = open(os.path.join(d, "Edge.Cuts.gbr"), encoding="utf-8").read()
+            self.assertIn("%MOMM*%", edge)
+            self.assertIn("M02*", edge)
+
+            # 1 pad = 1 flash aux bonnes coordonnées sur F.Cu
+            flashes_xy = {(round(x, 4), round(y, 4)) for x, y, _ in top[1]}
+            for ref, entry in state.data["placement"].items():
+                from netgen_eda.board.drc import _pad_positions
+                for pad in _pad_positions(ref, entry):
+                    self.assertIn((round(pad["x"], 4), round(pad["y"], 4)), flashes_xy,
+                                  f"pad de {ref} ({pad['net']}) absent du Gerber")
+
+            # continuité relue depuis les Gerber : pads de chaque net connectés
+            via_coords = {(round(v["x"], 6), round(v["y"], 6))
+                          for e in state.data["routing"]["nets"].values() for v in e["vias"]}
+            uf, top_p, bottom_p = gerber_connectivity(top, bottom, via_coords)
+            from netgen_eda.board.drc import _pad_positions
+            for net in nets:
+                pad_nodes = []
+                for ref, entry in state.data["placement"].items():
+                    for pad in _pad_positions(ref, entry):
+                        if pad["net"] != net:
+                            continue
+                        hit = None
+                        for i, (x, y, d) in enumerate(top_p[1]):
+                            if abs(x - pad["x"]) < 1e-4 and abs(y - pad["y"]) < 1e-4:
+                                hit = ("top", "f", i)
+                        self.assertIsNotNone(hit, f"pad {net} de {ref} non flashé")
+                        pad_nodes.append(uf.find(hit))
+                self.assertEqual(len(set(pad_nodes)), 1,
+                                 f"net {net} non connecté dans le Gerber exporté")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestExampleScript(unittest.TestCase):
+    def test_rc_filter_bnc_board_script(self):
+        import subprocess
+        repo = os.path.join(os.path.dirname(__file__), "..")
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join([repo, os.path.join(repo, "examples")]))
+            r = subprocess.run(
+                [sys.executable, os.path.join(repo, "examples", "rc_filter_bnc_board.py")],
+                cwd=d, env=env, capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+            self.assertIn("OK: netlist + gerber générés", r.stdout)
+            for f in ("rc_filter_bnc.net", "gerber/F.Cu.gbr", "gerber/B.Cu.gbr",
+                      "gerber/Edge.Cuts.gbr", "rc_filter_bnc_board.json"):
+                self.assertTrue(os.path.exists(os.path.join(d, f)), f)
+            with open(os.path.join(d, "rc_filter_bnc.net")) as f:
+                self.assertIn("R1.1", f.read())
+
+
+class TestAutoPlace(unittest.TestCase):
+    def test_auto_place_rc_filter(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board import BoardState, run_drc
+        from netgen_eda.board.placement import auto_place
+        from userlib.connectors import BNC
+        from userlib.parts import Capacitor0603_100n, Resistor0603_10k
+        sch = new_schematic("rc_auto")
+        J1 = BNC(role="input"); J2 = BNC(role="output")
+        R1 = Resistor0603_10k(value="10k"); C1 = Capacitor0603_100n(value="100n")
+        J1.signal = "SIG_IN"; R1.pin1 = "SIG_IN"
+        R1.pin2 = "SIG_OUT"; J2.signal = "SIG_OUT"; C1.pin1 = "SIG_OUT"
+        C1.pin2 = "GND"; J1.shield = "GND"; J2.shield = "GND"
+        state = BoardState()
+        state.set_board(50, 30, ipc_class="2")
+        state.preplace("J1", 5, 15, footprint={"w_mm": 8, "h_mm": 8})
+        state.preplace("J2", 45, 15, footprint={"w_mm": 8, "h_mm": 8})
+        fps = {"R1": {"w_mm": 2, "h_mm": 1}, "C1": {"w_mm": 2, "h_mm": 1}}
+        placed = auto_place(state, sch, footprints=fps, iterations=600)
+        self.assertEqual(set(placed), {"R1", "C1"})
+        # R1 entre J1 et J2 (chaîne SIG_IN -> SIG_OUT)
+        self.assertGreater(placed["R1"][0], 5)
+        self.assertLess(placed["R1"][0], 45)
+        # pas de recouvrement / clearance OK, déterministe
+        self.assertEqual(run_drc(state), [])
+        placed2 = auto_place(BoardState(), sch, footprints=fps, iterations=600)
+        state2 = BoardState()
+        state2.set_board(50, 30, ipc_class="2")
+        state2.preplace("J1", 5, 15, footprint={"w_mm": 8, "h_mm": 8})
+        state2.preplace("J2", 45, 15, footprint={"w_mm": 8, "h_mm": 8})
+        placed2 = auto_place(state2, sch, footprints=fps, iterations=600)
+        self.assertEqual(placed, placed2)
+
+
+class TestNetlistObjects(unittest.TestCase):
+    def test_objects_instead_of_strings(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        import netgen_eda.board as brd
+        from netgen_eda.board.project import BoardProject
+        from userlib.connectors import BNC
+        from userlib.parts import Resistor0603_10k
+        sch = new_schematic("obj_test")
+        J1 = BNC(role="input")
+        R1 = Resistor0603_10k(value="10k")
+        gnd = sch.net("GND")
+        J1.signal = R1.pin1
+        R1.pin2 = gnd
+        J1.shield = gnd
+        proj = BoardProject(sch, path=None) if False else None
+        # via contexte courant
+        brd.board(":memory:", width_mm=40, height_mm=20) if False else None
+        p = BoardProject(sch)
+        # net_options accepte un PinRef (net anonyme -> nommé d'après la broche)
+        p.net_options(J1.signal, width_mm=0.4, length_group="BUS")
+        self.assertIn("J1.signal", p.state.data["rules"]["net_options"])
+        p.net_options(gnd, plane="AGND")
+        self.assertEqual(p.state.data["planes"]["AGND"]["net"], "GND")
+        # preplace accepte un Component ; pads avec PinRef
+        fp = {"w_mm": 8, "h_mm": 8, "pads": [
+            {"net": J1.signal, "x": 0, "y": -3, "size_mm": 1.6},
+            {"net": J1.shield, "x": 0, "y": 3, "size_mm": 1.6},
+        ]}
+        p.preplace(J1, 5, 10, footprint=fp)
+        pads = p.state.data["placement"]["J1"]["footprint"]["pads"]
+        self.assertEqual({p["net"] for p in pads}, {"J1.signal", "GND"})
+        # expected_nets résolu depuis les objets
+        self.assertEqual(set(p.expected_nets), {"J1.signal", "GND"})
+
+
+class TestTopLevelFusion(unittest.TestCase):
+    def test_board_dsl_at_package_root(self):
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        import netgen_eda as ng
+        from userlib.connectors import BNC
+        from userlib.parts import Resistor0603_10k
+        sch = ng.new_schematic("fusion_test")
+        J1 = BNC(role="input")
+        R1 = Resistor0603_10k(value="10k")
+        gnd = sch.net("GND")
+        J1.signal = R1.pin1
+        R1.pin2 = gnd
+        J1.shield = gnd
+        ng.board(width_mm=40, height_mm=20)  # contexte courant, sans variable
+        ng.net_options(J1.signal, width_mm=0.3)
+        ng.preplace(J1, 5, 10, footprint={"w_mm": 8, "h_mm": 8, "pads": [
+            {"net": J1.signal, "x": 0, "y": -3, "size_mm": 1.6},
+            {"net": J1.shield, "x": 0, "y": 3, "size_mm": 1.6},
+        ]})
+        self.assertIn("J1", ng.current_board().state.data["placement"])
+        self.assertIn("J1.signal", ng.current_board().state.data["rules"]["net_options"])

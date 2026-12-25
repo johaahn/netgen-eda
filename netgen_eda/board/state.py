@@ -1,0 +1,624 @@
+import copy
+import json
+import os
+
+STATE_VERSION = 1
+
+
+class BoardState:
+    """État persistant d'une carte (placement / routage / DRC) en JSON.
+
+    Indépendant du script Python décrivant le schéma : le fichier JSON est la
+    source de vérité géométrique, rechargeable à chaque exécution pour ne
+    reprendre que l'étage courant (placement, routage, DRC).
+
+    Chaque mutation est journalisée dans ``history`` avec son inverse, ce qui
+    permet d'annuler un changement (``undo``), de revenir à une séquence donnée
+    (``revert_to``) ou de retirer une piste / un segment pour le refaire
+    autrement (``remove_net``, ``remove_segment``).
+    """
+
+    def __init__(self, path=None):
+        self.path = path
+        self.data = {
+            "version": STATE_VERSION,
+            "board": {
+                "width_mm": 100.0,
+                "height_mm": 80.0,
+                "layers": 2,
+                "ipc_class": "2",
+            },
+            "constraints": {"fixed_components": {}, "keep_out": [], "routing_keep_out": []},
+            "placement": {},
+            "routing": {"nets": {}},
+            "drc": {"violations": [], "waivers": []},
+            "rules": {"net_classes": {"default": {}}, "net_class_of": {}, "custom_rules": [],
+                      "length_groups": [], "net_options": {}},
+            "planes": {},
+            "checkpoints": [],
+            "snapshots": {},
+            "history": [],
+        }
+        if path is not None and os.path.exists(path):
+            self.load(path)
+
+    # ------------------------------------------------------------------
+    # persistance
+    # ------------------------------------------------------------------
+
+    def load(self, path):
+        with open(path, "r", encoding="utf-8") as f:
+            loaded = json.load(f)
+        for key, value in self.data.items():
+            if key in loaded:
+                self.data[key] = loaded[key]
+        self.path = path
+        return self
+
+    def save(self, path=None):
+        path = path or self.path
+        if path is None:
+            raise ValueError("BoardState.save: aucun chemin fourni")
+        self.data["version"] = STATE_VERSION
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(self.data, f, indent=2, ensure_ascii=False)
+        self.path = path
+        return path
+
+    # ------------------------------------------------------------------
+    # historique
+    # ------------------------------------------------------------------
+
+    def _log(self, action, stage, detail, undo_ops):
+        entry = {
+            "seq": len(self.data["history"]) + 1,
+            "action": action,
+            "stage": stage,
+            "detail": detail,
+            "undo": undo_ops,
+        }
+        self.data["history"].append(entry)
+        return entry
+
+    def _apply_undo(self, undo_ops):
+        for op in undo_ops:
+            kind = op["op"]
+            if kind == "board":
+                self.data["board"] = op["value"]
+            elif kind == "placement":
+                if op["value"] is None:
+                    self.data["placement"].pop(op["ref"], None)
+                else:
+                    self.data["placement"][op["ref"]] = op["value"]
+            elif kind == "fixed":
+                if op["value"] is None:
+                    self.data["constraints"]["fixed_components"].pop(op["ref"], None)
+                else:
+                    self.data["constraints"]["fixed_components"][op["ref"]] = op["value"]
+            elif kind == "keep_out":
+                keep_out = self.data["constraints"]["keep_out"]
+                if op["index"] < len(keep_out):
+                    keep_out.insert(op["index"], op["zone"])
+            elif kind == "net":
+                if op["value"] is None:
+                    self.data["routing"]["nets"].pop(op["net"], None)
+                else:
+                    self.data["routing"]["nets"][op["net"]] = op["value"]
+            elif kind == "segment":
+                segments = self.data["routing"]["nets"][op["net"]]["segments"]
+                segments.insert(min(op["index"], len(segments)), op["segment"])
+            elif kind == "segment_remove":
+                segments = self.data["routing"]["nets"][op["net"]]["segments"]
+                if op["index"] < len(segments):
+                    segments.pop(op["index"])
+            elif kind == "via":
+                vias = self.data["routing"]["nets"][op["net"]]["vias"]
+                vias.insert(min(op["index"], len(vias)), op["via"])
+            elif kind == "via_remove":
+                vias = self.data["routing"]["nets"][op["net"]]["vias"]
+                if op["index"] < len(vias):
+                    vias.pop(op["index"])
+            elif kind == "net_class":
+                if op["value"] is None:
+                    self.data["rules"]["net_classes"].pop(op["name"], None)
+                else:
+                    self.data["rules"]["net_classes"][op["name"]] = op["value"]
+            elif kind == "net_class_of":
+                if op["value"] is None:
+                    self.data["rules"]["net_class_of"].pop(op["net"], None)
+                else:
+                    self.data["rules"]["net_class_of"][op["net"]] = op["value"]
+            elif kind == "custom_rule":
+                rules = self.data["rules"]["custom_rules"]
+                if op["index"] < len(rules):
+                    rules.pop(op["index"])
+            elif kind == "plane":
+                if op["value"] is None:
+                    self.data["planes"].pop(op["name"], None)
+                else:
+                    self.data["planes"][op["name"]] = op["value"]
+            elif kind == "routing_keep_out":
+                zones = self.data["constraints"]["routing_keep_out"]
+                if op["index"] < len(zones):
+                    zones.pop(op["index"])
+            elif kind == "length_group":
+                groups = self.data["rules"]["length_groups"]
+                if op["index"] < len(groups):
+                    groups.pop(op["index"])
+            elif kind == "net_options":
+                opts = self.data["rules"]["net_options"]
+                if op["value"] is None:
+                    opts.pop(op["net"], None)
+                else:
+                    opts[op["net"]] = op["value"]
+            else:
+                raise ValueError(f"BoardState: opération d'annulation inconnue: {kind}")
+
+    def undo(self):
+        """Annule la dernière mutation journalisée et renvoie son entrée."""
+        if not self.data["history"]:
+            return None
+        entry = self.data["history"].pop()
+        self._apply_undo(entry["undo"])
+        return entry
+
+    def revert_to(self, seq):
+        """Annule toutes les mutations de séquence > ``seq``."""
+        reverted = []
+        while self.data["history"] and self.data["history"][-1]["seq"] > seq:
+            reverted.append(self.undo())
+        return reverted
+
+    def history(self):
+        return list(self.data["history"])
+
+    # ------------------------------------------------------------------
+    # planches et contraintes
+    # ------------------------------------------------------------------
+
+    def set_board(self, width_mm, height_mm, layers=2, ipc_class="2"):
+        old = copy.deepcopy(self.data["board"])
+        self.data["board"].update(
+            {
+                "width_mm": float(width_mm),
+                "height_mm": float(height_mm),
+                "layers": int(layers),
+                "ipc_class": str(ipc_class),
+            }
+        )
+        self._log(
+            "set_board",
+            "board",
+            {"width_mm": width_mm, "height_mm": height_mm, "ipc_class": ipc_class},
+            [{"op": "board", "value": old}],
+        )
+
+    def add_keep_out(self, x0, y0, x1, y1, reason=None):
+        zone = {"x0": x0, "y0": y0, "x1": x1, "y1": y1}
+        if reason is not None:
+            zone["reason"] = reason
+        keep_out = self.data["constraints"]["keep_out"]
+        keep_out.append(zone)
+        self._log(
+            "add_keep_out",
+            "constraints",
+            {"zone": zone},
+            [{"op": "keep_out", "index": len(keep_out) - 1, "zone": zone}],
+        )
+        return zone
+
+    def add_routing_keep_out(self, x0, y0, x1, y1, reason=None):
+        """Zone interdite au ROUTAGE (les composants peuvent s'y placer)."""
+        zone = {"x0": x0, "y0": y0, "x1": x1, "y1": y1}
+        if reason is not None:
+            zone["reason"] = reason
+        zones = self.data["constraints"]["routing_keep_out"]
+        zones.append(zone)
+        self._log(
+            "add_routing_keep_out",
+            "constraints",
+            {"zone": zone},
+            [{"op": "routing_keep_out", "index": len(zones) - 1}],
+        )
+        return zone
+
+    def preplace(self, ref, x, y, rot=0, layer="top", footprint=None):
+        """Preplacement manuel : composant placé ET verrouillé."""
+        if footprint is not None:
+            self.place(ref, x, y, rot=rot, layer=layer, footprint=footprint, locked=True)
+        else:
+            self.place(ref, x, y, rot=rot, layer=layer, locked=True)
+        fixed = self.data["constraints"]["fixed_components"]
+        old = copy.deepcopy(fixed.get(ref))
+        fixed[ref] = {"x": x, "y": y, "rot": rot, "layer": layer}
+        self._log(
+            "preplace",
+            "constraints",
+            {"ref": ref},
+            [{"op": "fixed", "ref": ref, "value": old}],
+        )
+        return self.data["placement"][ref]
+
+    def lock(self, ref):
+        entry = self.data["placement"][ref]
+        old = copy.deepcopy(entry)
+        entry["locked"] = True
+        self._log("lock", "placement", {"ref": ref},
+                  [{"op": "placement", "ref": ref, "value": old}])
+
+    def unlock(self, ref):
+        entry = self.data["placement"][ref]
+        old = copy.deepcopy(entry)
+        entry["locked"] = False
+        self._log("unlock", "placement", {"ref": ref},
+                  [{"op": "placement", "ref": ref, "value": old}])
+
+    def fix_component(self, ref, x, y, rot=0, layer="top"):
+        """Fige un composant (connecteur...) à une position imposée."""
+        fixed = self.data["constraints"]["fixed_components"]
+        old = copy.deepcopy(fixed.get(ref))
+        entry = {"x": x, "y": y, "rot": rot, "layer": layer}
+        fixed[ref] = entry
+        self.place(ref, x, y, rot=rot, layer=layer, locked=True)
+        self._log(
+            "fix_component",
+            "constraints",
+            {"ref": ref},
+            [
+                {"op": "placement", "ref": ref, "value": None},
+                {"op": "fixed", "ref": ref, "value": old},
+            ],
+        )
+
+    # ------------------------------------------------------------------
+    # placement
+    # ------------------------------------------------------------------
+
+    def place(self, ref, x, y, rot=0, layer="top", footprint=None, locked=False):
+        placement = self.data["placement"]
+        old = copy.deepcopy(placement.get(ref))
+        entry = {"x": x, "y": y, "rot": rot, "layer": layer, "locked": locked}
+        if footprint is not None:
+            entry["footprint"] = copy.deepcopy(footprint)
+        elif old is not None and "footprint" in old:
+            entry["footprint"] = old["footprint"]
+        placement[ref] = entry
+        self._log(
+            "place",
+            "placement",
+            {"ref": ref},
+            [{"op": "placement", "ref": ref, "value": old}],
+        )
+        return entry
+
+    def move(self, ref, x, y):
+        """Déplace un composant (ex. pour libérer un passage de pistes)."""
+        entry = self.data["placement"][ref]
+        old = copy.deepcopy(entry)
+        entry["x"], entry["y"] = x, y
+        self._log(
+            "move",
+            "placement",
+            {"ref": ref, "x": x, "y": y},
+            [{"op": "placement", "ref": ref, "value": old}],
+        )
+        return entry
+
+    def rotate(self, ref, rot, layer=None):
+        """Tourne un composant (ex. 90° pour router sur les deux couches)."""
+        entry = self.data["placement"][ref]
+        old = copy.deepcopy(entry)
+        entry["rot"] = rot
+        if layer is not None:
+            entry["layer"] = layer
+        self._log(
+            "rotate",
+            "placement",
+            {"ref": ref, "rot": rot},
+            [{"op": "placement", "ref": ref, "value": old}],
+        )
+        return entry
+
+    def unplace(self, ref):
+        placement = self.data["placement"]
+        old = copy.deepcopy(placement.get(ref))
+        if old is None:
+            return None
+        del placement[ref]
+        self._log(
+            "unplace",
+            "placement",
+            {"ref": ref},
+            [{"op": "placement", "ref": ref, "value": old}],
+        )
+        return old
+
+    # ------------------------------------------------------------------
+    # routage
+    # ------------------------------------------------------------------
+
+    def route_net(self, name, segments=None, vias=None, width_mm=None):
+        nets = self.data["routing"]["nets"]
+        old = copy.deepcopy(nets.get(name))
+        entry = {"segments": list(segments or []), "vias": list(vias or [])}
+        if width_mm is not None:
+            entry["width_mm"] = width_mm
+        elif old is not None and "width_mm" in old:
+            entry["width_mm"] = old["width_mm"]
+        nets[name] = entry
+        self._log(
+            "route_net",
+            "routing",
+            {"net": name},
+            [{"op": "net", "net": name, "value": old}],
+        )
+        return entry
+
+    def remove_net(self, name):
+        """Retire tout le routage d'un net (pour le refaire autrement)."""
+        nets = self.data["routing"]["nets"]
+        old = copy.deepcopy(nets.get(name))
+        if old is None:
+            return None
+        del nets[name]
+        self._log(
+            "remove_net",
+            "routing",
+            {"net": name},
+            [{"op": "net", "net": name, "value": old}],
+        )
+        return old
+
+    def add_segment(self, net, segment, index=None):
+        entry = self.data["routing"]["nets"].setdefault(net, {"segments": [], "vias": []})
+        if index is None:
+            index = len(entry["segments"])
+        entry["segments"].insert(index, segment)
+        self._log(
+            "add_segment",
+            "routing",
+            {"net": net, "index": index},
+            [{"op": "segment_remove", "net": net, "index": index}],
+        )
+        return segment
+
+    def remove_segment(self, net, index):
+        """Retire un segment d'un net (undoable, pour le rerouter autrement)."""
+        segments = self.data["routing"]["nets"][net]["segments"]
+        segment = segments.pop(index)
+        self._log(
+            "remove_segment",
+            "routing",
+            {"net": net, "index": index},
+            [{"op": "segment", "net": net, "index": index, "segment": segment}],
+        )
+        return segment
+
+    def add_via(self, net, via, index=None):
+        entry = self.data["routing"]["nets"].setdefault(net, {"segments": [], "vias": []})
+        if index is None:
+            index = len(entry["vias"])
+        entry["vias"].insert(index, via)
+        self._log(
+            "add_via",
+            "routing",
+            {"net": net, "index": index},
+            [{"op": "via_remove", "net": net, "index": index}],
+        )
+        return via
+
+    def remove_via(self, net, index):
+        vias = self.data["routing"]["nets"][net]["vias"]
+        via = vias.pop(index)
+        self._log(
+            "remove_via",
+            "routing",
+            {"net": net, "index": index},
+            [{"op": "via", "net": net, "index": index, "via": via}],
+        )
+        return via
+
+    # ------------------------------------------------------------------
+    # règles façon KiCad/Allegro : classes de nets + règles custom
+    # ------------------------------------------------------------------
+
+    def add_net_class(self, name, clearance_mm=None, trace_width_mm=None,
+                      via_drill_mm=None, via_pad_mm=None, same_net_clearance_mm=None):
+        """Classe de nets nommée (équivalent net class KiCad / constraint set Allegro)."""
+        overrides = {}
+        for key, value in (
+            ("clearance_mm", clearance_mm),
+            ("trace_width_mm", trace_width_mm),
+            ("via_drill_mm", via_drill_mm),
+            ("via_pad_mm", via_pad_mm),
+            ("same_net_clearance_mm", same_net_clearance_mm),
+        ):
+            if value is not None:
+                overrides[key] = float(value)
+        classes = self.data["rules"]["net_classes"]
+        old = copy.deepcopy(classes.get(name))
+        merged = dict(old or {})
+        merged.update(overrides)
+        classes[name] = merged
+        self._log(
+            "add_net_class",
+            "rules",
+            {"name": name, **overrides},
+            [{"op": "net_class", "name": name, "value": old}],
+        )
+        return merged
+
+    def assign_net_class(self, net, class_name):
+        mapping = self.data["rules"]["net_class_of"]
+        old = mapping.get(net)
+        mapping[net] = class_name
+        self._log(
+            "assign_net_class",
+            "rules",
+            {"net": net, "class": class_name},
+            [{"op": "net_class_of", "net": net, "value": old}],
+        )
+
+    def net_options(self, net, width_mm=None, clearance_mm=None, impedance=None,
+                    length_group=None, tolerance_mm=0.5, plane=None, layer="bottom"):
+        """Options par net, en un appel (journalisé, undoable) :
+
+        - width_mm      : largeur de piste du net
+        - clearance_mm  : clearance mini entre ce net et tous les autres
+        - impedance     : impédance contrôlée Z0 (ohm, ex. 90 pour USB diff)
+        - length_group  : nom du groupe de length matching (créé si besoin)
+        - plane         : nom du plan cuivre qui sert ce net (créé si besoin)
+        """
+        old = copy.deepcopy(self.data["rules"]["net_options"].get(net))
+        opts = {}
+        if width_mm is not None:
+            opts["width_mm"] = float(width_mm)
+        if clearance_mm is not None:
+            opts["clearance_mm"] = float(clearance_mm)
+        if impedance is not None:
+            opts["impedance"] = float(impedance)
+        if length_group is not None:
+            opts["length_group"] = length_group
+        if plane is not None:
+            opts["plane"] = plane
+        self.data["rules"]["net_options"][net] = opts
+        undo_ops = [{"op": "net_options", "net": net, "value": old}]
+        if clearance_mm is not None:
+            self.add_custom_rule(f"clearance:{net}", "clearance", clearance_mm,
+                                 net_a=net, net_b="*")
+        if impedance is not None:
+            self.add_impedance_rule(f"Z:{net}", impedance, net)
+        if length_group is not None:
+            groups = self.data["rules"]["length_groups"]
+            group = next((g for g in groups if g["name"] == length_group), None)
+            if group is None:
+                group = self.add_length_group(length_group, [net], tolerance_mm)
+            elif net not in group["nets"]:
+                group["nets"].append(net)
+        if plane is not None and plane not in self.data["planes"]:
+            self.add_plane(plane, net, layer=layer)
+        self._log("net_options", "rules", {"net": net, **opts}, undo_ops)
+        return opts
+
+    def add_length_group(self, name, nets, tolerance_mm=0.5):
+        """Groupe de signaux à longueur de piste égale (length matching).
+
+        Le DRC vérifie que les longueurs routées des nets du groupe restent
+        dans `tolerance_mm` (règle `length_match`).
+        """
+        group = {"name": name, "nets": list(nets), "tolerance_mm": float(tolerance_mm)}
+        groups = self.data["rules"]["length_groups"]
+        groups.append(group)
+        self._log(
+            "add_length_group",
+            "rules",
+            group,
+            [{"op": "length_group", "index": len(groups) - 1}],
+        )
+        return group
+
+    def add_impedance_rule(self, name, z0_ohm, net_pattern, tolerance_pct=10.0):
+        """Impédance contrôlée : largeur de piste calculée pour Z0 (microstrip)."""
+        rule = {"name": name, "kind": "impedance", "z0_ohm": float(z0_ohm),
+                "tolerance_pct": float(tolerance_pct), "net_a": net_pattern}
+        rules = self.data["rules"]["custom_rules"]
+        rules.append(rule)
+        self._log(
+            "add_custom_rule",
+            "rules",
+            rule,
+            [{"op": "custom_rule", "index": len(rules) - 1}],
+        )
+        return rule
+
+    def add_custom_rule(self, name, kind, min_mm, net_a=None, net_b=None):
+        """Règle custom (style KiCad custom rules / Allegro constraint manager).
+
+        kind="clearance" : clearance mini entre nets correspondant aux
+        patterns net_a/net_b (fnmatch, ex. "HV*") ; kind="same_net_clearance" :
+        espacement mini entre objets du même net (pattern net_a).
+        """
+        rule = {"name": name, "kind": kind, "min_mm": float(min_mm)}
+        if net_a is not None:
+            rule["net_a"] = net_a
+        if net_b is not None:
+            rule["net_b"] = net_b
+        rules = self.data["rules"]["custom_rules"]
+        rules.append(rule)
+        self._log(
+            "add_custom_rule",
+            "rules",
+            rule,
+            [{"op": "custom_rule", "index": len(rules) - 1}],
+        )
+        return rule
+
+    # ------------------------------------------------------------------
+    # plans (plans de masse / d'alimentation)
+    # ------------------------------------------------------------------
+
+    def add_plane(self, name, net, layer="bottom", region=None, clearance_mm=None):
+        """Déclare un plan cuivre (ex. plan de masse d'une partition isolée).
+
+        `region` = {"x0","y0","x1","y1"} en mm, ou None = carte entière.
+        Deux plans de nets différents sur la même couche ne doivent pas se
+        chevaucher (vérifié par le DRC, règle `plane_overlap`).
+        """
+        plane = {"net": net, "layer": layer}
+        if region is not None:
+            plane["region"] = {k: float(region[k]) for k in ("x0", "y0", "x1", "y1")}
+        if clearance_mm is not None:
+            plane["clearance_mm"] = float(clearance_mm)
+        planes = self.data["planes"]
+        old = copy.deepcopy(planes.get(name))
+        planes[name] = plane
+        self._log(
+            "add_plane",
+            "planes",
+            {"name": name, "net": net, "layer": layer},
+            [{"op": "plane", "name": name, "value": old}],
+        )
+        return plane
+
+    # ------------------------------------------------------------------
+    # DRC : résultats et dérogations
+    # ------------------------------------------------------------------
+
+    def record_violations(self, violations):
+        self.data["drc"]["violations"] = [
+            v.to_dict() if hasattr(v, "to_dict") else dict(v) for v in violations
+        ]
+
+    def waive(self, rule, ref=None, net=None):
+        waiver = {"rule": rule}
+        if ref is not None:
+            waiver["ref"] = ref
+        if net is not None:
+            waiver["net"] = net
+        self.data["drc"]["waivers"].append(waiver)
+        return waiver
+
+    # ------------------------------------------------------------------
+    # checkpoints
+    # ------------------------------------------------------------------
+
+    def checkpoint(self, name):
+        self.data["snapshots"][name] = copy.deepcopy(
+            {
+                "placement": self.data["placement"],
+                "routing": self.data["routing"],
+                "drc": self.data["drc"],
+            }
+        )
+        if name not in self.data["checkpoints"]:
+            self.data["checkpoints"].append(name)
+        return name
+
+    def restore(self, name):
+        snapshot = self.data["snapshots"].get(name)
+        if snapshot is None:
+            raise KeyError(f"BoardState: checkpoint inconnu: {name}")
+        self.data["placement"] = copy.deepcopy(snapshot["placement"])
+        self.data["routing"] = copy.deepcopy(snapshot["routing"])
+        self.data["drc"] = copy.deepcopy(snapshot["drc"])
+        return name

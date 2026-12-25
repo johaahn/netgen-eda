@@ -1,0 +1,9 @@
+G04 netgen-eda board export*
+%MOMM*%
+%FSLAX46Y46*%
+%TF.FileFunction,Copper,L2,Bot*%
+%TF.FilePolarity,Positive*%
+%LPD*%
+%TF.Part,Single*%
+%TF.SameCoordinates,bottom*%
+M02*
