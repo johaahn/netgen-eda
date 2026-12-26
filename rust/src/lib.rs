@@ -267,7 +267,6 @@ fn astar_route(payload: &str) -> PyResult<String> {
     // 4 directions uniquement : PAS de diagonale pour l'instant
     let dirs: [(i64, i64, f64); 4] = [(1,0,1.0),(-1,0,1.0),(0,1,1.0),(0,-1,1.0)];
     let mut expansions = 0usize;
-    let t0 = std::time::Instant::now();
     let goal_node = loop {
         match heap.pop() {
             None => return Ok("null".to_string()),
@@ -276,10 +275,9 @@ fn astar_route(payload: &str) -> PyResult<String> {
                 let key = idx(n.x, n.y, n.l as usize);
                 if n.g > gscore[key] { continue; }
                 expansions += 1;
-                if expansions > p.max_expansions { return Ok("null".to_string()); }
-                if expansions % 4096 == 0 && t0.elapsed().as_millis() as u64 > p.time_budget_ms {
-                    return Ok("null".to_string()); // timeout : abandon propre
-                }
+                // PAS de limite interne : l'A* va jusqu'au bout (goal atteint ou
+                // plus aucune case à explorer). Le seul arrêt est au niveau
+                // Python : max_attempts dans connect_net.
                 for &(dx, dy, cost) in &dirs {
                     let (jx, jy) = (n.x + dx, n.y + dy);
                     if jx < 0 || jy < 0 || jx >= nx || jy >= ny { continue; }
