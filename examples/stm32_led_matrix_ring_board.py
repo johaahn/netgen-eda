@@ -113,7 +113,7 @@ ring_outline = [
 inner_hole = [[C + R_IN * math.cos(2 * math.pi * k / 72), C + R_IN * math.sin(2 * math.pi * k / 72)]
               for k in range(72)]
 
-ng.board("stm32_led_matrix_ring_board.json", grid_mm=GRID_MM, width_mm=2 * C, height_mm=2 * C,
+ng.board("stm32_led_matrix_ring_board.json", width_mm=2 * C, height_mm=2 * C,
          layers=4, outline=ring_outline, auto_planes_from_schematic=False)
 ng.add_cutout(inner_hole)
 

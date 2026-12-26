@@ -294,9 +294,10 @@ def prefill_grid(state, grid_mm=None):
     from .geometry import outline_polygon, cutout_polygons
     from .router_rust import netgen_rust, HAS_RUST
     board = state.data["board"]
-    if grid_mm is None and "grid_mm" not in board:
+    if grid_mm is None:
+        # RÈGLE : la grille = PGCD des offsets de pads des composants, ni plus ni moins
         board["grid_mm"] = compute_grid_from_pitches(state) or 0.05
-    g = float(grid_mm or board.get("grid_mm", 0.05))
+    g = float(grid_mm or board["grid_mm"])
     refs = sorted(state.data["placement"])
     boxes = [_bbox(state.data["placement"][r]) for r in refs]
     payload = {
