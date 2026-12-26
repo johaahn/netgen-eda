@@ -764,45 +764,28 @@ for _x, _y in ((4, 4), (96, 4), (4, 51), (96, 51)):
     ng.add_npth(_x, _y, diameter_mm=3.7)   # entretoises SP7 (3,7 mm upstream)
 
 # ---------- 3. Placement (routage EN STANDBY, autre PR sur le routeur) ----------
-ng.preplace(J15, 50, 28)     # SO-DIMM au centre
-ng.preplace(J1, 90, 45)      # HDMI micro
-ng.preplace(J2, 90, 30)      # mini-DP
-ng.preplace(J6, 30, 6)       # FFC CSI-A
-ng.preplace(J7, 55, 6)       # FFC CSI-B
-ng.preplace(J3, 92, 12)      # RJ45
-ng.preplace(J8, 50, 48)      # M.2 key M
-ng.preplace(J5, 10, 45)      # micro-USB OTG
-ng.preplace(J9, 22, 45)      # micro-USB debug
-ng.preplace(J11, 34, 45)     # USB-C
-ng.preplace(J13, 12, 30)     # JST UART
-ng.preplace(J14, 12, 20)     # JST GEN0
-ng.preplace(U4, 42, 14)      # mux I2C caméras
-ng.preplace(U7, 80, 18)      # CAN
-ng.preplace(IC5, 22, 35)     # FT232R
-ng.preplace(U2, 12, 10)      # buck 5V
-ng.preplace(U1, 20, 10)      # buck 3V3 #1
-ng.preplace(U5, 28, 10)      # buck 3V3 #2
-ng.preplace(U6, 36, 10)      # load switch
-ng.preplace(IC15, 44, 10)    # LDO 1V8
-ng.preplace(IC1, 8, 16)      # NCP380 #1
-ng.preplace(IC3, 8, 22)      # NCP380 #2
-ng.preplace(U17, 60, 20)     # EEPROM
-ng.preplace(B1, 85, 28)      # pile RTC
-ng.preplace(F4, 6, 8)        # fusible
-ng.preplace(SP7, 4, 4)       # entretoise
-ng.preplace(TP30, 70, 45)    # Tag-Connect SWD
-ng.preplace(D10, 40, 40)     # ESD USB
-ng.preplace(L8, 16, 8)       # perle 5V
-ng.preplace(D1, 70, 35)      # LED BOOT
-ng.preplace(D2, 75, 35)      # LED USR
-ng.preplace(T1, 50, 12)      # BSS138
-ng.preplace(R1, 65, 30)      # pull-up USR_BUTTON
-ng.preplace(C1, 8, 12)       # capa VIN
-ng.preplace(C2, 24, 8)       # capa 5V
-ng.preplace(C3, 32, 8)       # capa 3V3
+
+# ---------- 3b. Placement : connecteurs en bord, auto-placement du reste ----------
+ng.preplace_edge(J15, near=(50, 4))    # SO-DIMM TE 2309413-1
+ng.preplace_edge(J1, near=(99, 45))    # HDMI micro
+ng.preplace_edge(J2, near=(99, 28))    # mini-DP
+ng.preplace_edge(J3, near=(99, 12))    # RJ45
+ng.preplace_edge(J6, near=(25, 1))     # FFC CSI-A
+ng.preplace_edge(J7, near=(55, 1))     # FFC CSI-B
+ng.preplace_edge(J8, near=(50, 54))    # M.2 key M
+ng.preplace_edge(J5, near=(8, 54))     # micro-USB OTG
+ng.preplace_edge(J9, near=(20, 54))    # micro-USB debug
+ng.preplace_edge(J11, near=(32, 54))   # USB-C DFP
+ng.preplace_edge(J13, near=(8, 30))    # JST SH UART
+ng.preplace_edge(J14, near=(8, 20))    # JST SH GEN0
+ng.auto_place()
 
 # ---------- 4. Routage : EN STANDBY ----------
-# ng.route_all(grid_mm=0.5)   # à réactiver quand la PR routeur sera mergée
+# Placement : connecteurs verrouillés en bord de carte, le reste en auto_place
+# (0 erreur de placement DRC). Le routage A* actuel route ~40 nets mais bloque
+# sur ~76 (SODIMM 260 broches, carte 100x55 dense) : standby tant que le routeur
+# n'aura pas de gestion de paires différentielles / escape routing sous le SoM.
+# ng.route_all(grid_mm=0.25, use_pathfinder=True)
 print("Routage en standby (voir commentaire dans le script)")
 
 # ---------- 5. Export ----------
