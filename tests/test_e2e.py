@@ -1815,7 +1815,8 @@ class TestExampleJetsonNano(unittest.TestCase):
                 cwd=d, env=env, capture_output=True, text=True, timeout=120,
             )
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
-            self.assertIn("OK: netlist généré (routage en standby)", r.stdout)
+            self.assertIn("OK: netlist + routage générés", r.stdout)
+            self.assertIn("Routage effectué", r.stdout)
             net = os.path.join(d, "jetson_nano_baseboard.net")
             self.assertTrue(os.path.exists(net))
             with open(net) as f:
