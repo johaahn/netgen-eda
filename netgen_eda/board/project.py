@@ -49,11 +49,12 @@ def default_footprint_for(comp):
 
 class BoardProject:
     def __init__(self, schematic, path="board_state.json", width_mm=100, height_mm=80,
-                 layers=2, ipc_class="2", auto_planes_from_schematic=True):
+                 layers=2, ipc_class="2", outline=None, auto_planes_from_schematic=True):
         self.schematic = schematic
         self.state = BoardState(path)
         if not self.state.data["history"]:
-            self.state.set_board(width_mm, height_mm, layers=layers, ipc_class=ipc_class)
+            self.state.set_board(width_mm, height_mm, layers=layers, ipc_class=ipc_class,
+                                 outline=outline)
         if auto_planes_from_schematic and not self.state.data["planes"]:
             auto_planes(self.state, schematic)
 
@@ -295,6 +296,10 @@ class BoardProject:
 
     def gerber(self, outdir, check=True):
         return write_gerber(self.state, outdir, check=check)
+
+    def ipc2581(self, path):
+        from .ipc2581 import write_ipc2581
+        return write_ipc2581(self.state, path)
 
 
 def project(schematic, path="board_state.json", **board_kwargs):

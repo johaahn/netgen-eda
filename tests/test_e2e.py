@@ -143,12 +143,15 @@ class TestEndToEnd(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as d:
             files = write_gerber(state, d, check=True)
-            self.assertEqual(len(files), 3)
+            self.assertEqual(len(files), 4)  # F.Cu, B.Cu, Edge.Cuts, drill.drl
             top = parse_gerber(os.path.join(d, "F.Cu.gbr"))
             bottom = parse_gerber(os.path.join(d, "B.Cu.gbr"))
             edge = open(os.path.join(d, "Edge.Cuts.gbr"), encoding="utf-8").read()
             self.assertIn("%MOMM*%", edge)
             self.assertIn("M02*", edge)
+            drill = open(os.path.join(d, "drill.drl"), encoding="utf-8").read()
+            self.assertIn("METRIC,TZ", drill)
+            self.assertIn("M30", drill)
 
             # 1 pad = 1 flash aux bonnes coordonnées sur F.Cu
             flashes_xy = {(round(x, 4), round(y, 4)) for x, y, _ in top[1]}
@@ -365,3 +368,120 @@ class TestKicadLibGet(unittest.TestCase):
             self.assertAlmostEqual(entry["footprint"]["w_mm"], 3.2, places=2)
             self.assertEqual({p["number"]: p["net"] for p in entry["footprint"]["pads"]},
                              {"1": "SIG", "2": "GND"})
+
+
+def build_exotic_board():
+    """Petit exemple de routage sur carte exotique : contour en L avec un arc,
+    une découpe interne et des NPTH (rond, slot, polygone)."""
+    state = BoardState()
+    state.set_board(50, 50, layers=2, ipc_class="2",
+                    outline=[[10, 0], [50, 0], [50, 30], [30, 30], [30, 50], [0, 50], [0, 10],
+                             {"arc": {"to": [10, 0], "center": [0, 0], "clockwise": True}}])
+    state.add_cutout([[38, 42], [46, 42], [46, 48], [38, 48]])
+    state.add_npth(5, 45, diameter_mm=3.2)
+    state.add_npth_slot(25, 40, width_mm=3.0, length_mm=12.0, angle=0)
+    state.add_npth(40, 20, shape={"type": "polygon", "points": [[-2, -2], [2, -2], [0, 2]]})
+    fp = {"w_mm": 4, "h_mm": 2, "pads": [
+        {"net": "SIG", "x": -2.5, "y": 0, "size_mm": 1.0},
+        {"net": "GND", "x": 2.5, "y": 0, "size_mm": 1.0},
+    ]}
+    state.place("R1", 12, 12, footprint=fp)
+    state.place("R2", 30, 20, footprint=fp)
+    return state
+
+
+class TestExoticE2E(unittest.TestCase):
+    """E2E CAD complet : petit exemple de routage -> DRC -> livrables finaux
+    (Gerber + drill Excellon + IPC-2581) vérifiés en re-parsant les fichiers."""
+
+    def test_exotic_board_full_pipeline(self):
+        import xml.etree.ElementTree as ET
+        from netgen_eda.board import write_gerber, write_ipc2581
+        state = build_exotic_board()
+        self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
+        self.assertTrue(connect_net(state, "GND", grid_mm=0.5))
+        violations = run_drc(state, expected_nets=["SIG", "GND"])
+        self.assertEqual(violations, [], f"DRC: {violations}")
+
+        with tempfile.TemporaryDirectory() as d:
+            files = write_gerber(state, d, check=True)
+            self.assertEqual(len(files), 4)
+
+            # --- Edge.Cuts : contour polygonal + arc G02 + découpe + flash NPTH ---
+            edge = open(os.path.join(d, "Edge.Cuts.gbr"), encoding="utf-8").read()
+            self.assertIn("X30000000Y30000000", edge)   # sommet du L
+            self.assertIn("G02*", edge)                  # arc CW du coin arrondi
+            self.assertIn("X38000000Y42000000", edge)   # découpe interne
+            self.assertIn("D03*", edge)                  # flash du trou rond
+            self.assertIn("G36*", edge)                  # région du slot/polygone
+
+            # --- drill.drl : PTH (vias) + NPTH, slot en G85 ---
+            drill = open(os.path.join(d, "drill.drl"), encoding="utf-8").read()
+            n_vias = sum(len(e.get("vias", [])) for e in state.data["routing"]["nets"].values())
+            if n_vias:
+                self.assertIn(";TYPE=PLATED", drill)
+            self.assertIn(";TYPE=NON_PLATED", drill)
+            self.assertIn("C3.200", drill)               # NPTH rond 3.2 mm
+            self.assertIn("G85", drill)                  # slot oblong
+            self.assertIn("M30", drill)
+
+            # --- IPC-2581 : re-parse XML du livrable final ---
+            xml_path = os.path.join(d, "board.xml")
+            write_ipc2581(state, xml_path)
+            root = ET.parse(xml_path).getroot()
+            self.assertEqual(root.tag, "IPC-2581")
+            profile = root.find("./Step/Profile")
+            roles = [p.get("role") for p in profile.findall("Polygon")]
+            self.assertEqual(roles, ["Outer", "Cutout"])
+            self.assertIsNotNone(profile.find(".//Arc"))
+            tools = root.findall(".//DrillTool")
+            non_plated = [t for t in tools if t.get("plated") == "No"]
+            self.assertEqual(len(non_plated), 3)  # NPTH rond 3.2 + slot 3.0 + polygone (bbox 4.0)
+            n_vias = sum(len(e.get("vias", [])) for e in state.data["routing"]["nets"].values())
+            plated = [t for t in tools if t.get("plated") == "Yes"]
+            self.assertEqual(len(plated) > 0, n_vias > 0)  # PTH seulement s'il y a des vias
+            holes = root.findall(".//Drill/Hole")
+            self.assertEqual(len(holes), 3 + n_vias)
+            self.assertTrue(any(h.get("slot") == "Yes" for h in holes))
+
+            # --- continuité relue depuis les Gerber (comme le pipeline RC) ---
+            top = parse_gerber(os.path.join(d, "F.Cu.gbr"))
+            bottom = parse_gerber(os.path.join(d, "B.Cu.gbr"))
+            via_coords = {(round(v["x"], 6), round(v["y"], 6))
+                          for e in state.data["routing"]["nets"].values() for v in e["vias"]}
+            uf, top_p, bottom_p = gerber_connectivity(top, bottom, via_coords)
+            from netgen_eda.board.drc import _pad_positions
+            for net in ("SIG", "GND"):
+                pad_nodes = []
+                for ref, entry in state.data["placement"].items():
+                    for pad in _pad_positions(ref, entry):
+                        if pad["net"] != net:
+                            continue
+                        hit = next((("top", "f", i) for i, (x, y, _d) in enumerate(top_p[1])
+                                    if abs(x - pad["x"]) < 1e-4 and abs(y - pad["y"]) < 1e-4), None)
+                        self.assertIsNotNone(hit, f"pad {net} de {ref} non flashé")
+                        pad_nodes.append(uf.find(hit))
+                self.assertEqual(len(set(pad_nodes)), 1, f"net {net} non connecté dans le Gerber")
+
+    def test_exotic_board_script(self):
+        """L'exemple examples/exotic_board.py tourne de bout en bout et produit
+        tous les livrables (netlist, JSON, Gerber, drill, IPC-2581, SVG)."""
+        import subprocess
+        repo = os.path.join(os.path.dirname(__file__), "..")
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join([repo, os.path.join(repo, "examples")]))
+            r = subprocess.run(
+                [sys.executable, os.path.join(repo, "examples", "exotic_board.py")],
+                cwd=d, env=env, capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+            self.assertIn("DRC: clean", r.stdout)
+            out = os.path.join(d, "out", "exotic")
+            for f in ("F.Cu.gbr", "B.Cu.gbr", "Edge.Cuts.gbr", "drill.drl", "board.xml", "board.svg"):
+                self.assertTrue(os.path.exists(os.path.join(out, f)), f)
+            with open(os.path.join(out, "board.xml"), encoding="utf-8") as fh:
+                self.assertIn("<IPC-2581", fh.read())
+
+
+if __name__ == "__main__":
+    unittest.main()

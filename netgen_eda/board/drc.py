@@ -4,6 +4,13 @@ from dataclasses import asdict, dataclass
 
 from .planes import in_region, region_of
 from .impedance import stackup_of, width_for_impedance
+from .geometry import (
+    cutout_polygons,
+    inside_board,
+    npth_shapes,
+    signed_dist_point_polygon,
+    signed_dist_to_npth,
+)
 
 
 def layer_order(state):
@@ -443,7 +450,8 @@ def run_drc(state, expected_nets=None):
     # contour de carte + zones interdites
     for ref, entry in placement.items():
         x0, y0, x1, y1 = bboxes[ref]
-        if x0 < -_EPS or y0 < -_EPS or x1 > width_mm + _EPS or y1 > height_mm + _EPS:
+        corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+        if not all(inside_board(state, cx, cy) for cx, cy in corners):
             violations.append(
                 Violation(
                     type="bounds",
@@ -510,7 +518,7 @@ def run_drc(state, expected_nets=None):
                     )
                 )
             for px, py in (a, b):
-                if not (-_EPS <= px <= width_mm + _EPS and -_EPS <= py <= height_mm + _EPS):
+                if not inside_board(state, px, py):
                     violations.append(
                         Violation(
                             type="bounds",
@@ -604,12 +612,108 @@ def run_drc(state, expected_nets=None):
                         )
                     )
 
+    # trous non métallisés (NPTH) : aucun cuivre ni composant ne doit les toucher
+    # (clearance IPC autour de chaque trou)
+    npth_holes = npth_shapes(board)
+    if npth_holes:
+        def _npth_violation(hi, hole, kind, ref, tx, ty, gap):
+            violations.append(
+                Violation(
+                    type="npth_clearance",
+                    message=(
+                        f"{kind} {ref} à {gap:.3f} mm du trou NPTH #{hi + 1} "
+                        f"en ({hole['x']}, {hole['y']}) < {clearance} mm"
+                    ),
+                    rule="npth_clearance",
+                    ref=ref if kind in ("pad", "composant") else None,
+                    net=ref if kind in ("piste", "via") else None,
+                    x=tx,
+                    y=ty,
+                )
+            )
+
+        for hi, hole in enumerate(npth_holes):
+            hx, hy = float(hole["x"]), float(hole["y"])
+            for ref, entry in placement.items():
+                for pad in _pad_positions(ref, entry):
+                    gap = signed_dist_to_npth(hole, pad["x"], pad["y"]) - pad["size_mm"] / 2.0
+                    if gap < clearance - _EPS:
+                        _npth_violation(hi, hole, "pad", ref, pad["x"], pad["y"], gap)
+                bx0, by0, bx1, by1 = bboxes[ref]
+                for cx, cy in ((bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1)):
+                    gap = signed_dist_to_npth(hole, cx, cy)
+                    if gap < clearance - _EPS:
+                        _npth_violation(hi, hole, "composant", ref, cx, cy, gap)
+            for name, segs in segs_by_net.items():
+                for _layer, a1, b1, w in segs:
+                    length = math.hypot(b1[0] - a1[0], b1[1] - a1[1])
+                    steps = max(1, int(math.ceil(length / max(clearance / 2.0, 0.05))))
+                    for s in range(steps + 1):
+                        t = s / steps
+                        px, py = a1[0] + (b1[0] - a1[0]) * t, a1[1] + (b1[1] - a1[1]) * t
+                        gap = signed_dist_to_npth(hole, px, py) - w / 2.0
+                        if gap < clearance - _EPS:
+                            _npth_violation(hi, hole, "piste", name, px, py, gap)
+                            break
+            for name, entry in nets.items():
+                for via in entry.get("vias", []):
+                    gap = signed_dist_to_npth(hole, via["x"], via["y"]) - float(via.get("pad_mm", 0.6)) / 2.0
+                    if gap < clearance - _EPS:
+                        _npth_violation(hi, hole, "via", name, via["x"], via["y"], gap)
+
+    # découpes internes (cutouts) : comme les NPTH mais contourées, non percées
+    cutouts = cutout_polygons(board)
+    if cutouts:
+        for ci, cpoly in enumerate(cutouts):
+            def _cut_violation(kind, ref, tx, ty, gap):
+                violations.append(
+                    Violation(
+                        type="cutout_clearance",
+                        message=(
+                            f"{kind} {ref} à {gap:.3f} mm de la découpe interne #{ci + 1} "
+                            f"< {clearance} mm"
+                        ),
+                        rule="cutout_clearance",
+                        ref=ref if kind in ("pad", "composant") else None,
+                        net=ref if kind in ("piste", "via") else None,
+                        x=tx,
+                        y=ty,
+                    )
+                )
+
+            for ref, entry in placement.items():
+                for pad in _pad_positions(ref, entry):
+                    gap = -signed_dist_point_polygon(pad["x"], pad["y"], cpoly) - pad["size_mm"] / 2.0
+                    if gap < clearance - _EPS:
+                        _cut_violation("pad", ref, pad["x"], pad["y"], gap)
+                bx0, by0, bx1, by1 = bboxes[ref]
+                for cx, cy in ((bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1)):
+                    gap = -signed_dist_point_polygon(cx, cy, cpoly)
+                    if gap < clearance - _EPS:
+                        _cut_violation("composant", ref, cx, cy, gap)
+            for name, segs in segs_by_net.items():
+                for _layer, a1, b1, w in segs:
+                    length = math.hypot(b1[0] - a1[0], b1[1] - a1[1])
+                    steps = max(1, int(math.ceil(length / max(clearance / 2.0, 0.05))))
+                    for s in range(steps + 1):
+                        t = s / steps
+                        px, py = a1[0] + (b1[0] - a1[0]) * t, a1[1] + (b1[1] - a1[1]) * t
+                        gap = -signed_dist_point_polygon(px, py, cpoly) - w / 2.0
+                        if gap < clearance - _EPS:
+                            _cut_violation("piste", name, px, py, gap)
+                            break
+            for name, entry in nets.items():
+                for via in entry.get("vias", []):
+                    gap = -signed_dist_point_polygon(via["x"], via["y"], cpoly) - float(via.get("pad_mm", 0.6)) / 2.0
+                    if gap < clearance - _EPS:
+                        _cut_violation("via", name, via["x"], via["y"], gap)
+
     # plans : contour de carte + anti-chevauchement entre nets différents
     planes = state.data.get("planes", {})
     plane_boxes = {}
     for pname, plane in planes.items():
         x0, y0, x1, y1 = region_of(plane, board)
-        if x0 < -_EPS or y0 < -_EPS or x1 > width_mm + _EPS or y1 > height_mm + _EPS:
+        if not all(inside_board(state, cx, cy) for cx, cy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))):
             violations.append(
                 Violation(
                     type="bounds",

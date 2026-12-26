@@ -1,0 +1,311 @@
+"""Géométrie du contour de carte (Edge.Cuts), découpes internes et trous NPTH.
+
+Conventions (comme KiCad / Altium / EAGLE) :
+- le contour `board.outline` est une liste fermée d'éléments, en mm, origine en
+  haut à gauche : des points `[x, y]` (ligne depuis le point précédent) ou des
+  arcs `{"arc": {"to": [x, y], "center": [cx, cy], "clockwise": true}}` (arc
+  depuis le point précédent jusqu'à `to`, autour de `center`) ; sans `outline`,
+  la carte est le rectangle width_mm x height_mm ;
+- `board.cutouts` : découpes internes (polygones [x, y] absolus, ex. encoche de
+  connecteur) — contourées sur Edge.Cuts comme le bord, mais non perçées ;
+- un trou NPTH est décrit par une `shape` :
+  - `{"type": "circle", "diameter_mm": d}` : trou rond ;
+  - `{"type": "slot", "width_mm": w, "length_mm": l, "angle": a}` : trou
+    oblong (capsule), `length_mm` = longueur totale, `angle` en degrés ;
+  - `{"type": "polygon", "points": [[x, y], ...]}` : forme quelconque,
+    points relatifs à (x, y) du trou.
+"""
+
+import math
+
+_EPS = 1e-9
+
+
+def _norm_point(p):
+    return (float(p[0]), float(p[1]))
+
+
+def outline_elements(board):
+    """Contour sous forme d'éléments ordonnés :
+    ("line", (x0, y0), (x1, y1)) ou ("arc", (x0, y0), (x1, y1), (cx, cy), cw)."""
+    items = board.get("outline")
+    if not items:
+        w, h = float(board["width_mm"]), float(board["height_mm"])
+        rect = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)]
+        return [("line", rect[i], rect[(i + 1) % 4]) for i in range(4)]
+    elements = []
+    prev = None
+    for item in items:
+        if isinstance(item, dict) and "arc" in item:
+            arc = item["arc"]
+            if prev is None:
+                raise ValueError("outline: un arc doit suivre un point de départ")
+            to = _norm_point(arc["to"])
+            center = _norm_point(arc["center"])
+            elements.append(("arc", prev, to, center, bool(arc.get("clockwise", False))))
+            prev = to
+        else:
+            pt = _norm_point(item)
+            if prev is not None:
+                elements.append(("line", prev, pt))
+            prev = pt
+    if prev is not None and elements and prev != elements[0][1]:
+        elements.append(("line", prev, elements[0][1]))
+    return elements
+
+
+def arc_points(p0, p1, center, cw, step_deg=5.0):
+    """Échantillonne un arc (sans p0, avec p1) en points intermédiaires."""
+    r = math.hypot(p0[0] - center[0], p0[1] - center[1])
+    a0 = math.atan2(p0[1] - center[1], p0[0] - center[0])
+    a1 = math.atan2(p1[1] - center[1], p1[0] - center[0])
+    if cw:
+        sweep = a0 - a1
+        while sweep <= 0:
+            sweep += 2 * math.pi
+    else:
+        sweep = a1 - a0
+        while sweep <= 0:
+            sweep += 2 * math.pi
+    n = max(2, int(math.ceil(math.degrees(sweep) / step_deg)))
+    pts = []
+    for i in range(1, n + 1):
+        a = a0 + (-sweep if cw else sweep) * i / n
+        pts.append((center[0] + r * math.cos(a), center[1] + r * math.sin(a)))
+    return pts
+
+
+def outline_polygon(board, step_deg=5.0):
+    """Contour aplati en polygone de points (arcs échantillonnés) — DRC/rendu."""
+    elements = outline_elements(board)
+    poly = []
+    for el in elements:
+        if el[0] == "line":
+            if not poly:
+                poly.append(el[1])
+            poly.append(el[2])
+        else:
+            _, p0, p1, center, cw = el
+            if not poly:
+                poly.append(p0)
+            poly.extend(arc_points(p0, p1, center, cw, step_deg))
+    if len(poly) > 1 and poly[0] == poly[-1]:
+        poly.pop()
+    return poly
+
+
+def polygon_bbox(poly):
+    xs = [p[0] for p in poly]
+    ys = [p[1] for p in poly]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def point_in_polygon(x, y, poly):
+    """Ray casting ; un point sur le bord est considéré dedans."""
+    n = len(poly)
+    for i in range(n):
+        ax, ay = poly[i]
+        bx, by = poly[(i + 1) % n]
+        if dist_point_segment(x, y, ax, ay, bx, by) < _EPS:
+            return True
+    inside = False
+    j = n - 1
+    for i in range(n):
+        xi, yi = poly[i]
+        xj, yj = poly[j]
+        if (yi > y) != (yj > y):
+            xint = (xj - xi) * (y - yi) / (yj - yi) + xi
+            if x < xint:
+                inside = not inside
+        j = i
+    return inside
+
+
+def dist_point_segment(px, py, ax, ay, bx, by):
+    dx, dy = bx - ax, by - ay
+    l2 = dx * dx + dy * dy
+    if l2 < _EPS:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / l2))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def dist_point_polygon(px, py, poly):
+    """Distance au bord du polygone (0 si le point est dedans ou dessus)."""
+    if point_in_polygon(px, py, poly):
+        return 0.0
+    n = len(poly)
+    return min(
+        dist_point_segment(px, py, poly[i][0], poly[i][1], poly[(i + 1) % n][0], poly[(i + 1) % n][1])
+        for i in range(n)
+    )
+
+
+def signed_dist_point_polygon(px, py, poly):
+    """Distance signée au contour : > 0 dedans, < 0 dehors, 0 sur le bord."""
+    n = len(poly)
+    d = min(
+        dist_point_segment(px, py, poly[i][0], poly[i][1], poly[(i + 1) % n][0], poly[(i + 1) % n][1])
+        for i in range(n)
+    )
+    return d if point_in_polygon(px, py, poly) else -d
+
+
+def dist_point_box(px, py, box):
+    """Distance d'un point à une boîte (x0, y0, x1, y1) ; 0 si dedans."""
+    x0, y0, x1, y1 = box
+    dx = max(x0 - px, 0.0, px - x1)
+    dy = max(y0 - py, 0.0, py - y1)
+    return math.hypot(dx, dy)
+
+
+def cutout_polygons(board):
+    """Polygones des découpes internes (coordonnées absolues)."""
+    return [[_norm_point(p) for p in cut] for cut in (board.get("cutouts") or [])]
+
+
+def inside_board(state, x, y, margin=0.0):
+    """Vrai si (x, y) est dans le contour de carte, hors des découpes internes,
+    avec une marge `margin` par rapport aux bords."""
+    board = state.data["board"]
+    d = signed_dist_point_polygon(float(x), float(y), outline_polygon(board))
+    for cut in cutout_polygons(board):
+        d = min(d, -signed_dist_point_polygon(float(x), float(y), cut))
+    return d >= margin - _EPS
+
+
+def polygon_circle_obstacles(poly, step_mm=0.2):
+    """Cercles (x, y, r) le long du bord d'un polygone (obstacle routeur)."""
+    out = []
+    n = len(poly)
+    for i in range(n):
+        ax, ay = poly[i]
+        bx, by = poly[(i + 1) % n]
+        length = math.hypot(bx - ax, by - ay)
+        nseg = max(1, int(math.ceil(length / max(step_mm, 0.05))))
+        for k in range(nseg + 1):
+            t = k / nseg
+            out.append((ax + (bx - ax) * t, ay + (by - ay) * t, 0.05))
+    return out
+
+
+def slot_outline_points(hole, step_deg=10.0):
+    """Contour polygonal d'un trou oblong (capsule) en coordonnées absolues."""
+    ax, ay, bx, by = _slot_core(hole)
+    r = float(hole["shape"]["width_mm"]) / 2.0
+    ang = math.atan2(by - ay, bx - ax)
+    perp = ang + math.pi / 2.0
+    ux, uy = math.cos(ang), math.sin(ang)
+    px, py = math.cos(perp), math.sin(perp)
+    if math.hypot(bx - ax, by - ay) < _EPS:
+        return arc_points((ax + r, ay), (ax - r, ay), (ax, ay), False, step_deg) + \
+               arc_points((ax - r, ay), (ax + r, ay), (ax, ay), False, step_deg)
+    start = (ax + r * px, ay + r * py)
+    mid = (bx + r * px, by + r * py)
+    end_mid = (bx - r * px, by - r * py)
+    back = (ax - r * px, ay - r * py)
+    pts = [start, mid]
+    pts += arc_points(mid, end_mid, (bx, by), False, step_deg)
+    pts.append(back)
+    pts += arc_points(back, start, (ax, ay), False, step_deg)
+    return pts
+
+
+def npth_shapes(board):
+    return board.get("npth") or []
+
+
+def npth_absolute_points(hole):
+    """Points absolus du polygone d'un trou polygon, sinon None."""
+    shape = hole.get("shape", {})
+    if shape.get("type") == "polygon":
+        return [(hole["x"] + float(px), hole["y"] + float(py)) for px, py in shape["points"]]
+    return None
+
+
+def npth_bbox(hole):
+    """Boîte englobante d'un trou NPTH."""
+    x, y = float(hole["x"]), float(hole["y"])
+    shape = hole.get("shape", {})
+    t = shape.get("type", "circle")
+    if t == "circle":
+        r = float(shape["diameter_mm"]) / 2.0
+        return (x - r, y - r, x + r, y + r)
+    if t == "slot":
+        w = float(shape["width_mm"])
+        l = float(shape["length_mm"])
+        a = math.radians(float(shape.get("angle", 0.0)))
+        dx, dy = math.cos(a), math.sin(a)
+        ex = abs(dx) * max(0.0, (l - w) / 2.0) + w / 2.0
+        ey = abs(dy) * max(0.0, (l - w) / 2.0) + w / 2.0
+        return (x - ex, y - ey, x + ex, y + ey)
+    pts = npth_absolute_points(hole) or []
+    if pts:
+        return polygon_bbox(pts)
+    return (x, y, x, y)
+
+
+def _slot_core(hole):
+    """Segment central (centre à centre) d'un slot : (ax, ay, bx, by)."""
+    x, y = float(hole["x"]), float(hole["y"])
+    shape = hole["shape"]
+    w = float(shape["width_mm"])
+    l = float(shape["length_mm"])
+    a = math.radians(float(shape.get("angle", 0.0)))
+    d = max(0.0, (l - w) / 2.0)
+    dx, dy = math.cos(a) * d, math.sin(a) * d
+    return (x - dx, y - dy, x + dx, y + dy)
+
+
+def signed_dist_to_npth(hole, px, py):
+    """Distance signée au trou NPTH : > 0 dehors du trou, < 0 dedans."""
+    x, y = float(hole["x"]), float(hole["y"])
+    shape = hole.get("shape", {})
+    t = shape.get("type", "circle")
+    if t == "circle":
+        return math.hypot(px - x, py - y) - float(shape["diameter_mm"]) / 2.0
+    if t == "slot":
+        ax, ay, bx, by = _slot_core(hole)
+        return dist_point_segment(px, py, ax, ay, bx, by) - float(shape["width_mm"]) / 2.0
+    pts = npth_absolute_points(hole)
+    if pts:
+        if point_in_polygon(px, py, pts):
+            return -dist_point_polygon(px, py, pts)
+        return dist_point_polygon(px, py, pts)
+    return math.hypot(px - x, py - y)
+
+
+def npth_circle_obstacles(hole, step_mm=None):
+    """Liste de cercles (x, y, r) approximant le trou pour le routeur.
+
+    Cercle -> un seul cercle ; slot -> cercles le long de l'axe ; polygone ->
+    cercles le long de chaque arête.
+    """
+    shape = hole.get("shape", {})
+    t = shape.get("type", "circle")
+    if t == "circle":
+        return [(float(hole["x"]), float(hole["y"]), float(shape["diameter_mm"]) / 2.0)]
+    out = []
+    if t == "slot":
+        ax, ay, bx, by = _slot_core(hole)
+        r = float(shape["width_mm"]) / 2.0
+        length = math.hypot(bx - ax, by - ay)
+        step = step_mm or max(r / 2.0, 0.05)
+        n = max(1, int(math.ceil(length / step)))
+        for i in range(n + 1):
+            tt = i / n
+            out.append((ax + (bx - ax) * tt, ay + (by - ay) * tt, r))
+        return out
+    pts = npth_absolute_points(hole)
+    if pts:
+        n = len(pts)
+        r = 0.05
+        for i in range(n):
+            ax, ay = pts[i]
+            bx, by = pts[(i + 1) % n]
+            length = math.hypot(bx - ax, by - ay)
+            nseg = max(1, int(math.ceil(length / max(step_mm or 0.2, 0.05))))
+            for k in range(nseg + 1):
+                tt = k / nseg
+                out.append((ax + (bx - ax) * tt, ay + (by - ay) * tt, r))
+    return out

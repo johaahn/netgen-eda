@@ -1,3 +1,4 @@
+import math
 import os
 
 from .drc import _pad_positions, run_drc
@@ -111,24 +112,144 @@ def _layer_gerber(state, layer):
 
 
 def _outline_gerber(state):
+    from .geometry import (
+        cutout_polygons,
+        npth_absolute_points,
+        npth_shapes,
+        outline_elements,
+        slot_outline_points,
+    )
     board = state.data["board"]
-    w, h = float(board["width_mm"]), float(board["height_mm"])
     apertures = {("C", 0.1): 10}
+    body = ["D10*"]
+
+    def _polyline(elements):
+        first = elements[0][1]
+        body.append(f"X{_coord(first[0])}Y{_coord(first[1])}D02*")
+        for el in elements:
+            if el[0] == "line":
+                x1, y1 = el[2]
+                body.append(f"X{_coord(x1)}Y{_coord(y1)}D01*")
+            else:
+                _k, p0, p1, center, cw = el
+                g = "G02" if cw else "G03"
+                body.append(f"{g}*")
+                body.append(
+                    f"X{_coord(p1[0])}Y{_coord(p1[1])}"
+                    f"I{_coord(center[0] - p0[0])}J{_coord(center[1] - p0[1])}D01*"
+                )
+        start = elements[0][1]
+        last = elements[-1][2]
+        if abs(last[0] - start[0]) > 1e-9 or abs(last[1] - start[1]) > 1e-9:
+            body.append(f"X{_coord(start[0])}Y{_coord(start[1])}D01*")
+
+    _polyline(outline_elements(board))
+    for cut in cutout_polygons(board):
+        body.append(f"X{_coord(cut[0][0])}Y{_coord(cut[0][1])}D02*")
+        for px, py in cut[1:]:
+            body.append(f"X{_coord(px)}Y{_coord(py)}D01*")
+        body.append(f"X{_coord(cut[0][0])}Y{_coord(cut[0][1])}D01*")
+
+    # trous NPTH dessinés aussi sur Edge.Cuts (flashs / régions)
+    for hole in npth_shapes(board):
+        shape = hole.get("shape", {})
+        stype = shape.get("type", "circle")
+        hx, hy = float(hole["x"]), float(hole["y"])
+        if stype == "circle":
+            num = _aperture_number(apertures, "C", float(shape["diameter_mm"]))
+            body.append(f"D{num}*")
+            body.append(f"X{_coord(hx)}Y{_coord(hy)}D03*")
+        elif stype == "slot":
+            pts = slot_outline_points(hole)
+            body.append("G36*")
+            body.append(f"X{_coord(pts[0][0])}Y{_coord(pts[0][1])}D02*")
+            for px, py in pts[1:]:
+                body.append(f"X{_coord(px)}Y{_coord(py)}D01*")
+            body.append(f"X{_coord(pts[0][0])}Y{_coord(pts[0][1])}D01*")
+            body.append("G37*")
+        else:
+            pts = npth_absolute_points(hole) or []
+            if pts:
+                body.append("G36*")
+                body.append(f"X{_coord(pts[0][0])}Y{_coord(pts[0][1])}D02*")
+                for px, py in pts[1:]:
+                    body.append(f"X{_coord(px)}Y{_coord(py)}D01*")
+                body.append(f"X{_coord(pts[0][0])}Y{_coord(pts[0][1])}D01*")
+                body.append("G37*")
     header = _gerber_header(apertures, "outline", "Profile,NP")
-    x0, y0, x1, y1 = _coord(0), _coord(0), _coord(w), _coord(h)
-    body = [
-        "D10*",
-        f"X{x0}Y{y0}D02*",
-        f"X{x1}Y{y0}D01*",
-        f"X{x1}Y{y1}D01*",
-        f"X{x0}Y{y1}D01*",
-        f"X{x0}Y{y0}D01*",
-    ]
     return "\n".join(header + body + ["M02*", ""])
 
 
+def _fmt_mm(v):
+    return f"{float(v):.4f}"
+
+
+def _drill_file(state):
+    """Fichier de perçage Excellon (métrique) : vias métallisés (PTH) puis
+    trous non métallisés (NPTH, ronds ou oblongs en G85)."""
+    plated = sorted({float(v.get("drill_mm", 0.3))
+                     for entry in state.data["routing"]["nets"].values()
+                     for v in entry.get("vias", [])})
+    holes = state.data["board"].get("npth") or []
+    npth_circles = []  # (tool_d, x, y)
+    npth_slots = []    # (tool_w, x, y, i, j)
+    for hole in holes:
+        shape = hole.get("shape", {})
+        if shape.get("type") == "slot":
+            w = float(shape["width_mm"])
+            l = float(shape["length_mm"])
+            a = math.radians(float(shape.get("angle", 0.0)))
+            d = max(0.0, (l - w) / 2.0)
+            npth_slots.append((w, float(hole["x"]), float(hole["y"]),
+                               math.cos(a) * d, math.sin(a) * d))
+        else:
+            d = float(shape.get("diameter_mm", 0.0)) if shape.get("type") == "circle" else None
+            if d is None:  # polygon : perçage approché par le centre de la bbox
+                from .geometry import npth_bbox
+                bx0, by0, bx1, by1 = npth_bbox(hole)
+                d = max(bx1 - bx0, by1 - by0)
+            npth_circles.append((d, float(hole["x"]), float(hole["y"])))
+    npth_tools = sorted({d for d, _x, _y in npth_circles} | {w for w, *_ in npth_slots})
+    lines = [
+        "M48",
+        "; netgen-eda drill file (Excellon, métrique)",
+        "FMAT,2",
+        "METRIC,TZ",
+    ]
+    if plated:
+        lines.append(";TYPE=PLATED")
+        for i, d in enumerate(plated):
+            lines.append(f"T{i + 1:02d}C{d:.3f}")
+    if npth_tools:
+        lines.append(";TYPE=NON_PLATED")
+        base = len(plated)
+        for i, d in enumerate(npth_tools):
+            lines.append(f"T{base + i + 1:02d}C{d:.3f}")
+    lines.append("%")
+    lines.append("G90")
+    lines.append("G05")
+    for i, d in enumerate(plated):
+        lines.append(f"T{i + 1:02d}")
+        for name in sorted(state.data["routing"]["nets"]):
+            for v in state.data["routing"]["nets"][name].get("vias", []):
+                if float(v.get("drill_mm", 0.3)) == d:
+                    lines.append(f"X{_fmt_mm(v['x'])}Y{_fmt_mm(v['y'])}")
+    base = len(plated)
+    for i, d in enumerate(npth_tools):
+        lines.append(f"T{base + i + 1:02d}")
+        for cd, x, y in npth_circles:
+            if cd == d:
+                lines.append(f"X{_fmt_mm(x)}Y{_fmt_mm(y)}")
+        for w, x, y, gi, gj in npth_slots:
+            if w == d:
+                lines.append(f"G85X{_fmt_mm(x)}Y{_fmt_mm(y)}I{_fmt_mm(gi)}J{_fmt_mm(gj)}")
+    lines.append("M30")
+    return "\n".join(lines + [""])
+
+
 def write_gerber(state, outdir, check=True):
-    """Exporte les Gerber (F.Cu, B.Cu, Edge.Cuts) depuis l'état de la carte.
+    """Exporte les Gerber (F.Cu, B.Cu, Edge.Cuts) + le perçage Excellon (drill.drl,
+    vias PTH + trous NPTH) depuis l'état de la carte.
 
     Déterministe : même état -> fichiers identiques. Si `check`, refuse
     d'exporter quand le DRC a des violations (géométrie + continuité).
@@ -144,6 +265,7 @@ def write_gerber(state, outdir, check=True):
         "F.Cu.gbr": _layer_gerber(state, "top"),
         "B.Cu.gbr": _layer_gerber(state, "bottom"),
         "Edge.Cuts.gbr": _outline_gerber(state),
+        "drill.drl": _drill_file(state),
     }
     from .drc import layer_order
     order = layer_order(state)
