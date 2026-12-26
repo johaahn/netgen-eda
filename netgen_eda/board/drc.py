@@ -48,6 +48,21 @@ def via_span(state, via):
     return min(i, j), max(i, j)
 
 
+def width_for_current_amps(current_a, delta_t_c=10.0, internal=False, t_mm=0.035):
+    """Largeur de piste (mm) nécessaire pour un courant `current_a` (A) avec une
+    élévation de température `delta_t_c` (°C), cuivre d'épaisseur `t_mm`.
+    Formule IPC-2221 : I = k * dT^0.44 * A^0.725 (A en mils², k=0.048 externe,
+    0.024 interne). Couche externe (top/bottom) -> internal=False."""
+    i = float(current_a)
+    if i <= 0:
+        raise ValueError("current_a doit être > 0")
+    k = 0.024 if internal else 0.048
+    area_mil2 = (i / (k * float(delta_t_c) ** 0.44)) ** (1.0 / 0.725)
+    t_mil = float(t_mm) / 0.0254
+    width_mil = area_mil2 / t_mil
+    return width_mil * 0.0254
+
+
 def net_length_mm(state, net):
     """Longueur routée d'un net (mm) : somme des segments (vias non comptés)."""
     entry = state.data["routing"]["nets"].get(net)
@@ -523,6 +538,22 @@ def run_drc(state, expected_nets=None):
                         y=(a[1] + b[1]) / 2,
                     )
                 )
+            current_a = (state.data["rules"]["net_options"].get(name) or {}).get("current_a")
+            if current_a is not None:
+                _order = layer_order(state)
+                internal = seg.get("layer", "top") not in (_order[0], _order[-1])
+                w_req = width_for_current_amps(current_a, internal=internal)
+                if w < w_req - _EPS:
+                    violations.append(
+                        Violation(
+                            type="trace_ampacity",
+                            message=f"piste de {name} : {w} mm < {w_req:.3f} mm requis pour {current_a} A (IPC-2221)",
+                            rule="trace_ampacity",
+                            net=name,
+                            x=(a[0] + b[0]) / 2,
+                            y=(a[1] + b[1]) / 2,
+                        )
+                    )
             for px, py in (a, b):
                 if not inside_board(state, px, py):
                     violations.append(

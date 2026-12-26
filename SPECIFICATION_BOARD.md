@@ -354,3 +354,15 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
   round-trip du `.kicad_pcb` via **kiutils** (`Board().from_file`/`to_file`) et
   **KiCadFiles** (`KicadPcb.from_file`/`save_to_file`) ; `tests/validate_with_kicad.sh`
   accepte aussi un `.kicad_pcb` (`kicad-cli pcb export svg`).
+
+## 25. Courant d'une piste (ampacité)
+
+- `ng.net_options("VIN", current_a=3.0)` (ou `brd.net_options(..., current_a=...)`)
+  : courant max du net en ampères, journalisé/undoable.
+- DRC règle **`trace_ampacity`** : pour chaque segment d'un net avec `current_a`,
+  la largeur routée doit être >= `width_for_current_amps(I)` (IPC-2221,
+  I = k·ΔT^0.44·A^0.725, k=0.048 externe / 0.024 interne, ΔT=10 °C, cuivre 35 µm) ;
+  les couches internes exigent une largeur supérieure.
+- `ng.width_for_current_amps(i, delta_t_c=10, internal=False, t_mm=0.035)` :
+  largeur minimale (mm) pour un courant donné.
+- Tests : `TestTraceCurrent` (formule, DRC, undo, couche interne).

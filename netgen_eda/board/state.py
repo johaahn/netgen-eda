@@ -603,7 +603,7 @@ class BoardState:
 
     def net_options(self, net, width_mm=None, clearance_mm=None, impedance=None,
                     length_group=None, tolerance_mm=0.5, plane=None, layer="bottom",
-                    region=None):
+                    region=None, current_a=None):
         """Options par net, en un appel (journalisé, undoable) :
 
         - width_mm      : largeur de piste du net
@@ -611,6 +611,8 @@ class BoardState:
         - impedance     : impédance contrôlée Z0 (ohm, ex. 90 pour USB diff)
         - length_group  : nom du groupe de length matching (créé si besoin)
         - plane         : nom du plan cuivre qui sert ce net (créé si besoin)
+        - current_a     : courant max du net (A) -> DRC vérifie la largeur de piste
+                          (ampacité IPC-2221, règle `trace_ampacity`)
         """
         old = copy.deepcopy(self.data["rules"]["net_options"].get(net))
         opts = {}
@@ -630,6 +632,10 @@ class BoardState:
             opts["length_group"] = length_group
         if plane is not None:
             opts["plane"] = plane
+        if current_a is not None:
+            if float(current_a) <= 0:
+                raise ValueError("net_options: current_a doit être > 0")
+            opts["current_a"] = float(current_a)
         self.data["rules"]["net_options"][net] = opts
         undo_ops = [{"op": "net_options", "net": net, "value": old}]
         if clearance_mm is not None:

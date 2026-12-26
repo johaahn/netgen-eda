@@ -1534,3 +1534,53 @@ class TestPlaneStrategyMultiLayer(unittest.TestCase):
         layernames = [str(c[1]).strip('"') for c in _find(tree, "layers")[1:] if isinstance(c, list)]
         for name in ("F.Cu", "In1.Cu", "In2.Cu", "In3.Cu", "In4.Cu", "B.Cu"):
             self.assertIn(name, layernames)
+
+
+class TestTraceCurrent(unittest.TestCase):
+    def test_width_for_current_amps(self):
+        from netgen_eda.board import width_for_current_amps
+        w1 = width_for_current_amps(1.0)
+        w5 = width_for_current_amps(5.0)
+        self.assertGreater(w5, w1)          # monotone en courant
+        self.assertLess(w1, width_for_current_amps(1.0, internal=True))  # interne = plus large requis
+        self.assertLess(width_for_current_amps(1.0, delta_t_c=20), w1)  # dT plus haut = plus étroit requis
+        with self.assertRaises(ValueError):
+            width_for_current_amps(0)
+
+    def test_net_options_current_and_drc(self):
+        state = make_state(width_mm=40, height_mm=20)
+        state.net_options("VIN", current_a=3.0)
+        self.assertEqual(state.data["rules"]["net_options"]["VIN"]["current_a"], 3.0)
+        from netgen_eda.board import width_for_current_amps
+        w_req = width_for_current_amps(3.0)
+        # piste trop étroite -> violation trace_ampacity
+        state.route_net("VIN", segments=[{"from": [0, 5], "to": [10, 5], "layer": "top",
+                                          "width_mm": max(0.2, w_req / 2)}])
+        v = run_drc(state)
+        self.assertTrue(any(x.rule == "trace_ampacity" and x.net == "VIN" for x in v))
+        # piste assez large -> OK
+        state2 = make_state(width_mm=40, height_mm=20)
+        state2.net_options("VIN", current_a=3.0)
+        state2.route_net("VIN", segments=[{"from": [0, 5], "to": [10, 5], "layer": "top",
+                                           "width_mm": w_req + 0.1}])
+        v2 = run_drc(state2)
+        self.assertFalse(any(x.rule == "trace_ampacity" for x in v2))
+        # undoable (2 undo : route_net puis net_options)
+        state2.undo()
+        state2.undo()
+        self.assertNotIn("VIN", state2.data["rules"]["net_options"])
+        with self.assertRaises(ValueError):
+            state2.net_options("X", current_a=-1)
+
+    def test_inner_layer_needs_more_width(self):
+        from netgen_eda.board import width_for_current_amps
+        state = make_state(width_mm=40, height_mm=20)
+        state.data["board"]["layers"] = 4
+        state.net_options("PWR", current_a=2.0)
+        w_ext = width_for_current_amps(2.0, internal=False)
+        w_int = width_for_current_amps(2.0, internal=True)
+        state.route_net("PWR", segments=[{"from": [0, 5], "to": [10, 5], "layer": "L2",
+                                          "width_mm": w_ext + 0.05}])  # OK en externe, KO en interne
+        v = run_drc(state)
+        self.assertTrue(any(x.rule == "trace_ampacity" for x in v))
+        self.assertGreater(w_int, w_ext)
