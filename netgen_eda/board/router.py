@@ -5,6 +5,7 @@ puis copier libnetgen_rust.so en netgen_rust.so (voir rust/build.sh).
 """
 
 import math
+from .geometry import board_grid_mm
 
 from .drc import _seg_of, _union_touching_endpoints, _UnionFind, _pad_positions
 from .router_rust import HAS_RUST, rust_astar_route
@@ -58,12 +59,14 @@ def min_pad_pitch_mm(state):
     return best
 
 
-def connect_net(state, net, grid_mm=0.1, max_attempts=50, soft=False, penalty=3.0, history=None,
+def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3.0, history=None,
                 max_expansions=200000, time_budget_ms=2000):
     """Connecte entre eux tous les pads d'un net (A* Rust + vias), journalisé.
 
     La grille effective est plafonnée à la moitié du plus petit pitch de pads
     (la grille doit rester < pitch pour atteindre les pads)."""
+    if grid_mm is None:
+        grid_mm = board_grid_mm(state.data["board"])  # grille unique de la carte
     pads = []
     for ref, entry in state.data["placement"].items():
         for pad in _pad_positions(ref, entry):

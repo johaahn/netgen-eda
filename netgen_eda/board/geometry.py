@@ -377,3 +377,8 @@ def npth_circle_obstacles(hole, step_mm=None):
                 tt = k / nseg
                 out.append((ax + (bx - ax) * tt, ay + (by - ay) * tt, r))
     return out
+
+
+def board_grid_mm(board):
+    """Grille unique et fixe de la carte (None -> 0.05 mm avant dérivation PGCD)."""
+    return float(board.get("grid_mm") or 0.05)

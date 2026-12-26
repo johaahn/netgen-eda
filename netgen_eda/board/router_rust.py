@@ -63,7 +63,7 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
         if plane.get("layer", "bottom") not in order:
             continue  # couche inconnue du stackup : ignorée
         x0, y0, x1, y1 = region_of(plane, board)
-        c = float(plane.get("clearance_mm", clearance))
+        c = float(plane.get("clearance_mm", clearance)) + rules["trace_width_mm"] / 2
         layer_boxes.append([x0 - c, y0 - c, x1 + c, y1 + c, L(plane["layer"])])
     segs = []
     soft_segs = []
@@ -95,10 +95,10 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
     full_mask = (1 << nl) - 1
     for hole in board.get("npth") or []:
         for cx, cy, r in npth_circle_obstacles(hole, step_mm=grid_mm):
-            circles.append([cx, cy, r + clearance, full_mask])
+            circles.append([cx, cy, r + clearance + rules["trace_width_mm"] / 2, full_mask])
     for cut in cutout_polygons(board):
         for cx, cy, r in polygon_circle_obstacles(cut, step_mm=grid_mm):
-            circles.append([cx, cy, r + clearance, full_mask])
+            circles.append([cx, cy, r + clearance + rules["trace_width_mm"] / 2, full_mask])
     outline = outline_polygon(board) if board.get("outline") else []
     payload = {
         "width": board["width_mm"], "height": board["height_mm"],
@@ -138,6 +138,11 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
         if entry is not None and "width_mm" in entry:
             width = entry["width_mm"]
     width = width or (class_rules(state, net)["trace_width_mm"] if net is not None else rules["trace_width_mm"])
+    # la largeur de piste se conforme à la grille : multiple de board.grid_mm
+    from .geometry import board_grid_mm
+    _g = board_grid_mm(state.data["board"])
+    import math as _m
+    width = _m.ceil(width / _g - 1e-9) * _g  # multiple de la grille, jamais sous la largeur min
     for seg in data["segments"]:
         seg["width_mm"] = width
     for via in data["vias"]:

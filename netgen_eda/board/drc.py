@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass
 from .planes import in_region, region_of
 from .impedance import stackup_of, width_for_impedance
 from .geometry import (
+    board_grid_mm,
     cutout_polygons,
     inside_board,
     npth_shapes,
@@ -801,11 +802,22 @@ def run_drc(state, expected_nets=None):
                     )
                 )
 
+    # largeur de piste = multiple de la grille (no-go, comme pour les pads)
+    _g0 = board_grid_mm(board)
+    if _g0 > 0:
+        for _w in [float(e.get("width_mm")) for e in state.data["routing"]["nets"].values() if e.get("width_mm")]:
+            if abs(_w / _g0 - round(_w / _g0)) > 1e-6:
+                violations.append(Violation(
+                    type="grid_alignment", severity="error",
+                    message=f"largeur de piste {_w} mm non multiple de la grille {_g0} mm",
+                    rule="trace_width_grid"))
+                break
+
     # alignement des pads sur la grille commune (board.grid_mm, défaut 0.05 mm) :
     # avec des rotations en multiples de 90° et des centres snappés sur la grille de
     # placement, les pads ne sont sur la grille que si leurs offsets d'empreinte le
     # sont aussi — sinon le routeur peut manquer les centres de pads
-    grid = float(board.get("grid_mm", 0.05))
+    grid = board_grid_mm(board)
     if grid > 0:
         for ref in sorted(placement):
             for pad in _pad_positions(ref, placement[ref]):

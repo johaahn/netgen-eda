@@ -16,6 +16,7 @@ Usage dans le script de conception (même fichier, contexte courant) :
 """
 
 import os
+from .geometry import board_grid_mm
 
 from ..core.net import PinRef
 from .drc import run_drc
@@ -52,7 +53,7 @@ class BoardProject:
     def __init__(self, schematic, path="board_state.json", width_mm=100, height_mm=80,
                  layers=2, ipc_class="2", outline=None, ambient_pressure_hpa=1013.25,
                  mask_swell_mm=0.1, paste_shrink_pct=0.0, auto_planes_from_schematic=True,
-                 grid_mm=0.05):
+                 grid_mm=None):
         self.schematic = schematic
         self.state = BoardState(path)
         if not self.state.data["history"]:
@@ -291,14 +292,23 @@ class BoardProject:
             f = (footprints or {}).get(c, (footprints or {}).get(ref))
             if f or getattr(c, "footprint", None):
                 fps[ref] = self._footprint_for(c, f)
+        if self.state.data["board"].get("grid_mm") is None and fps:
+            from .placement import _gcd_of_pad_offsets
+            g = _gcd_of_pad_offsets([f for f in fps.values() if f])
+            if g:
+                self.state.data["board"]["grid_mm"] = g  # grille = PGCD des composants, avant placement
+                # re-snap des composants déjà posés (preplace_edge) sur cette grille
+                for ref, e in self.state.data["placement"].items():
+                    e["x"] = round(e["x"] / g) * g
+                    e["y"] = round(e["y"] / g) * g
         return _ap(self.state, self.schematic, footprints=fps or None,
                    init_positions=init_positions, **kw)
 
-    def route(self, net, grid_mm=0.1, max_attempts=50, time_budget_ms=2000):
+    def route(self, net, grid_mm=None, max_attempts=50, time_budget_ms=2000):
         """Route un net (A* + vias), journalisé. `time_budget_ms` : budget par
         appel A* (timeout court côté Rust)."""
         return connect_net(self.state, net, grid_mm=grid_mm, max_attempts=max_attempts,
-                           time_budget_ms=time_budget_ms)
+                           time_budget_ms=time_budget_ms)  # grid_mm=None -> board.grid_mm
 
     PLACEMENT_RULES = ("board_outline", "cutout_clearance", "component_clearance",
                        "keep_out", "npth_clearance", "max_component_distance",
@@ -315,7 +325,7 @@ class BoardProject:
             print("PLACEMENT[%s] %s (ref=%s) : %s" % (v.rule, v.type, v.ref, v.message[:100]))
         return bad
 
-    def route_all(self, grid_mm=0.1, skip_plane_nets=True, use_pathfinder=False,
+    def route_all(self, grid_mm=None, skip_plane_nets=True, use_pathfinder=False,
                   pathfinder_iter=12, time_budget_ms=500):
         """Route tous les nets de la netlist (sauf ceux servis par un plan).
 
@@ -323,6 +333,8 @@ class BoardProject:
         route_diff_pair (P puis M + length matching), les autres nets
         individuellement. **Refuse de router si le placement a des erreurs**
         (passe DRC de placement en garde-fou)."""
+        if grid_mm is None:
+            grid_mm = board_grid_mm(self.state.data["board"])
         bad = self.check_placement()
         if bad:
             raise ValueError(

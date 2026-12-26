@@ -8,7 +8,7 @@ import json
 import math
 
 from .drc import ipc_rules
-from .geometry import cutout_polygons, outline_polygon, polygon_centroid
+from .geometry import cutout_polygons, outline_polygon, polygon_centroid, board_grid_mm
 from .router_rust import HAS_RUST, netgen_rust
 
 if not HAS_RUST:
@@ -105,9 +105,11 @@ def repair_near(state):
         best = None
         r = 3.0
         while r <= max_mm + 0.001:
+            g0 = board_grid_mm(board)
             for k in range(16):
                 a = 2 * math.pi * k / 16
                 x, y = ax + r * math.cos(a), ay + r * math.sin(a)
+                x, y = round(x / g0) * g0, round(y / g0) * g0  # sur la grille, toujours
                 cand0 = {"x": x, "y": y, "rot": placement[movable].get("rot", 0),
                          "footprint": placement[movable].get("footprint")}
                 # le candidat est valide si TOUTE la boîte (coins AABB) est dans la carte
@@ -148,7 +150,7 @@ def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
     """
     board = state.data["board"]
     if grid_mm is None:
-        grid_mm = float(board.get("grid_mm", 0.05))  # grille unique et fixe de la carte
+        grid_mm = board_grid_mm(board)  # grille unique et fixe de la carte
     w_board, h_board = float(board["width_mm"]), float(board["height_mm"])
     clearance = ipc_rules(board.get("ipc_class", "2"))["clearance_mm"]
     fixed = set(state.data["constraints"]["fixed_components"])
@@ -257,31 +259,28 @@ def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
     return placed
 
 
+def _gcd_of_pad_offsets(footprints):
+    """PGCD des offsets de pads (x/y, arrondi au 1/100 mm) d'une liste d'empreintes."""
+    from math import gcd
+    g = 0
+    for fp in footprints:
+        for pad in (fp or {}).get("pads", []):
+            for c in (pad.get("x", 0.0), pad.get("y", 0.0)):
+                v = int(round(abs(float(c)) * 100))
+                if v:
+                    g = gcd(g, v)
+    return g / 100.0 if g else None
+
+
 def compute_grid_from_pitches(state):
     """RÈGLE D'OR : la grille de routage se conforme aux composants — c'est le PGCD
     des OFFSETS de pads (x/y relatifs au centre, arrondi au 1/100 mm) de tous les
     composants placés. Ex. offsets multiples de 0.1 -> grille 0.1 ; un 0603 (±0.95)
     avec du 0.5 -> PGCD 0.05. Ne s'applique que si board.grid_mm n'a pas été posé
     explicitement."""
-    from math import gcd
-    from .drc import _pad_positions
-    # PGCD sur les OFFSETS des pads (x et y relatifs au centre), pas sur les pitches :
-    # un 0603 a des pads à ±0.95 mm -> la grille doit diviser 0.95 (ex. 0.05),
-    # pas seulement 1.9 (son pitch)
-    offs = []
-    for ref, entry in state.data["placement"].items():
-        fp = entry.get("footprint") or {}
-        for pad in fp.get("pads", []):
-            for c in (pad.get("x", 0.0), pad.get("y", 0.0)):
-                v = round(float(c), 2)
-                if abs(v) > 1e-9:
-                    offs.append(v)
-    if not offs:
-        return None
-    g = 0
-    for v in offs:
-        g = gcd(g, int(round(abs(v) * 100)))
-    return g / 100.0 if g else None
+    # PGCD sur les OFFSETS des pads des empreintes placées (un 0603 à ±0.95 mm
+    # avec du 0.5 mm -> 0.05 ; tout en multiples de 0.1 -> 0.1)
+    return _gcd_of_pad_offsets([e.get("footprint") for e in state.data["placement"].values()])
 
 
 def prefill_grid(state, grid_mm=None):
@@ -297,7 +296,7 @@ def prefill_grid(state, grid_mm=None):
     pgcd = compute_grid_from_pitches(state)
     if grid_mm is not None:
         g = float(grid_mm)
-    elif "grid_mm" in board:
+    elif board.get("grid_mm") is not None:
         # grille posée explicitement par l'utilisateur : autorisée si plus fine
         # (diviseur du PGCD) ; un non-multiple sera bloqué par le no-go pad_grid_alignment
         g = float(board["grid_mm"])

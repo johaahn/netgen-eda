@@ -666,7 +666,8 @@ fn auto_place(payload: &str) -> PyResult<String> {
             for i in 0..n {
                 if fixed.contains(&i) { continue; }
                 let (nx, ny) = keep_inside(i, pos[i].0 + delta[i].0, pos[i].1 + delta[i].1, rots[i]);
-                pos[i] = (nx, ny);
+                // sur la grille, toujours (règle d'or : pads alignés)
+                pos[i] = ((nx / p.grid).round() * p.grid, (ny / p.grid).round() * p.grid);
             }
         }
     };
@@ -880,7 +881,8 @@ fn auto_place(payload: &str) -> PyResult<String> {
                 if fixed.contains(&i) { continue; }
                 if overlaps_any(pos, rots, i) {
                     if let Some((fx, fy)) = find_free_spot(i, pos[i].0, pos[i].1, rots[i], pos, rots) {
-                        pos[i] = (fx, fy);
+                        // sur la grille, toujours (règle d'or : pads alignés)
+                        pos[i] = ((fx / p.grid).round() * p.grid, (fy / p.grid).round() * p.grid);
                         any = true;
                     }
                 }

@@ -1,6 +1,7 @@
 import copy
 import json
 import math
+from .geometry import board_grid_mm
 import os
 
 STATE_VERSION = 1
@@ -204,7 +205,7 @@ class BoardState:
 
     def set_board(self, width_mm, height_mm, layers=2, ipc_class="2", outline=None,
                   ambient_pressure_hpa=1013.25, mask_swell_mm=0.1, paste_shrink_pct=0.0,
-                  grid_mm=0.05):
+                  grid_mm=None):
         """grid_mm : grille UNIQUE et fixe de la carte (placement, occupation, routage),
         choisie comme diviseur commun des pas des composants (règle d'or)."""
         old = copy.deepcopy(self.data["board"])
@@ -217,7 +218,7 @@ class BoardState:
                 "ambient_pressure_hpa": float(ambient_pressure_hpa),
                 "mask_swell_mm": float(mask_swell_mm),
                 "paste_shrink_pct": float(paste_shrink_pct),
-                "grid_mm": float(grid_mm),
+                "grid_mm": float(grid_mm) if grid_mm is not None else None,
             }
         )
         if outline is not None:
@@ -505,7 +506,11 @@ class BoardState:
         # sur la grille commune (pas de rotation quelconque)
         rot = round(float(rot) / 90.0) * 90.0
         r = math.radians(normal)
-        return self.preplace(ref, x + offset_mm * math.cos(r), y + offset_mm * math.sin(r),
+        g = board_grid_mm(self.data["board"])
+        px = x + offset_mm * math.cos(r)
+        py = y + offset_mm * math.sin(r)
+        px, py = round(px / g) * g, round(py / g) * g  # centre sur la grille, toujours
+        return self.preplace(ref, px, py,
                              rot=rot, layer=layer, footprint=footprint, on_edge=True)
 
     def place(self, ref, x, y, rot=0, layer="top", footprint=None, locked=False,
