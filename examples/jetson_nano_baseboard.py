@@ -1,16 +1,24 @@
-"""Carte de base Jetson Nano (équivalent fonctionnel de antmicro/jetson-nano-baseboard).
+"""Carte de base Jetson Nano — fidélité au dépôt antmicro/jetson-nano-baseboard (rev 1.6.3, KiCad).
 
-Fidèle à la liste de features du README upstream (rev 1.6.x, KiCad) :
-connecteur SO-DIMM 260 broches pour module Jetson Nano / Xavier NX / TX2 NX,
-RJ45 Ethernet Gigabit, micro-USB debug, USB-C DFP (host), micro-HDMI, mini
-DisplayPort, 2x FFC 50 broches pour jusqu'à 4 caméras MIPI CSI-2, M.2 key M
-(PCIe x4), batterie RTC, EEPROM AT24CS01 (ID/SN), alim 6-36 VDC (jack DC).
-Contour mécanique 100x55 mm, 4 couches, plan GND en face arrière.
+Références réelles extraites des feuilles .kicad_sch upstream (Supply, SoM, CSI,
+Display, ID Serial, Interfaces, USB-debug) : connecteur SO-DIMM TE 2309413-1 pour
+SoM Jetson Nano/Xavier NX/TX2 NX, HDMI micro Molex 467651001, mini-DP TE 2129320-3,
+2x FFC 50P Würth 68715014x22 (4 caméras CSI-2), RJ45 Bel SI-51005-F, M.2 key M
+Amphenol MDT580M01001 (PCIe x4), 2x micro-USB Molex 473460001, USB-C Würth
+632723300011, 2x JST SH 1x4 (UART), mux I2C PCA9547, CAN MAX3051EKA, FT232R,
+alim 6-36 V (buck 5 V LM62440, buck 3,3 V LM3671 x2, LDO 1,8 V TPS7A0518, load
+switch SIC477, séquenceur NCP380), EEPROM AT24CS01, pile RTC MS621FE, fusibles
+1,25 A, ESD USB (TPD8S009/PESD2USB5UV), perles BLM18SG, Tag-Connect TC2030,
+entretoise 3,7 mm. Contour 100x55 mm, 4 couches, plan GND bottom.
+
+Nets modélisés : rails VIN/5V0_SYS/3V3_SYS/1V8_SYS, USB (OTG/USB1/USBSS + CC),
+UART1, CAN, ENET (4 paires), PCIe x4 + refclk + control, CSI A..G (clk + 2 lanes),
+I2C (caméras + générique + EEPROM), TMDS HDMI + EDP/mini-DP lanes, HPD/CEC,
+power control (PWR_EN, PWR_GOOD, RESET, etc.) — liste issue des labels upstream.
 
 Schéma -> netlist -> placement. Routage EN STANDBY (autre PR sur le routeur).
 
 Lancer depuis examples/ :  PYTHONPATH=.. python jetson_nano_baseboard.py
-Produit : jetson_nano_baseboard.net (+ board json) dans le cwd
 """
 
 import os
@@ -26,90 +34,76 @@ from netgen_eda.core.io import IO, IOType
 from userlib.parts import Capacitor0603_100n, Resistor0603_10k
 
 
-# ---------- Connecteurs & composants ----------
+# ---------- Connecteurs (MPN réels upstream) ----------
 
 class SODIMM_260P(Component):
-    """Connecteur SO-DIMM 260 broches pour SoM Jetson Nano / Xavier NX / TX2 NX."""
+    """Socket SO-DIMM 260P Jetson Nano — TE 2309413-1 (Bus_DDR4_SODIMM_CUSTOM)."""
+    ref_prefix = "J"
+
+    def __init__(self):
+        ios = [IO("VIN", IOType.POWER, number="1"), IO("GND", IOType.GROUND, number="2"),
+               IO("VDD_MOD", IOType.POWER, number="3"), IO("PMIC_BBAT", IOType.POWER, number="4"),
+               IO("PWR_EN", IOType.PASSIVE, number="5"), IO("PWR_GOOD", IOType.PASSIVE, number="6"),
+               IO("RESET_N", IOType.PASSIVE, number="7"), IO("RECOVERY_N", IOType.PASSIVE, number="8"),
+               IO("FAN_PWM", IOType.PASSIVE, number="9"), IO("FAN_TACH", IOType.PASSIVE, number="10"),
+               IO("UART1_TX", IOType.OUTPUT, number="11"), IO("UART1_RX", IOType.INPUT, number="12"),
+               IO("OTG_USB_D_P", IOType.PASSIVE, number="13"), IO("OTG_USB_D_N", IOType.PASSIVE, number="14"),
+               IO("USB1_D_P", IOType.PASSIVE, number="15"), IO("USB1_D_N", IOType.PASSIVE, number="16"),
+               IO("ENET_TRD0_P", IOType.PASSIVE, number="20"), IO("ENET_TRD0_N", IOType.PASSIVE, number="21"),
+               IO("ENET_TRD1_P", IOType.PASSIVE, number="22"), IO("ENET_TRD1_N", IOType.PASSIVE, number="23"),
+               IO("ENET_TRD2_P", IOType.PASSIVE, number="24"), IO("ENET_TRD2_N", IOType.PASSIVE, number="25"),
+               IO("ENET_TRD3_P", IOType.PASSIVE, number="26"), IO("ENET_TRD3_N", IOType.PASSIVE, number="27"),
+               IO("CAN_TXD", IOType.OUTPUT, number="30"), IO("CAN_RXD", IOType.INPUT, number="31"),
+               IO("I2C1_SDA", IOType.PASSIVE, number="34"), IO("I2C1_SCL", IOType.PASSIVE, number="35"),
+               IO("GEN0_SDA", IOType.PASSIVE, number="36"), IO("GEN0_SCL", IOType.PASSIVE, number="37"),
+               IO("PCIE0_CLK_P", IOType.PASSIVE, number="40"), IO("PCIE0_CLK_N", IOType.PASSIVE, number="41"),
+               IO("PCIE0_RX0_P", IOType.PASSIVE, number="42"), IO("PCIE0_RX0_N", IOType.PASSIVE, number="43"),
+               IO("PCIE0_TX0_P", IOType.PASSIVE, number="44"), IO("PCIE0_TX0_N", IOType.PASSIVE, number="45"),
+               IO("PCIE0_RX1_P", IOType.PASSIVE, number="46"), IO("PCIE0_RX1_N", IOType.PASSIVE, number="47"),
+               IO("PCIE0_TX1_P", IOType.PASSIVE, number="48"), IO("PCIE0_TX1_N", IOType.PASSIVE, number="49"),
+               IO("PCIE0_RX2_P", IOType.PASSIVE, number="50"), IO("PCIE0_RX2_N", IOType.PASSIVE, number="51"),
+               IO("PCIE0_TX2_P", IOType.PASSIVE, number="52"), IO("PCIE0_TX2_N", IOType.PASSIVE, number="53"),
+               IO("PCIE0_RX3_P", IOType.PASSIVE, number="54"), IO("PCIE0_RX3_N", IOType.PASSIVE, number="55"),
+               IO("PCIE0_TX3_P", IOType.PASSIVE, number="56"), IO("PCIE0_TX3_N", IOType.PASSIVE, number="57"),
+               IO("PEX_L0_RST_N", IOType.PASSIVE, number="58"), IO("PEX_L0_CLKREQ_N", IOType.PASSIVE, number="59"),
+               IO("USBSS_RX6_P", IOType.PASSIVE, number="60"), IO("USBSS_RX6_N", IOType.PASSIVE, number="61"),
+               IO("USBSS_TX6_P", IOType.PASSIVE, number="62"), IO("USBSS_TX6_N", IOType.PASSIVE, number="63"),
+               IO("TMDS_D0_P", IOType.PASSIVE, number="70"), IO("TMDS_D0_N", IOType.PASSIVE, number="71"),
+               IO("TMDS_D1_P", IOType.PASSIVE, number="72"), IO("TMDS_D1_N", IOType.PASSIVE, number="73"),
+               IO("TMDS_D2_P", IOType.PASSIVE, number="74"), IO("TMDS_D2_N", IOType.PASSIVE, number="75"),
+               IO("TMDS_CLK_P", IOType.PASSIVE, number="76"), IO("TMDS_CLK_N", IOType.PASSIVE, number="77"),
+               IO("TMDS_HPD", IOType.PASSIVE, number="78"), IO("TMDS_CEC", IOType.PASSIVE, number="79"),
+               IO("ML_C_LANE0_P", IOType.PASSIVE, number="90"), IO("ML_C_LANE0_N", IOType.PASSIVE, number="91"),
+               IO("ML_C_LANE1_P", IOType.PASSIVE, number="92"), IO("ML_C_LANE1_N", IOType.PASSIVE, number="93"),
+               IO("ML_C_LANE2_P", IOType.PASSIVE, number="94"), IO("ML_C_LANE2_N", IOType.PASSIVE, number="95"),
+               IO("ML_C_LANE3_P", IOType.PASSIVE, number="96"), IO("ML_C_LANE3_N", IOType.PASSIVE, number="97"),
+               IO("DP_HPD", IOType.PASSIVE, number="98"), IO("DP_CEC", IOType.PASSIVE, number="99"),
+               IO("CSI_A_CLK_P", IOType.PASSIVE, number="110"), IO("CSI_A_CLK_N", IOType.PASSIVE, number="111"),
+               IO("CSI_A_D0_P", IOType.PASSIVE, number="112"), IO("CSI_A_D0_N", IOType.PASSIVE, number="113"),
+               IO("CSI_A_D1_P", IOType.PASSIVE, number="114"), IO("CSI_A_D1_N", IOType.PASSIVE, number="115"),
+               IO("CSI_B_CLK_P", IOType.PASSIVE, number="116"), IO("CSI_B_CLK_N", IOType.PASSIVE, number="117"),
+               IO("CSI_B_D0_P", IOType.PASSIVE, number="118"), IO("CSI_B_D0_N", IOType.PASSIVE, number="119"),
+               IO("CSI_B_D1_P", IOType.PASSIVE, number="120"), IO("CSI_B_D1_N", IOType.PASSIVE, number="121"),
+               IO("USR_BUTTON", IOType.INPUT, number="130"), IO("USR_LED", IOType.OUTPUT, number="131"),
+               ]
+        super().__init__(ios=ios, value="SO-DIMM 260P Jetson Nano",
+                         footprint="TE_2309413-1", mpns=["2309413-1"])
+
+
+class HDMI_Micro(Component):
     ref_prefix = "J"
 
     def __init__(self):
         super().__init__(
-            ios=[IO("VIN", IOType.POWER, number="1"),
-                 IO("GND", IOType.GROUND, number="2"),
-                 IO("USB_DP", IOType.PASSIVE, number="10"),
-                 IO("USB_DM", IOType.PASSIVE, number="12"),
-                 IO("HDMI_TMDS_P", IOType.PASSIVE, number="20"),
-                 IO("HDMI_TMDS_M", IOType.PASSIVE, number="22"),
-                 IO("DP_ML_P", IOType.PASSIVE, number="24"),
-                 IO("DP_ML_M", IOType.PASSIVE, number="26"),
-                 IO("ETH_TXP", IOType.PASSIVE, number="30"),
-                 IO("ETH_TXM", IOType.PASSIVE, number="32"),
-                 IO("PCIE_TXP", IOType.PASSIVE, number="40"),
-                 IO("PCIE_TXM", IOType.PASSIVE, number="42"),
-                 IO("CSI0_D0P", IOType.PASSIVE, number="50"),
-                 IO("CSI0_D0M", IOType.PASSIVE, number="52"),
-                 IO("I2C_SDA", IOType.PASSIVE, number="60"),
-                 IO("I2C_SCL", IOType.PASSIVE, number="62"),
-                 IO("RTC_VCC", IOType.POWER, number="70")],
-            value="SO-DIMM 260P (Jetson SoM)",
-            footprint="SODIMM_260P_Edge",
-            mpns=["10-5822-260"],
-        )
-
-
-class RJ45_GbE(Component):
-    ref_prefix = "J"
-
-    def __init__(self):
-        super().__init__(
-            ios=[IO("TXP", IOType.PASSIVE, number="1"), IO("TXM", IOType.PASSIVE, number="2"),
-                 IO("RXP", IOType.NC, number="3"), IO("RXM", IOType.NC, number="6"),
-                 IO("GND", IOType.GROUND, number="8")],
-            value="RJ45 Gigabit (avec magnétiques intégrés)",
-            footprint="RJ45_Amphenol_RJHSE-5080",
-            mpns=["RJHSE-5080"],
-        )
-
-
-class MicroUSB_Debug(Component):
-    ref_prefix = "J"
-
-    def __init__(self):
-        super().__init__(
-            ios=[IO("VBUS", IOType.POWER, number="1"), IO("DM", IOType.PASSIVE, number="2"),
-                 IO("DP", IOType.PASSIVE, number="3"), IO("GND", IOType.GROUND, number="5")],
-            value="Micro-USB debug (FTDI)",
-            footprint="USB_Micro-B_Molex_105017",
-            mpns=["105017-0001"],
-        )
-
-
-class USB_C_DFP(Component):
-    ref_prefix = "J"
-
-    def __init__(self):
-        super().__init__(
-            ios=[IO("VBUS", IOType.POWER, number="A4"), IO("CC", IOType.NC, number="A5"),
-                 IO("D2P", IOType.PASSIVE, number="A6"), IO("D2M", IOType.PASSIVE, number="A7"),
-                 IO("GND", IOType.GROUND, number="B12")],
-            value="USB-C DFP host",
-            footprint="USB_C_Receptacle_GCT_USB4085",
-            mpns=["USB4085-GF-A"],
-        )
-
-
-class MicroHDMI(Component):
-    ref_prefix = "J"
-
-    def __init__(self):
-        super().__init__(
-            ios=[IO("TMDS2P", IOType.PASSIVE, number="1"), IO("TMDS2M", IOType.PASSIVE, number="3"),
-                 IO("TMDS0P", IOType.NC, number="7"), IO("TMDS0M", IOType.NC, number="9"),
-                 IO("HPD", IOType.PASSIVE, number="13"), IO("GND", IOType.GROUND, number="17")],
-            value="Micro-HDMI",
-            footprint="HDMI_Micro_Amphenol_10132328",
-            mpns=["10132328-3012LF"],
-        )
+            ios=[IO("TMDS_D2_P", IOType.PASSIVE, number="1"), IO("TMDS_D2_N", IOType.PASSIVE, number="2"),
+                 IO("TMDS_D1_P", IOType.PASSIVE, number="4"), IO("TMDS_D1_N", IOType.PASSIVE, number="5"),
+                 IO("TMDS_D0_P", IOType.PASSIVE, number="7"), IO("TMDS_D0_N", IOType.PASSIVE, number="8"),
+                 IO("TMDS_CLK_P", IOType.PASSIVE, number="10"), IO("TMDS_CLK_N", IOType.PASSIVE, number="11"),
+                 IO("HPD", IOType.PASSIVE, number="13"), IO("CEC", IOType.PASSIVE, number="14"),
+                 IO("SCL", IOType.PASSIVE, number="15"), IO("SDA", IOType.PASSIVE, number="16"),
+                 IO("GND", IOType.GROUND, number="17"), IO("PWR", IOType.POWER, number="19")],
+            value="HDMI micro Molex 467651001", footprint="HDMI-Micro-D_Molex_467651001",
+            mpns=["467651001"])
 
 
 class MiniDP(Component):
@@ -117,28 +111,43 @@ class MiniDP(Component):
 
     def __init__(self):
         super().__init__(
-            ios=[IO("ML0P", IOType.PASSIVE, number="1"), IO("ML0M", IOType.PASSIVE, number="2"),
-                 IO("HPD", IOType.NC, number="18"), IO("GND", IOType.GROUND, number="20")],
-            value="Mini DisplayPort",
-            footprint="MiniDP_Molex_472460001",
-            mpns=["472460001"],
-        )
+            ios=[IO("ML0_P", IOType.PASSIVE, number="1"), IO("ML0_N", IOType.PASSIVE, number="2"),
+                 IO("ML1_P", IOType.PASSIVE, number="4"), IO("ML1_N", IOType.PASSIVE, number="5"),
+                 IO("ML2_P", IOType.PASSIVE, number="7"), IO("ML2_N", IOType.PASSIVE, number="8"),
+                 IO("ML3_P", IOType.PASSIVE, number="10"), IO("ML3_N", IOType.PASSIVE, number="11"),
+                 IO("AUX_P", IOType.NC, number="13"), IO("AUX_N", IOType.NC, number="14"),
+                 IO("HPD", IOType.PASSIVE, number="18"), IO("GND", IOType.GROUND, number="20")],
+            value="Mini-DP TE 2129320-3", footprint="DisplayPort-Mini_TE_2129320-3",
+            mpns=["2129320-3"])
 
 
 class FFC_50P_CSI(Component):
     ref_prefix = "J"
 
-    def __init__(self, n=1):
+    def __init__(self, n, mpn):
         super().__init__(
-            ios=[IO("V3V3", IOType.POWER, number="1"),
-                 IO("CSI_D0P", IOType.PASSIVE, number="4"), IO("CSI_D0M", IOType.PASSIVE, number="5"),
-                 IO("CSI_D1P", IOType.NC, number="7"), IO("CSI_D1M", IOType.NC, number="8"),
-                 IO("I2C_SDA", IOType.PASSIVE, number="10"), IO("I2C_SCL", IOType.PASSIVE, number="12"),
+            ios=[IO("3V3_FFC", IOType.POWER, number="1"),
+                 IO("CLK_P", IOType.PASSIVE, number="4"), IO("CLK_N", IOType.PASSIVE, number="5"),
+                 IO("D0_P", IOType.PASSIVE, number="7"), IO("D0_N", IOType.PASSIVE, number="8"),
+                 IO("D1_P", IOType.PASSIVE, number="10"), IO("D1_N", IOType.PASSIVE, number="11"),
+                 IO("I2C_SDA", IOType.PASSIVE, number="14"), IO("I2C_SCL", IOType.PASSIVE, number="15"),
+                 IO("VSYNC", IOType.NC, number="20"),
                  IO("GND", IOType.GROUND, number="50")],
-            value=f"FFC 50P caméra CSI-{n}",
-            footprint="FFC_50P_0.5mm",
-            mpns=["FH34-50S-0.5SH"],
-        )
+            value=f"FFC 50P Würth {mpn}", footprint="Conn_FFC_WE_68715014x22", mpns=[mpn])
+
+
+class RJ45_Bel(Component):
+    ref_prefix = "J"
+
+    def __init__(self):
+        super().__init__(
+            ios=[IO("TRD0_P", IOType.PASSIVE, number="1"), IO("TRD0_N", IOType.PASSIVE, number="2"),
+                 IO("TRD1_P", IOType.PASSIVE, number="3"), IO("TRD1_N", IOType.PASSIVE, number="6"),
+                 IO("TRD2_P", IOType.PASSIVE, number="4"), IO("TRD2_N", IOType.PASSIVE, number="5"),
+                 IO("TRD3_P", IOType.PASSIVE, number="7"), IO("TRD3_N", IOType.PASSIVE, number="8"),
+                 IO("LED0", IOType.PASSIVE, number="9"), IO("LED1", IOType.PASSIVE, number="10"),
+                 IO("GND", IOType.GROUND, number="11")],
+            value="RJ45 Bel SI-51005-F", footprint="RJ45_Bel_SI-51005-F", mpns=["SI-51005-F"])
 
 
 class M2_KeyM(Component):
@@ -146,26 +155,172 @@ class M2_KeyM(Component):
 
     def __init__(self):
         super().__init__(
-            ios=[IO("PCIE_TXP", IOType.PASSIVE, number="42"), IO("PCIE_TXM", IOType.PASSIVE, number="44"),
-                 IO("V3V3", IOType.POWER, number="3"), IO("GND", IOType.GROUND, number="2")],
-            value="M.2 key M (PCIe x4)",
-            footprint="M2_KeyM_Connector",
-            mpns=["10134594-10011E"],
-        )
+            ios=[IO("CLK_P", IOType.PASSIVE, number="31"), IO("CLK_N", IOType.PASSIVE, number="32"),
+                 IO("RX0_P", IOType.PASSIVE, number="42"), IO("RX0_N", IOType.PASSIVE, number="44"),
+                 IO("TX0_P", IOType.PASSIVE, number="48"), IO("TX0_N", IOType.PASSIVE, number="50"),
+                 IO("RX1_P", IOType.PASSIVE, number="54"), IO("RX1_N", IOType.PASSIVE, number="56"),
+                 IO("TX1_P", IOType.PASSIVE, number="60"), IO("TX1_N", IOType.PASSIVE, number="62"),
+                 IO("RX2_P", IOType.PASSIVE, number="66"), IO("RX2_N", IOType.PASSIVE, number="68"),
+                 IO("TX2_P", IOType.PASSIVE, number="72"), IO("TX2_N", IOType.PASSIVE, number="74"),
+                 IO("RX3_P", IOType.PASSIVE, number="78"), IO("RX3_N", IOType.PASSIVE, number="80"),
+                 IO("TX3_P", IOType.PASSIVE, number="84"), IO("TX3_N", IOType.PASSIVE, number="86"),
+                 IO("RST_N", IOType.PASSIVE, number="22"), IO("CLKREQ_N", IOType.PASSIVE, number="24"),
+                 IO("ALERT", IOType.PASSIVE, number="70"),
+                 IO("3V3", IOType.POWER, number="3"), IO("GND", IOType.GROUND, number="2")],
+            value="M.2 key M Amphenol MDT580M01001", footprint="Bus_M.2_MDT580M01001",
+            mpns=["MDT580M01001"])
 
 
-class EEPROM_ID(Component):
-    """EEPROM AT24CS01 pour l'ID/SN de la carte (feuille ID Serial upstream)."""
+class USB_MicroB(Component):
+    ref_prefix = "J"
+
+    def __init__(self, role):
+        super().__init__(
+            ios=[IO("VBUS", IOType.POWER, number="1"), IO("D_N", IOType.PASSIVE, number="2"),
+                 IO("D_P", IOType.PASSIVE, number="3"), IO("ID", IOType.NC, number="4"),
+                 IO("GND", IOType.GROUND, number="5")],
+            value=f"Micro-USB Molex 473460001 ({role})", footprint="USB-Micro-B_Molex_473460001",
+            mpns=["473460001"])
+
+
+class USB_C_DFP(Component):
+    ref_prefix = "J"
+
+    def __init__(self):
+        super().__init__(
+            ios=[IO("VBUS", IOType.POWER, number="A4"), IO("CC1", IOType.PASSIVE, number="A5"),
+                 IO("CC2", IOType.PASSIVE, number="B5"),
+                 IO("D2_P", IOType.PASSIVE, number="A6"), IO("D2_N", IOType.PASSIVE, number="A7"),
+                 IO("RX1_P", IOType.PASSIVE, number="A2"), IO("RX1_N", IOType.PASSIVE, number="A3"),
+                 IO("TX1_P", IOType.PASSIVE, number="B10"), IO("TX1_N", IOType.PASSIVE, number="B11"),
+                 IO("RX2_P", IOType.NC, number="B2"), IO("RX2_N", IOType.NC, number="B3"),
+                 IO("TX2_P", IOType.NC, number="A10"), IO("TX2_N", IOType.NC, number="A11"),
+                 IO("SBU", IOType.NC, number="B8"),
+                 IO("GND", IOType.GROUND, number="B12")],
+            value="USB-C Würth 632723300011", footprint="USB-C_WE_632723300011",
+            mpns=["632723300011"])
+
+
+class JST_SH_1x4(Component):
+    ref_prefix = "J"
+
+    def __init__(self, n):
+        super().__init__(
+            ios=[IO("VCC", IOType.POWER, number="1"), IO("TX", IOType.PASSIVE, number="2"),
+                 IO("RX", IOType.PASSIVE, number="3"), IO("GND", IOType.GROUND, number="4")],
+            value=f"JST SH 1x4 #{n}", footprint="Conn_JST_SH_1x4_SM04B-SRSS-TB",
+            mpns=["SM04B-SRSS-TB(LF)(SN)"])
+
+
+# ---------- Circuits intégrés (MPN réels upstream) ----------
+
+class PCA9547(Component):
+    """Mux I2C 4 canaux pour les caméras (feuille CSI)."""
     ref_prefix = "U"
 
     def __init__(self):
         super().__init__(
             ios=[IO("SDA", IOType.PASSIVE, number="1"), IO("SCL", IOType.PASSIVE, number="2"),
-                 IO("GND", IOType.GROUND, number="3"), IO("VCC", IOType.POWER, number="5")],
-            value="AT24CS01",
-            footprint="SOT-23-5",
-            mpns=["AT24CS01-ST"],
-        )
+                 IO("RESET", IOType.PASSIVE, number="3"), IO("VCC", IOType.POWER, number="4"),
+                 IO("GND", IOType.GROUND, number="5"),
+                 IO("CAM0_SDA", IOType.PASSIVE, number="10"), IO("CAM0_SCL", IOType.PASSIVE, number="11"),
+                 IO("CAM1_SDA", IOType.PASSIVE, number="12"), IO("CAM1_SCL", IOType.PASSIVE, number="13")],
+            value="PCA9547", footprint="VQFN-24", mpns=["PCA9547BS,118"])
+
+
+class MAX3051(Component):
+    """Émetteur-récepteur CAN (feuille Interfaces)."""
+    ref_prefix = "U"
+
+    def __init__(self):
+        super().__init__(
+            ios=[IO("TXD", IOType.INPUT, number="1"), IO("RXD", IOType.OUTPUT, number="2"),
+                 IO("GND", IOType.GROUND, number="3"), IO("VCC", IOType.POWER, number="4"),
+                 IO("CANH", IOType.PASSIVE, number="5"), IO("CANL", IOType.PASSIVE, number="6"),
+                 IO("RS", IOType.PASSIVE, number="8")],
+            value="MAX3051EKA", footprint="SOT-23-8", mpns=["MAX3051EKA"])
+
+
+class FT232R(Component):
+    """USB-UART debug (feuille USB-debug)."""
+    ref_prefix = "U"
+
+    def __init__(self):
+        super().__init__(
+            ios=[IO("TXD", IOType.OUTPUT, number="1"), IO("RXD", IOType.INPUT, number="2"),
+                 IO("USB_D_P", IOType.PASSIVE, number="10"), IO("USB_D_N", IOType.PASSIVE, number="11"),
+                 IO("VCC", IOType.POWER, number="20"), IO("GND", IOType.GROUND, number="21")],
+            value="FT232RQ", footprint="QFN-32", mpns=["FT232RQ-REEL"])
+
+
+class LM62440(Component):
+    """Buck 5 V (feuille Supply)."""
+    ref_prefix = "U"
+
+    def __init__(self):
+        super().__init__(
+            ios=[IO("VIN", IOType.POWER, number="1"), IO("EN", IOType.PASSIVE, number="2"),
+                 IO("SW", IOType.PASSIVE, number="3"), IO("FB", IOType.PASSIVE, number="4"),
+                 IO("PG", IOType.PASSIVE, number="5"), IO("GND", IOType.GROUND, number="6")],
+            value="LM62440-Q1 buck 5V", footprint="VQFN-HR-14", mpns=["LMQ62440BPPQRJRRQ1"])
+
+
+class LM3671(Component):
+    """Buck 3,3 V (feuille Supply, x2 upstream)."""
+    ref_prefix = "U"
+
+    def __init__(self, n):
+        super().__init__(
+            ios=[IO("VIN", IOType.POWER, number="1"), IO("SW", IOType.PASSIVE, number="2"),
+                 IO("FB", IOType.PASSIVE, number="3"), IO("GND", IOType.GROUND, number="4"),
+                 IO("EN", IOType.PASSIVE, number="5")],
+            value=f"LM3671MF-3.3 #{n}", footprint="SOT-23-5", mpns=["LM3671MF-3.3/NOPB"])
+
+
+class TPS7A0518(Component):
+    """LDO 1,8 V (feuille USB-debug)."""
+    ref_prefix = "U"
+
+    def __init__(self):
+        super().__init__(
+            ios=[IO("VIN", IOType.POWER, number="1"), IO("GND", IOType.GROUND, number="2"),
+                 IO("EN", IOType.PASSIVE, number="3"), IO("VOUT", IOType.POWER, number="5")],
+            value="TPS7A0518PDBVT", footprint="SOT-23-5", mpns=["TPS7A0518PDBVT"])
+
+
+class SIC477(Component):
+    """Load switch 5 V (feuille Supply)."""
+    ref_prefix = "U"
+
+    def __init__(self):
+        super().__init__(
+            ios=[IO("VIN", IOType.POWER, number="1"), IO("VOUT", IOType.POWER, number="2"),
+                 IO("EN", IOType.NC, number="3"), IO("GND", IOType.GROUND, number="4")],
+            value="SIC477ED-T1-GE3", footprint="SIC47XED-T1-GE3", mpns=["SIC477ED-T1-GE3"])
+
+
+class NCP380(Component):
+    """Power-good / séquence (feuille USB-debug, x2 upstream)."""
+    ref_prefix = "U"
+
+    def __init__(self, n):
+        super().__init__(
+            ios=[IO("VIN", IOType.POWER, number="1"), IO("GND", IOType.GROUND, number="2"),
+                 IO("EN", IOType.NC, number="3"), IO("PG", IOType.NC, number="4"),
+                 IO("RST", IOType.NC, number="5"), IO("CT", IOType.NC, number="6")],
+            value=f"NCP380LSNAJAAT1G #{n}", footprint="SOT-23-6", mpns=["NCP380LSNAJAAT1G"])
+
+
+class AT24CS01(Component):
+    """EEPROM ID/SN (feuille ID Serial)."""
+    ref_prefix = "U"
+
+    def __init__(self):
+        super().__init__(
+            ios=[IO("SDA", IOType.PASSIVE, number="3"), IO("SCL", IOType.PASSIVE, number="1"),
+                 IO("WP", IOType.NC, number="5"), IO("GND", IOType.GROUND, number="2"),
+                 IO("VCC", IOType.POWER, number="4")],
+            value="AT24CS01", footprint="SOT-23-5", mpns=["AT24CS01-ST"])
 
 
 class RTC_Battery(Component):
@@ -174,230 +329,476 @@ class RTC_Battery(Component):
     def __init__(self):
         super().__init__(
             ios=[IO("VBAT", IOType.POWER, number="1"), IO("GND", IOType.GROUND, number="2")],
-            value="Pile RTC CR2032",
-            footprint="BatteryHolder_CR2032",
-            mpns=["BS-1220"],
-        )
+            value="Porte-pile RTC MS621FE", footprint="MS621FE-FL11E", mpns=["MS621FE-FL11E"])
 
 
-class DC_Jack_Wide(Component):
-    ref_prefix = "J"
+class Fuse_1A25(Component):
+    ref_prefix = "F"
 
     def __init__(self):
         super().__init__(
-            ios=[IO("VIN", IOType.POWER, number="1"), IO("GND", IOType.GROUND, number="2")],
-            value="Jack DC 6-36V",
-            footprint="DC_Jack_5.5x2.1",
-            mpns=["PJ-002AH-SMT"],
-        )
+            ios=[IO("IN", IOType.PASSIVE, number="1"), IO("OUT", IOType.PASSIVE, number="2")],
+            value="Fusible 1,25A 0603", footprint="F_0603", mpns=["04671.25NR"])
+
+
+class TPD8S009(Component):
+    """ESD USB 8 canaux (feuilles Display/USB-debug)."""
+    ref_prefix = "U"
+
+    def __init__(self):
+        super().__init__(
+            ios=[IO("I/O1", IOType.NC, number="1"), IO("I/O2", IOType.NC, number="2"),
+                 IO("GND", IOType.GROUND, number="8"), IO("VCC", IOType.POWER, number="15")],
+            value="TPD8S009DSMR", footprint="R-PDSO-N15", mpns=["TPD8S009DSMR"])
+
+
+class BLM18SG(Component):
+    """Perle ferrite 120R (feuilles Display/USB-debug)."""
+    ref_prefix = "L"
+
+    def __init__(self):
+        super().__init__(
+            ios=[IO("IN", IOType.PASSIVE, number="1"), IO("OUT", IOType.PASSIVE, number="2")],
+            value="FB 120R BLM18SG", footprint="FB_0603", mpns=["BLM18SG121TN1D"])
+
+
+class LED_G(Component):
+    ref_prefix = "D"
+
+    def __init__(self, n):
+        super().__init__(
+            ios=[IO("A", IOType.PASSIVE, number="1"), IO("K", IOType.PASSIVE, number="2")],
+            value=f"LED verte #{n}", footprint="LED_0603_G", mpns=["LG L29K-G2J1-24-Z"])
+
+
+class BSS138(Component):
+    """MOSFET N canal (level shifters / power, feuilles CSI/Display/SoM/USB)."""
+    ref_prefix = "T"
+
+    def __init__(self, n):
+        super().__init__(
+            ios=[IO("G", IOType.PASSIVE, number="1"), IO("S", IOType.PASSIVE, number="2"),
+                 IO("D", IOType.PASSIVE, number="3")],
+            value=f"BSS138PW #{n}", footprint="SC70-3", mpns=["BSS138PW"])
+
+
+class TagConnect(Component):
+    ref_prefix = "TP"
+
+    def __init__(self):
+        super().__init__(
+            ios=[IO(f"P{i}", IOType.NC, number=str(i)) for i in range(1, 7)],
+            value="Tag-Connect TC2030 (SWD)", footprint="Tag-Connect_TC2030-IDC-NL_2x3",
+            mpns=["TC2030-IDC-NL"])
+
+
+class Spacer(Component):
+    ref_prefix = "SP"
+
+    def __init__(self):
+        super().__init__(
+            ios=[IO("PAD", IOType.GROUND, number="1")],
+            value="Entretoise 3,7mm H4mm", footprint="Spacer_Drill3.7mm_H4mm", mpns=["9774040151R"])
 
 
 # ---------- 1. Schéma ----------
 sch = new_schematic("jetson_nano_baseboard")
-vin = sch.net("VIN")          # 6-36 VDC entrant
-v5 = sch.net("5V")
-v3v3 = sch.net("3V3")
-vbat = sch.net("RTC_VBAT")
+
+# rails (noms upstream)
+vin = sch.net("VIN")            # 6-36 VDC jack
+v5 = sch.net("5V0_SYS")
+v3v3 = sch.net("3V3_SYS")
+v1v8 = sch.net("1V8_SYS")
 gnd = sch.net("GND")
-usb_dp = sch.net("USB_DP")
-usb_dm = sch.net("USB_DM")
-hdmi_p = sch.net("HDMI_TMDS2_P")
-hdmi_m = sch.net("HDMI_TMDS2_M")
-dp_p = sch.net("DP_ML0_P")
-dp_m = sch.net("DP_ML0_M")
-eth_txp = sch.net("ETH_TXP")
-eth_txm = sch.net("ETH_TXM")
-pcie_txp = sch.net("PCIE_TXP")
-pcie_txm = sch.net("PCIE_TXM")
-csi0_p = sch.net("CSI0_D0P")
-csi0_m = sch.net("CSI0_D0M")
-i2c_sda = sch.net("I2C_SDA")
-i2c_scl = sch.net("I2C_SCL")
+egn = sch.net("EGND")
+# contrôle alim
+pwr_en = sch.net("PWR_EN")
+pwr_good = sch.net("PWR_GOOD")
+reset = sch.net("~RESET")
+recovery = sch.net("#RECOVERY")
+# USB
+otg_p, otg_n = sch.net("OTG_USB_D_P"), sch.net("OTG_USB_D_N")
+usb1_p, usb1_n = sch.net("USB1_D_P"), sch.net("USB1_D_N")
+usbss_rx6_p, usbss_rx6_n = sch.net("USBSS_RX6_P"), sch.net("USBSS_RX6_N")
+usbss_tx6_p, usbss_tx6_n = sch.net("USBSS_TX6_P"), sch.net("USBSS_TX6_N")
+usbc_vbus = sch.net("USBC_VBUS")
+cc1, cc2 = sch.net("CC1"), sch.net("CC2")
+# UART / debug
+uart_tx, uart_rx = sch.net("UART1_TX"), sch.net("UART1_RX")
+# CAN
+can_txd, can_rxd = sch.net("CAN_TXD"), sch.net("CAN_RXD")
+canh, canl = sch.net("CANH"), sch.net("CANL")
+# Ethernet
+enet = {f"TRD{i}_{s}": sch.net(f"ENET_TRD{i}_{s}") for i in range(4) for s in ("P", "N")}
+enet_led0, enet_led1 = sch.net("ENET_LED0"), sch.net("ENET_LED1")
+# PCIe x4 vers M.2
+pcie_clk = {s: sch.net(f"PCIE0_CLK_{s}") for s in ("P", "N")}
+pcie = {f"{d}{i}_{s}": sch.net(f"PCIE0_{d}{i}_{s}") for d in ("RX", "TX") for i in range(4) for s in ("P", "N")}
+pex_rst, pex_clkreq, m2_alert = sch.net("PEX_L0_RST_N"), sch.net("PEX_L0_CLKREQ_N"), sch.net("M2_ALERT")
+# vidéo
+tmds = {f"D{i}_{s}": sch.net(f"TMDS_D{i}_{s}") for i in range(3) for s in ("P", "N")}
+tmds_clk = {s: sch.net(f"TMDS_CLK_{s}") for s in ("P", "N")}
+tmds_hpd, tmds_cec = sch.net("TMDS_HPD"), sch.net("TMDS_CEC")
+tmds_scl, tmds_sda = sch.net("TMDS_SCL"), sch.net("TMDS_SDA")
+ml = {f"LANE{i}_{s}": sch.net(f"ML_C_LANE{i}_{s}") for i in range(4) for s in ("P", "N")}
+dp_hpd, dp_cec = sch.net("DP_HPD"), sch.net("DP_CEC")
+# CSI (2 FFC 50P, bus A et B upstream; on modélise A et B + I2C caméra)
+csi_a = {f"CLK_{s}": sch.net(f"CSI_A_CLK_{s}") for s in ("P", "N")}
+csi_a.update({f"D{i}_{s}": sch.net(f"CSI_A_D{i}_{s}") for i in range(2) for s in ("P", "N")})
+csi_b = {f"CLK_{s}": sch.net(f"CSI_B_CLK_{s}") for s in ("P", "N")}
+csi_b.update({f"D{i}_{s}": sch.net(f"CSI_B_D{i}_{s}") for i in range(2) for s in ("P", "N")})
+cam_i2c_sda, cam_i2c_scl = sch.net("CAM_I2C_SDA"), sch.net("CAM_I2C_SCL")
+cam0_sda, cam0_scl = sch.net("CAM0_SDA"), sch.net("CAM0_SCL")
+cam1_sda, cam1_scl = sch.net("CAM1_SDA"), sch.net("CAM1_SCL")
+i2c_mux_rst = sch.net("I2C_MUX_RESET")
+# I2C générique + EEPROM
+i2c1_sda, i2c1_scl = sch.net("I2C1_SDA"), sch.net("I2C1_SCL")
+gen0_sda, gen0_scl = sch.net("GEN0_SDA"), sch.net("GEN0_SCL")
+# divers
+usr_button, usr_led = sch.net("USR_BUTTON"), sch.net("USR_LED")
+fan_pwm, fan_tach = sch.net("FAN_PWM"), sch.net("FAN_TACH")
+vdd_mod, pmic_bbat = sch.net("VDD_MOD"), sch.net("PMIC_BBAT")
 
-J1 = SODIMM_260P()
-J1.VIN = v5
+# --- SoM ---
+J15 = SODIMM_260P()
+J15.VIN = vin
+J15.GND = gnd
+J15.VDD_MOD = vdd_mod
+J15.PMIC_BBAT = pmic_bbat
+J15.PWR_EN = pwr_en
+J15.PWR_GOOD = pwr_good
+J15.RESET_N = reset
+J15.RECOVERY_N = recovery
+J15.FAN_PWM = fan_pwm
+J15.FAN_TACH = fan_tach
+J15.UART1_TX = uart_tx
+J15.UART1_RX = uart_rx
+J15.OTG_USB_D_P = otg_p
+J15.OTG_USB_D_N = otg_n
+J15.USB1_D_P = usb1_p
+J15.USB1_D_N = usb1_n
+for i in range(4):
+    setattr(J15, f"ENET_TRD{i}_P", enet[f"TRD{i}_P"])
+    setattr(J15, f"ENET_TRD{i}_N", enet[f"TRD{i}_N"])
+J15.CAN_TXD = can_txd
+J15.CAN_RXD = can_rxd
+J15.I2C1_SDA = i2c1_sda
+J15.I2C1_SCL = i2c1_scl
+J15.GEN0_SDA = gen0_sda
+J15.GEN0_SCL = gen0_scl
+for s in ("P", "N"):
+    setattr(J15, f"PCIE0_CLK_{s}", pcie_clk[s])
+for d in ("RX", "TX"):
+    for i in range(4):
+        for s in ("P", "N"):
+            setattr(J15, f"PCIE0_{d}{i}_{s}", pcie[f"{d}{i}_{s}"])
+setattr(J15, "PEX_L0_RST_N", pex_rst)
+setattr(J15, "PEX_L0_CLKREQ_N", pex_clkreq)
+for s in ("P", "N"):
+    setattr(J15, f"USBSS_RX6_{s}", usbss_rx6_p if s == "P" else usbss_rx6_n)
+    setattr(J15, f"USBSS_TX6_{s}", usbss_tx6_p if s == "P" else usbss_tx6_n)
+for i in range(3):
+    for s in ("P", "N"):
+        setattr(J15, f"TMDS_D{i}_{s}", tmds[f"D{i}_{s}"])
+for s in ("P", "N"):
+    setattr(J15, f"TMDS_CLK_{s}", tmds_clk[s])
+setattr(J15, "TMDS_HPD", tmds_hpd)
+setattr(J15, "TMDS_CEC", tmds_cec)
+for i in range(4):
+    for s in ("P", "N"):
+        setattr(J15, f"ML_C_LANE{i}_{s}", ml[f"LANE{i}_{s}"])
+setattr(J15, "DP_HPD", dp_hpd)
+setattr(J15, "DP_CEC", dp_cec)
+for s in ("P", "N"):
+    setattr(J15, f"CSI_A_CLK_{s}", csi_a[f"CLK_{s}"])
+    setattr(J15, f"CSI_B_CLK_{s}", csi_b[f"CLK_{s}"])
+for i in range(2):
+    for s in ("P", "N"):
+        setattr(J15, f"CSI_A_D{i}_{s}", csi_a[f"D{i}_{s}"])
+        setattr(J15, f"CSI_B_D{i}_{s}", csi_b[f"D{i}_{s}"])
+setattr(J15, "USR_BUTTON", usr_button)
+setattr(J15, "USR_LED", usr_led)
+
+# --- Display ---
+J1 = HDMI_Micro()
+for i in range(3):
+    for s in ("P", "N"):
+        setattr(J1, f"TMDS_D{i}_{s}", tmds[f"D{i}_{s}"])
+for s in ("P", "N"):
+    setattr(J1, f"TMDS_CLK_{s}", tmds_clk[s])
+J1.HPD = tmds_hpd
+J1.CEC = tmds_cec
+J1.SCL = tmds_scl
+J1.SDA = tmds_sda
 J1.GND = gnd
-J1.USB_DP = usb_dp
-J1.USB_DM = usb_dm
-J1.HDMI_TMDS_P = hdmi_p
-J1.HDMI_TMDS_M = hdmi_m
-J1.DP_ML_P = dp_p
-J1.DP_ML_M = dp_m
-J1.ETH_TXP = eth_txp
-J1.ETH_TXM = eth_txm
-J1.PCIE_TXP = pcie_txp
-J1.PCIE_TXM = pcie_txm
-J1.CSI0_D0P = csi0_p
-J1.CSI0_D0M = csi0_m
-J1.I2C_SDA = i2c_sda
-J1.I2C_SCL = i2c_scl
-J1.RTC_VCC = vbat
+J1.PWR = v5
 
-J2 = RJ45_GbE()
-J2.TXP = eth_txp; J2.TXM = eth_txm; J2.GND = gnd
+J2 = MiniDP()
+for i in range(4):
+    for s in ("P", "N"):
+        setattr(J2, f"ML{i}_{s}", ml[f"LANE{i}_{s}"])
+J2.HPD = dp_hpd
+J2.GND = gnd
 
-J3 = MicroUSB_Debug()
-J3.VBUS = v5; J3.DP = usb_dp; J3.DM = usb_dm; J3.GND = gnd
+# --- CSI : 2 FFC 50P Würth ---
+J6 = FFC_50P_CSI("A", "68715014522")
+setattr(J6, "3V3_FFC", v3v3)
+for s in ("P", "N"):
+    setattr(J6, f"CLK_{s}", csi_a[f"CLK_{s}"])
+for i in range(2):
+    for s in ("P", "N"):
+        setattr(J6, f"D{i}_{s}", csi_a[f"D{i}_{s}"])
+J6.I2C_SDA = cam_i2c_sda
+J6.I2C_SCL = cam_i2c_scl
+J6.GND = gnd
 
-J4 = USB_C_DFP()
-J4.VBUS = v5; J4.D2P = usb_dp; J4.D2M = usb_dm; J4.GND = gnd
+J7 = FFC_50P_CSI("B", "68715014022")
+setattr(J7, "3V3_FFC", v3v3)
+for s in ("P", "N"):
+    setattr(J7, f"CLK_{s}", csi_b[f"CLK_{s}"])
+for i in range(2):
+    for s in ("P", "N"):
+        setattr(J7, f"D{i}_{s}", csi_b[f"D{i}_{s}"])
+J7.I2C_SDA = cam_i2c_sda
+J7.I2C_SCL = cam_i2c_scl
+J7.GND = gnd
 
-J5 = MicroHDMI()
-J5.TMDS2P = hdmi_p; J5.TMDS2M = hdmi_m; J5.GND = gnd
+U4 = PCA9547()
+U4.SDA = cam_i2c_sda
+U4.SCL = cam_i2c_scl
+U4.RESET = i2c_mux_rst
+U4.VCC = v3v3
+U4.GND = gnd
+U4.CAM0_SDA = cam0_sda
+U4.CAM0_SCL = cam0_scl
+U4.CAM1_SDA = cam1_sda
+U4.CAM1_SCL = cam1_scl
 
-J6 = MiniDP()
-J6.ML0P = dp_p; J6.ML0M = dp_m; J6.GND = gnd
+# --- Interfaces ---
+J3 = RJ45_Bel()
+for i in range(4):
+    for s in ("P", "N"):
+        setattr(J3, f"TRD{i}_{s}", enet[f"TRD{i}_{s}"])
+J3.LED0 = enet_led0
+J3.LED1 = enet_led1
+J3.GND = egn
 
-J7 = FFC_50P_CSI(1)
-J7.V3V3 = v3v3; J7.CSI_D0P = csi0_p; J7.CSI_D0M = csi0_m
-J7.I2C_SDA = i2c_sda; J7.I2C_SCL = i2c_scl; J7.GND = gnd
+J8 = M2_KeyM()
+for s in ("P", "N"):
+    setattr(J8, f"CLK_{s}", pcie_clk[s])
+for d in ("RX", "TX"):
+    for i in range(4):
+        for s in ("P", "N"):
+            setattr(J8, f"{d}{i}_{s}", pcie[f"{d}{i}_{s}"])
+setattr(J8, "RST_N", pex_rst)
+setattr(J8, "CLKREQ_N", pex_clkreq)
+J8.ALERT = m2_alert
+setattr(J8, "3V3", v3v3)
+J8.GND = gnd
 
-J8 = FFC_50P_CSI(2)
-J8.V3V3 = v3v3; J8.CSI_D0P = csi0_p; J8.CSI_D0M = csi0_m
-J8.I2C_SDA = i2c_sda; J8.I2C_SCL = i2c_scl; J8.GND = gnd
+U7 = MAX3051()
+U7.TXD = can_txd
+U7.RXD = can_rxd
+U7.CANH = canh
+U7.CANL = canl
+U7.RS = gnd
+U7.VCC = v3v3
+U7.GND = gnd
 
-J9 = M2_KeyM()
-J9.PCIE_TXP = pcie_txp; J9.PCIE_TXM = pcie_txm; J9.V3V3 = v3v3; J9.GND = gnd
+J13 = JST_SH_1x4(1)
+J13.VCC = v3v3
+J13.TX = uart_tx
+J13.RX = uart_rx
+J13.GND = gnd
 
-U1 = EEPROM_ID()
-U1.SDA = i2c_sda; U1.SCL = i2c_scl; U1.VCC = v3v3; U1.GND = gnd
+J14 = JST_SH_1x4(2)
+J14.VCC = v3v3
+J14.TX = gen0_sda
+J14.RX = gen0_scl
+J14.GND = gnd
+
+# --- USB-debug ---
+J5 = USB_MicroB("OTG")
+J5.VBUS = v5
+J5.D_P = otg_p
+J5.D_N = otg_n
+J5.GND = gnd
+
+dbg_p, dbg_n = sch.net("DBG_USB_D_P"), sch.net("DBG_USB_D_N")
+J9 = USB_MicroB("debug")
+J9.VBUS = v5
+J9.D_P = dbg_p
+J9.D_N = dbg_n
+J9.GND = gnd
+
+IC5 = FT232R()
+IC5.TXD = uart_rx
+IC5.RXD = uart_tx
+IC5.USB_D_P = dbg_p
+IC5.USB_D_N = dbg_n
+IC5.VCC = v3v3
+IC5.GND = gnd
+
+J11 = USB_C_DFP()
+J11.VBUS = usbc_vbus
+J11.CC1 = cc1
+J11.CC2 = cc2
+J11.D2_P = usb1_p
+J11.D2_N = usb1_n
+setattr(J11, "RX1_P", sch.net("C_USBSS_RX1_P"))
+setattr(J11, "RX1_N", sch.net("C_USBSS_RX1_N"))
+setattr(J11, "TX1_P", sch.net("C_USBSS_TX1_P"))
+setattr(J11, "TX1_N", sch.net("C_USBSS_TX1_N"))
+for s in ("P", "N"):
+    setattr(J11, f"RX6_{s}", usbss_rx6_p if s == "P" else usbss_rx6_n)
+    setattr(J11, f"TX6_{s}", usbss_tx6_p if s == "P" else usbss_tx6_n)
+J11.GND = gnd
+
+# --- Supply : 6-36V -> 5V buck -> 3V3 buck x2 + 1V8 LDO + load switch + séquence ---
+F4 = Fuse_1A25()
+F4.IN = vin
+F4.OUT = sch.net("VIN_PROT")
+
+U2 = LM62440()
+U2.VIN = sch.net("VIN_PROT")
+U2.EN = pwr_en
+U2.RS = sch.net("VIN_PROT")
+U2.SW = sch.net("5V_SW")
+U2.FB = sch.net("5V_FB")
+U2.PG = pwr_good
+U2.GND = gnd
+
+U6 = SIC477()
+U6.VIN = v5
+U6.VOUT = v5
+U6.EN = sch.net("5V_EN")
+U6.GND = gnd
+
+U1 = LM3671(1)
+U1.VIN = v5
+U1.SW = sch.net("3V3_SW")
+U1.FB = sch.net("3V3_FB")
+U1.EN = sch.net("3V3_EN")
+U1.GND = gnd
+
+U5 = LM3671(2)
+U5.VIN = v5
+U5.SW = sch.net("3V3_SW")
+U5.FB = sch.net("3V3_FB")
+U5.EN = sch.net("3V3_EN")
+U5.GND = gnd
+
+IC15 = TPS7A0518()
+IC15.VIN = v3v3
+IC15.VOUT = v1v8
+IC15.EN = sch.net("3V3_EN")
+IC15.GND = gnd
+
+IC1 = NCP380(1)
+IC1.VIN = v5
+IC1.PG = pwr_good
+IC1.RST = reset
+IC1.GND = gnd
+
+IC3 = NCP380(2)
+IC3.VIN = v3v3
+IC3.EN = pwr_en
+IC3.GND = gnd
+
+# --- ID serial ---
+U17 = AT24CS01()
+U17.SDA = gen0_sda
+U17.SCL = gen0_scl
+U17.VCC = v3v3
+U17.GND = gnd
+
+TP30 = TagConnect()
 
 B1 = RTC_Battery()
-B1.VBAT = vbat; B1.GND = gnd
+B1.VBAT = pmic_bbat
+B1.GND = gnd
 
-J10 = DC_Jack_Wide()
-J10.VIN = vin; J10.GND = gnd
-
-# découplage rails
-C1 = Capacitor0603_100n(value="100n"); C1.pin1 = vin; C1.pin2 = gnd
-C2 = Capacitor0603_100n(value="100n"); C2.pin1 = v5; C2.pin2 = gnd
-C3 = Capacitor0603_100n(value="100n"); C3.pin1 = v3v3; C3.pin2 = gnd
-R1 = Resistor0603_10k(value="10k"); R1.pin1 = v3v3; R1.pin2 = J5.HPD   # pull-up HPD HDMI
-R2 = Resistor0603_10k(value="10k"); R2.pin1 = v3v3; R2.pin2 = i2c_sda  # pull-up I2C
-R3 = Resistor0603_10k(value="10k"); R3.pin1 = v3v3; R3.pin2 = i2c_scl
+# --- passifs / divers ---
+SP7 = Spacer()
+SP7.PAD = gnd
+D10 = TPD8S009()
+D10.VCC = v5
+D10.GND = gnd
+L8 = BLM18SG()
+L8.IN = v5
+L8.OUT = v5
+D1 = LED_G("BOOT")
+D1.A = usr_led
+D1.K = gnd
+D2 = LED_G("USR")
+D2.A = usr_led
+D2.K = gnd
+T1 = BSS138(1)
+T1.G = sch.net("3V3_EN")
+T1.S = gnd
+T1.D = v3v3
+R1 = Resistor0603_10k(value="10k")
+R1.pin1 = v3v3
+R1.pin2 = usr_button
+C1 = Capacitor0603_100n(value="100n")
+C1.pin1 = vin
+C1.pin2 = gnd
+C2 = Capacitor0603_100n(value="100n")
+C2.pin1 = v5
+C2.pin2 = gnd
+C3 = Capacitor0603_100n(value="100n")
+C3.pin1 = v3v3
+C3.pin2 = gnd
 
 write_netlist("jetson_nano_baseboard.net")
 
-# ---------- 2. Carte : contour mécanique 100x55 mm, 4 couches ----------
+# ---------- 2. Carte : contour 100x55 mm, 4 couches, plan GND bottom ----------
 board("jetson_nano_baseboard.json", width_mm=100, height_mm=55, layers=4)
 ng.net_options(gnd, plane="GND", layer="bottom")
 for _x, _y in ((4, 4), (96, 4), (4, 51), (96, 51)):
-    ng.add_npth(_x, _y, diameter_mm=3.0)
-
-# empreintes (pads = broches du schéma)
-sodimm_fp = {"w_mm": 70, "h_mm": 8, "pads": [
-    {"net": J1.VIN, "x": -30, "y": 0, "size_mm": 0.6, "drill_mm": 0.5},
-    {"net": J1.GND, "x": -28, "y": 0, "size_mm": 0.6, "drill_mm": 0.5},
-    {"net": J1.USB_DP, "x": -20, "y": 0, "size_mm": 0.4},
-    {"net": J1.USB_DM, "x": -18, "y": 0, "size_mm": 0.4},
-    {"net": J1.HDMI_TMDS_P, "x": -10, "y": 0, "size_mm": 0.4},
-    {"net": J1.HDMI_TMDS_M, "x": -8, "y": 0, "size_mm": 0.4},
-    {"net": J1.DP_ML_P, "x": -4, "y": 0, "size_mm": 0.4},
-    {"net": J1.DP_ML_M, "x": -2, "y": 0, "size_mm": 0.4},
-    {"net": J1.ETH_TXP, "x": 4, "y": 0, "size_mm": 0.4},
-    {"net": J1.ETH_TXM, "x": 6, "y": 0, "size_mm": 0.4},
-    {"net": J1.PCIE_TXP, "x": 14, "y": 0, "size_mm": 0.4},
-    {"net": J1.PCIE_TXM, "x": 16, "y": 0, "size_mm": 0.4},
-    {"net": J1.CSI0_D0P, "x": 24, "y": 0, "size_mm": 0.3},
-    {"net": J1.CSI0_D0M, "x": 26, "y": 0, "size_mm": 0.3},
-    {"net": J1.I2C_SDA, "x": 32, "y": 0, "size_mm": 0.4},
-    {"net": J1.I2C_SCL, "x": 34, "y": 0, "size_mm": 0.4},
-    {"net": J1.RTC_VCC, "x": -34, "y": 0, "size_mm": 0.5},
-]}
-rj45_fp = {"w_mm": 16, "h_mm": 21, "pads": [
-    {"net": J2.TXP, "x": -3, "y": 6, "size_mm": 0.5},
-    {"net": J2.TXM, "x": -1, "y": 6, "size_mm": 0.5},
-    {"net": J2.GND, "x": 3, "y": -6, "size_mm": 0.8},
-]}
-usb_fp = {"w_mm": 8, "h_mm": 5.5, "pads": [
-    {"net": J3.VBUS, "x": -3, "y": -2, "size_mm": 0.8},
-    {"net": J3.DM, "x": -1, "y": -2, "size_mm": 0.4},
-    {"net": J3.DP, "x": 1, "y": -2, "size_mm": 0.4},
-    {"net": J3.GND, "x": 3, "y": -2, "size_mm": 0.8},
-]}
-usbc_fp = {"w_mm": 9, "h_mm": 7.5, "pads": [
-    {"net": J4.VBUS, "x": -2.5, "y": -2.5, "size_mm": 0.8},
-    {"net": J4.D2P, "x": 0.5, "y": -2.5, "size_mm": 0.4},
-    {"net": J4.D2M, "x": -0.5, "y": -2.5, "size_mm": 0.4},
-    {"net": J4.GND, "x": 2.5, "y": 2.5, "size_mm": 0.8},
-]}
-hdmi_fp = {"w_mm": 10, "h_mm": 8, "pads": [
-    {"net": J5.TMDS2P, "x": -2, "y": 2.5, "size_mm": 0.35},
-    {"net": J5.TMDS2M, "x": 0, "y": 2.5, "size_mm": 0.35},
-    {"net": J5.HPD, "x": 2, "y": 2.5, "size_mm": 0.35},
-    {"net": J5.GND, "x": 3, "y": -2.5, "size_mm": 0.7},
-]}
-dp_fp = {"w_mm": 10, "h_mm": 6.5, "pads": [
-    {"net": J6.ML0P, "x": -2, "y": 1.5, "size_mm": 0.35},
-    {"net": J6.ML0M, "x": 0, "y": 1.5, "size_mm": 0.35},
-    {"net": J6.GND, "x": 3, "y": -1.5, "size_mm": 0.7},
-]}
-ffc_fp = {"w_mm": 25, "h_mm": 3, "pads": [
-    {"net": J7.V3V3, "x": -10, "y": 0, "size_mm": 0.5},
-    {"net": J7.CSI_D0P, "x": -4, "y": 0, "size_mm": 0.3},
-    {"net": J7.CSI_D0M, "x": -2, "y": 0, "size_mm": 0.3},
-    {"net": J7.I2C_SDA, "x": 4, "y": 0, "size_mm": 0.3},
-    {"net": J7.I2C_SCL, "x": 6, "y": 0, "size_mm": 0.3},
-    {"net": J7.GND, "x": 10, "y": 0, "size_mm": 0.5},
-]}
-m2_fp = {"w_mm": 22, "h_mm": 4, "pads": [
-    {"net": J9.PCIE_TXP, "x": -6, "y": 0, "size_mm": 0.35},
-    {"net": J9.PCIE_TXM, "x": -4, "y": 0, "size_mm": 0.35},
-    {"net": J9.V3V3, "x": 6, "y": 1, "size_mm": 0.5},
-    {"net": J9.GND, "x": 8, "y": -1, "size_mm": 0.6},
-]}
-eeprom_fp = {"w_mm": 3, "h_mm": 3.2, "pads": [
-    {"net": U1.SDA, "x": -1, "y": -1, "size_mm": 0.5},
-    {"net": U1.SCL, "x": 0, "y": -1, "size_mm": 0.5},
-    {"net": U1.GND, "x": 1, "y": -1, "size_mm": 0.5},
-    {"net": U1.VCC, "x": 0, "y": 1, "size_mm": 0.5},
-]}
-bat_fp = {"w_mm": 20, "h_mm": 20, "pads": [
-    {"net": B1.VBAT, "x": 0, "y": 0, "size_mm": 3.0, "drill_mm": 0},
-    {"net": B1.GND, "x": 8, "y": 8, "size_mm": 3.0},
-]}
-dc_fp = {"w_mm": 12, "h_mm": 10, "pads": [
-    {"net": J10.VIN, "x": -2, "y": 2, "size_mm": 1.2, "drill_mm": 1.2},
-    {"net": J10.GND, "x": 2, "y": -2, "size_mm": 1.2, "drill_mm": 1.2},
-]}
-
-
-def _r_fp(res):
-    return {"w_mm": 2.0, "h_mm": 1.0, "pads": [
-        {"net": res.pin1, "x": -0.8, "y": 0, "size_mm": 0.8},
-        {"net": res.pin2, "x": 0.8, "y": 0, "size_mm": 0.8}]}
-
-
-def _c_fp(cap):
-    return {"w_mm": 2.0, "h_mm": 1.0, "pads": [
-        {"net": cap.pin1, "x": -0.8, "y": 0, "size_mm": 0.8},
-        {"net": cap.pin2, "x": 0.8, "y": 0, "size_mm": 0.8}]}
-
+    ng.add_npth(_x, _y, diameter_mm=3.7)   # entretoises SP7 (3,7 mm upstream)
 
 # ---------- 3. Placement (routage EN STANDBY, autre PR sur le routeur) ----------
-ng.preplace(J1, 50, 28, footprint=sodimm_fp)    # SoM au centre
-ng.preplace(J2, 90, 45, footprint=rj45_fp)      # RJ45 haut droit
-ng.preplace(J3, 10, 45, footprint=usb_fp)       # micro-USB debug haut gauche
-ng.preplace(J4, 25, 45, footprint=usbc_fp)      # USB-C DFP host
-ng.preplace(J5, 90, 10, footprint=hdmi_fp)      # micro-HDMI bas droit
-ng.preplace(J6, 75, 10, footprint=dp_fp)        # mini-DP
-ng.preplace(J7, 35, 6, footprint=ffc_fp)        # FFC CSI-1 bord bas
-ng.preplace(J8, 62, 6, footprint=ffc_fp)        # FFC CSI-2 bord bas
-ng.preplace(J9, 50, 48, footprint=m2_fp)        # M.2 key M bord haut
-ng.preplace(U1, 20, 20, footprint=eeprom_fp)    # EEPROM ID/SN
-ng.preplace(B1, 85, 28, footprint=bat_fp)       # pile RTC
-ng.preplace(J10, 6, 10, footprint=dc_fp)        # jack DC coin bas gauche
-ng.preplace(C1, 12, 16, footprint=_c_fp(C1))
-ng.preplace(C2, 30, 34, footprint=_c_fp(C2))
-ng.preplace(C3, 40, 20, footprint=_c_fp(C3))
-ng.preplace(R1, 82, 16, footprint=_r_fp(R1))
-ng.preplace(R2, 16, 24, footprint=_r_fp(R2))
-ng.preplace(R3, 24, 24, footprint=_r_fp(R3))
+ng.preplace(J15, 50, 28)     # SO-DIMM au centre
+ng.preplace(J1, 90, 45)      # HDMI micro
+ng.preplace(J2, 90, 30)      # mini-DP
+ng.preplace(J6, 30, 6)       # FFC CSI-A
+ng.preplace(J7, 55, 6)       # FFC CSI-B
+ng.preplace(J3, 92, 12)      # RJ45
+ng.preplace(J8, 50, 48)      # M.2 key M
+ng.preplace(J5, 10, 45)      # micro-USB OTG
+ng.preplace(J9, 22, 45)      # micro-USB debug
+ng.preplace(J11, 34, 45)     # USB-C
+ng.preplace(J13, 12, 30)     # JST UART
+ng.preplace(J14, 12, 20)     # JST GEN0
+ng.preplace(U4, 42, 14)      # mux I2C caméras
+ng.preplace(U7, 80, 18)      # CAN
+ng.preplace(IC5, 22, 35)     # FT232R
+ng.preplace(U2, 12, 10)      # buck 5V
+ng.preplace(U1, 20, 10)      # buck 3V3 #1
+ng.preplace(U5, 28, 10)      # buck 3V3 #2
+ng.preplace(U6, 36, 10)      # load switch
+ng.preplace(IC15, 44, 10)    # LDO 1V8
+ng.preplace(IC1, 8, 16)      # NCP380 #1
+ng.preplace(IC3, 8, 22)      # NCP380 #2
+ng.preplace(U17, 60, 20)     # EEPROM
+ng.preplace(B1, 85, 28)      # pile RTC
+ng.preplace(F4, 6, 8)        # fusible
+ng.preplace(SP7, 4, 4)       # entretoise
+ng.preplace(TP30, 70, 45)    # Tag-Connect SWD
+ng.preplace(D10, 40, 40)     # ESD USB
+ng.preplace(L8, 16, 8)       # perle 5V
+ng.preplace(D1, 70, 35)      # LED BOOT
+ng.preplace(D2, 75, 35)      # LED USR
+ng.preplace(T1, 50, 12)      # BSS138
+ng.preplace(R1, 65, 30)      # pull-up USR_BUTTON
+ng.preplace(C1, 8, 12)       # capa VIN
+ng.preplace(C2, 24, 8)       # capa 5V
+ng.preplace(C3, 32, 8)       # capa 3V3
 
 # ---------- 4. Routage : EN STANDBY ----------
 # ng.route_all(grid_mm=0.5)   # à réactiver quand la PR routeur sera mergée
 print("Routage en standby (voir commentaire dans le script)")
 
 # ---------- 5. Export ----------
-# Standby : pas d'export Gerber tant que le routage n'est pas actif.
 print("OK: netlist généré (routage en standby)")
