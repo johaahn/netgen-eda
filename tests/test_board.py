@@ -916,8 +916,13 @@ class TestRoutePriority(unittest.TestCase):
         prj.priority("N_C", "N_A")
         self.assertEqual(prj.state.data["rules"]["route_priority"], ["N_C", "N_A"])
         order = []
-        prj.route = lambda net, **kw: (order.append(net), True)[1]
-        prj.route_all(grid_mm=0.5)
+        from netgen_eda.board import router as _r
+        _orig = _r.connect_nets_batch
+        _r.connect_nets_batch = lambda state, nets, **kw: (order.extend(nets), {n: True for n in nets})[1]
+        try:
+            prj.route_all(grid_mm=0.5)
+        finally:
+            _r.connect_nets_batch = _orig
         self.assertEqual(order[:2], ["N_C", "N_A"])
         self.assertIn("N_B", order)
 

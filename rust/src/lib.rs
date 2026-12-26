@@ -28,18 +28,19 @@ static REUSE: std::sync::Mutex<Reuse> = std::sync::Mutex::new(Reuse {
     s_own: Vec::new(), s_pen: Vec::new(), s_g: Vec::new(), s_came: Vec::new(), gen: 0,
 });
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct Payload {
     width: f64, height: f64, grid: f64, clearance: f64,
     boxes: Vec<(f64, f64, f64, f64)>,          // composants + keepout (2 couches)
     layer_boxes: Vec<(f64, f64, f64, f64, u8)>, // plans (couche propre)
     segs: Vec<(f64, f64, f64, f64, u8, f64)>,    // x1,y1,x2,y2,layer(0/1),width
-    start: (f64, f64), goal: (f64, f64), start_layer: u8,
+    #[serde(default)] start: (f64, f64), #[serde(default)] goal: (f64, f64),
+    #[serde(default)] start_layer: u8,
     pad_pts: Vec<(f64, f64, f64, u8)>,         // x,y,pad_radius,layer (à débloquer)
     #[serde(default)] vias: Vec<(f64, f64, f64, u32)>, // x,y,rayon pad,masque couches (delta, écrits dans ROUTED)
     soft_segs: Vec<(f64, f64, f64, f64, u8, f64, f64)>, // x1,y1,x2,y2,layer,width,penalty (PathFinder)
     history: Vec<(f64, f64, u8, f64)>,          // x,y,layer,cost supp. (congestion accumulee)
-    via_cost: f64, allow_via: bool,
+    #[serde(default = "default_via")] via_cost: f64, #[serde(default = "default_true")] allow_via: bool,
     #[serde(default = "default_nl")] n_layers: usize,
     #[serde(default)] layer_names: Vec<String>,
     #[serde(default)] net_id: u32, // id numérique du net routé (0 = aucun) : owner==net_id est déblocable
@@ -49,6 +50,8 @@ struct Payload {
 }
 fn default_nl() -> usize { 2 }
 fn default_w() -> f64 { 2.0 }
+fn default_via() -> f64 { 5.0 }
+fn default_true() -> bool { true }
 
 #[derive(Serialize)]
 struct Out { segments: Vec<Seg>, vias: Vec<Via>, expansions: usize }
@@ -69,6 +72,13 @@ impl Ord for Node { fn cmp(&self, o: &Self) -> std::cmp::Ordering { o.f.to_bits(
 #[pyfunction]
 fn astar_route(payload: &str) -> PyResult<String> {
     let p: Payload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    match astar_core(p) {
+        None => Ok("null".to_string()),
+        Some(out) => Ok(serde_json::to_string(&out).unwrap()),
+    }
+}
+
+fn astar_core(p: Payload) -> Option<Out> {
     // PAS de fenêtre de recherche : l'A* couvre la grille complète width×height,
     // en coordonnées absolues (offx = offy = 0)
     let (offx, offy) = (0.0, 0.0);
@@ -235,10 +245,11 @@ fn astar_route(payload: &str) -> PyResult<String> {
     for l in 0..nl { wr!(s_own, owner, idx(sx, sy, l), 0); wr!(s_own, owner, idx(gx, gy, l), 0); }
     // composants du net courant : on débloque leur bbox (ils sont dans la base)
     for &(x0, y0, x1, y1) in &p.unblock_boxes {
-        let ix0 = ((x0 / p.grid).floor() as i64).max(0);
-        let ix1 = ((x1 / p.grid).ceil() as i64).min(nx - 1);
-        let iy0 = ((y0 / p.grid).floor() as i64).max(0);
-        let iy1 = ((y1 / p.grid).ceil() as i64).min(ny - 1);
+        // même marge que les boxes (clr_cells) : on défait le blocage complet
+        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
+        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
+        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
+        let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             for l in 0..nl { wr!(s_own, owner, idx(x, y, l), 0); }
         }}
@@ -269,7 +280,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
     let mut expansions = 0usize;
     let goal_node = loop {
         match heap.pop() {
-            None => return Ok("null".to_string()),
+            None => return None,
             Some(n) => {
                 if (n.x, n.y) == (gx, gy) { break (n.x, n.y, n.l); }
                 let key = idx(n.x, n.y, n.l as usize);
@@ -342,9 +353,71 @@ fn astar_route(payload: &str) -> PyResult<String> {
         i = if j + 1 < path.len() && path[j + 1].2 != path[i].2 { j + 1 } else { j };
         if i <= j { i = j + 1; }
     }
-    Ok(serde_json::to_string(&Out { segments, vias, expansions }).unwrap())
+    Some(Out { segments, vias, expansions })
 }
 
+
+// ---------- Routage batch : la boucle des nets tourne en Rust ----------
+#[derive(Deserialize)]
+struct NetJob {
+    name: String,
+    net_id: u32,
+    #[serde(default)] width: Option<f64>,
+    // paires (sx, sy, gx, gy, start_layer) à router pour ce net
+    pairs: Vec<(f64, f64, f64, f64, u8)>,
+}
+#[derive(Deserialize)]
+struct AllPayload {
+    #[serde(flatten)]
+    base: Payload,
+    nets: Vec<NetJob>,
+}
+
+#[pyfunction]
+fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
+    let ap: AllPayload = serde_json::from_str(payload)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let total = ap.nets.len();
+    let mut results: Vec<serde_json::Value> = Vec::new();
+    let mut last_cb = std::time::Instant::now();
+    for (i, job) in ap.nets.iter().enumerate() {
+        let t0 = std::time::Instant::now();
+        let mut segments = Vec::new();
+        let mut vias = Vec::new();
+        let mut expansions = 0usize;
+        let mut ok = true;
+        for &(sx, sy, gx, gy, sl) in &job.pairs {
+            let mut p = ap.base.clone();
+            p.start = (sx, sy);
+            p.goal = (gx, gy);
+            p.start_layer = sl;
+            p.net_id = job.net_id;
+            if let Some(w) = job.width { p.segs.push((0.0, 0.0, 0.0, 0.0, 0, w)); p.segs.pop(); } // no-op, width géré Python
+            match astar_core(p) {
+                None => { ok = false; }
+                Some(out) => {
+                    expansions += out.expansions;
+                    segments.extend(out.segments);
+                    vias.extend(out.vias);
+                }
+            }
+        }
+        results.push(serde_json::json!({
+            "name": job.name, "ok": ok,
+            "segments": segments, "vias": vias,
+            "expansions": expansions,
+            "ms": t0.elapsed().as_secs_f64() * 1000.0,
+        }));
+        // callback de progression toutes les ~1 s
+        if last_cb.elapsed().as_secs_f64() >= 1.0 {
+            last_cb = std::time::Instant::now();
+            Python::with_gil(|py| {
+                let _ = progress.call1(py, (i + 1, total, job.name.as_str()));
+            });
+        }
+    }
+    Ok(serde_json::to_string(&results).unwrap())
+}
 
 // ---------- Grille d'occupation pré-remplie par le placement ----------
 // owner par cellule à la grille commune (board.grid_mm) : 0 = libre, 1 = obstacle
@@ -469,6 +542,7 @@ fn grid_candidates() -> PyResult<String> {
 #[pymodule]
 fn netgen_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(astar_route, m)?)?;
+    m.add_function(wrap_pyfunction!(route_all, m)?)?;
     m.add_function(wrap_pyfunction!(auto_place, m)?)?;
     m.add_function(wrap_pyfunction!(prefill_grid, m)?)?;
     m.add_function(wrap_pyfunction!(grid_candidates, m)?)?;

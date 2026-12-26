@@ -409,9 +409,15 @@ class BoardProject:
             for net in singles:
                 results[net] = ok
         else:
-            for net in singles:
-                results[net] = self.route(net, grid_mm=grid_mm,
-                                          time_budget_ms=time_budget_ms)
+            from .router import connect_nets_batch
+            def _progress(done, total, name):
+                pct = 100.0 * done / max(total, 1)
+                bar = "#" * int(pct / 5) + "-" * (20 - int(pct / 5))
+                print("\rroutage [%s] %d/%d (%.0f%%) %s" % (bar, done, total, pct, name), end="", flush=True)
+                if done == total:
+                    print()
+            results.update(connect_nets_batch(self.state, singles, grid_mm=grid_mm,
+                                             progress_cb=_progress))
         # retry des nets toujours non connectes À LA MÊME GRILLE (elle ne change jamais)
         from .drc import run_drc
         from .router import length_match_groups

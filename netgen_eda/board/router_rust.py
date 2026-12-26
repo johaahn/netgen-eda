@@ -24,12 +24,8 @@ except ImportError:
         HAS_RUST = False
 
 
-def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
-                     allow_via=True, via_cost=5.0, max_expansions=2000000,
-                     soft=False, penalty=3.0, history=None, time_budget_ms=2000):
-    """A* en Rust. Retourne {"segments": [...], "vias": [...]} ou None."""
-    if not HAS_RUST:
-        return None
+def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, history=None):
+    """Payload commun (board, grille, obstacles statiques via prefill) pour un ou N nets."""
     from .drc import _bbox, _pad_positions, class_rules, clearance_between, ipc_rules, layer_order, via_span
     from .planes import region_of
     board = state.data["board"]
@@ -112,10 +108,8 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
         "grid": grid_mm, "clearance": clearance,
         "boxes": boxes, "layer_boxes": layer_boxes, "segs": segs, "unblock_boxes": unblock_boxes,
         "vias": vias,
-        "start": list(start), "goal": list(goal),
-        "start_layer": L(layer),
         "n_layers": nl, "layer_names": list(order),
-        "pad_pts": pad_pts, "via_cost": via_cost, "allow_via": allow_via,
+        "pad_pts": pad_pts,
         "soft_segs": soft_segs, "history": [list(h) for h in (history or [])],
     }
     # id numérique du net routé (pour la grille owner : owner==net_id est déblocable)
@@ -123,6 +117,24 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
     payload["net_id"] = net_ids.setdefault(net, len(net_ids) + 2) if net is not None else 0
     # PAS de fenêtre de recherche : l'A* Rust couvre la carte entière (grille fixe,
     # buffers statiques réutilisés, aucune allocation à l'exécution)
+    return payload, L, nl
+
+
+def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
+                     allow_via=True, via_cost=5.0, max_expansions=2000000,
+                     soft=False, penalty=3.0, history=None, time_budget_ms=2000):
+    """A* en Rust. Retourne {"segments": [...], "vias": [...]} ou None."""
+    if not HAS_RUST:
+        return None
+    from .drc import class_rules, ipc_rules
+    rules = ipc_rules(state.data["board"].get("ipc_class", "2"))
+    payload, L, nl = build_base_payload(state, net=net, grid_mm=grid_mm, soft=soft,
+                                        penalty=penalty, history=history)
+    payload["start"] = list(start)
+    payload["goal"] = list(goal)
+    payload["start_layer"] = L(layer)
+    payload["allow_via"] = allow_via
+    payload["via_cost"] = via_cost
     out = netgen_rust.astar_route(json.dumps(payload))
     if out == "null":
         return None
@@ -147,3 +159,28 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
         via["drill_mm"] = rules["via_drill_mm"]
         via["pad_mm"] = rules["via_pad_mm"]
     return data
+
+
+def rust_route_all(state, jobs, grid_mm=0.1, progress_cb=None):
+    """Route une liste de nets EN UNE SEULE passe Rust. `jobs` = [(name, net_id, [(sx,sy,gx,gy,layer_idx), ...])].
+    Retourne [{name, ok, segments, vias, expansions, ms}]. `progress_cb(done, total, name)` appelé ~1/s."""
+    if not HAS_RUST:
+        return None
+    payload, L, nl = build_base_payload(state, net=None, grid_mm=grid_mm)
+    # pads de TOUS les nets du batch : à débloquer, et bboxes de leurs composants à débloquer
+    from .drc import _pad_positions, _bbox, ipc_rules as _ir
+    _clr = _ir(state.data["board"].get("ipc_class", "2"))["clearance_mm"]
+    job_nets = {j[0] for j in jobs}
+    for ref, entry in state.data["placement"].items():
+        pads = _pad_positions(ref, entry)
+        if any(p["net"] in job_nets for p in pads):
+            payload["unblock_boxes"].append(list(_bbox(entry)))
+            for p in pads:
+                if p["net"] in job_nets:
+                    payload["pad_pts"].append([p["x"], p["y"], p["size_mm"] / 2 + _clr + 2 * grid_mm, L(p["layer"])])
+    payload["nets"] = [{"name": name, "net_id": nid,
+                         "pairs": [[sx, sy, gx, gy, L(l) if isinstance(l, str) else l] for (sx, sy, gx, gy, l) in pairs]}
+                        for (name, nid, pairs) in jobs]
+    cb = progress_cb if progress_cb is not None else (lambda *a: None)
+    out = netgen_rust.route_all(json.dumps(payload), cb)
+    return json.loads(out)

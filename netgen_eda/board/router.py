@@ -294,3 +294,62 @@ def add_trombone(state, net, extra_mm, amplitude_mm=1.0):
             new_seg["width_mm"] = seg["width_mm"]
         state.add_segment(net, new_seg)
     return extra_mm
+
+
+def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
+    """Route une liste de nets en UNE SEULE passe Rust (la boucle tourne côté Rust,
+    `progress_cb(done, total, name)` est appelé ~1 fois/s pour une barre de progression).
+    Retourne {net: bool}."""
+    from .router_rust import rust_route_all, HAS_RUST
+    from .drc import class_rules, ipc_rules, _pad_positions
+    if grid_mm is None:
+        grid_mm = board_grid_mm(state.data["board"])
+    if not HAS_RUST or not nets:
+        return {n: connect_net(state, n, grid_mm=grid_mm) for n in nets}
+    rules = ipc_rules(state.data["board"].get("ipc_class", "2"))
+    net_ids = state.data.setdefault("_net_ids", {})
+    jobs = []
+    for net in nets:
+        pads = [p for ref, e in state.data["placement"].items()
+                for p in _pad_positions(ref, e) if p["net"] == net]
+        if len(pads) < 2:
+            continue
+        a = pads[0]
+        pairs = [(a["x"], a["y"], p["x"], p["y"], a["layer"]) for p in pads[1:]]
+        nid = net_ids.setdefault(net, len(net_ids) + 2)
+        jobs.append((net, nid, pairs))
+    if not jobs:
+        return {n: True for n in nets}
+    results = rust_route_all(state, jobs, grid_mm=grid_mm, progress_cb=progress_cb)
+    out = {}
+    for r in results:
+        net = r["name"]
+        out[net] = bool(r["ok"])
+        ROUTE_STATS["calls"] += 1
+        ROUTE_STATS["ms_total"] += r.get("ms", 0.0)
+        ROUTE_STATS["per_net_ms"][net] = ROUTE_STATS["per_net_ms"].get(net, 0.0) + r.get("ms", 0.0)
+        ROUTE_STATS["expansions"] = ROUTE_STATS.get("expansions", 0) + r.get("expansions", 0)
+        ROUTE_STATS["per_net_exp"][net] = r.get("expansions", 0)
+        if not r["ok"]:
+            ROUTE_STATS["failures"] += 1
+            ROUTE_STATS["failed_nets"].append((net, "impossible : aucun chemin A* trouvé (obstacles)"))
+        # largeur 2N+1 x grille + application des résultats
+        from .geometry import board_grid_mm as _bgm
+        import math as _m
+        _g = _bgm(state.data["board"])
+        entry = state.data["routing"]["nets"].get(net)
+        w = (entry or {}).get("width_mm") or class_rules(state, net)["trace_width_mm"]
+        _wc = _m.ceil(w / _g - 1e-9)
+        if _wc % 2 == 0:
+            _wc += 1
+        w = _wc * _g
+        for seg in r.get("segments", []):
+            seg = dict(seg)
+            seg["width_mm"] = w
+            state.add_segment(net, seg)
+        for via in r.get("vias", []):
+            via = dict(via)
+            via["drill_mm"] = rules["via_drill_mm"]
+            via["pad_mm"] = rules["via_pad_mm"]
+            state.add_via(net, via)
+    return out
