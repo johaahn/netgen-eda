@@ -200,15 +200,15 @@ for net in {p["net"] for p in state.data["planes"].values()}:
                             if p["net"] == net and inside_board(state, p["x"], p["y"], margin=0.4)])
 
 # ---------- 3. Routage (chaîne LED d'abord) + vérif + Gerber ----------
-# grille 0.5 mm (multiple de GRID_MM) : connect_net raffine automatiquement par net
-# (pitch/2) uniquement pour les nets qui touchent un composant fine-pitch
+# RÈGLE D'OR : la grille de routage reste GRID_MM (alignement pads/pas minimum) ;
+# connect_net peut la raffiner par net (pitch/2) pour les composants fine-pitch
 for led in LEDS[:-1]:
-    ng.route(led.DOUT, grid_mm=0.25)
-ng.route(LEDS[0].DIN, grid_mm=0.25)
+    ng.route(led.DOUT, grid_mm=GRID_MM)
+ng.route(LEDS[0].DIN, grid_mm=GRID_MM)
 import time as _t
 from netgen_eda.board.router import ROUTE_STATS
 _t0 = _t.time()
-ng.route_all(grid_mm=0.5, time_budget_ms=500)
+ng.route_all(grid_mm=GRID_MM, time_budget_ms=500)
 print("route_all: %.1fs, appels A*: %d, echecs: %d, ms A* total: %.1fs" % (
     _t.time() - _t0, ROUTE_STATS["calls"], ROUTE_STATS["failures"], ROUTE_STATS["ms_total"] / 1000))
 for _n, _ms in sorted(ROUTE_STATS["per_net_ms"].items(), key=lambda kv: -kv[1])[:8]:
