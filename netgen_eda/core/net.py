@@ -3,6 +3,7 @@ class Net:
         self.name = name
         self.pins = []
         self.current_a = None  # courant max du net (A) -> DRC trace_ampacity
+        self.voltage_v = None  # tension du net (V) -> DRC voltage_clearance
 
 
 class PinRef:

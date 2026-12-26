@@ -193,7 +193,8 @@ class BoardState:
     # planches et contraintes
     # ------------------------------------------------------------------
 
-    def set_board(self, width_mm, height_mm, layers=2, ipc_class="2", outline=None):
+    def set_board(self, width_mm, height_mm, layers=2, ipc_class="2", outline=None,
+                  ambient_pressure_hpa=1013.25):
         old = copy.deepcopy(self.data["board"])
         self.data["board"].update(
             {
@@ -201,6 +202,7 @@ class BoardState:
                 "height_mm": float(height_mm),
                 "layers": int(layers),
                 "ipc_class": str(ipc_class),
+                "ambient_pressure_hpa": float(ambient_pressure_hpa),
             }
         )
         if outline is not None:
@@ -603,7 +605,7 @@ class BoardState:
 
     def net_options(self, net, width_mm=None, clearance_mm=None, impedance=None,
                     length_group=None, tolerance_mm=0.5, plane=None, layer="bottom",
-                    region=None, current_a=None):
+                    region=None, current_a=None, voltage_v=None):
         """Options par net, en un appel (journalisé, undoable) :
 
         - width_mm      : largeur de piste du net
@@ -613,6 +615,8 @@ class BoardState:
         - plane         : nom du plan cuivre qui sert ce net (créé si besoin)
         - current_a     : courant max du net (A) -> DRC vérifie la largeur de piste
                           (ampacité IPC-2221, règle `trace_ampacity`)
+        - voltage_v     : tension du net (V) -> DRC vérifie l'isolation entre nets
+                          (règle `voltage_clearance`)
         """
         old = copy.deepcopy(self.data["rules"]["net_options"].get(net))
         opts = {}
@@ -636,6 +640,8 @@ class BoardState:
             if float(current_a) <= 0:
                 raise ValueError("net_options: current_a doit être > 0")
             opts["current_a"] = float(current_a)
+        if voltage_v is not None:
+            opts["voltage_v"] = float(voltage_v)
         self.data["rules"]["net_options"][net] = opts
         undo_ops = [{"op": "net_options", "net": net, "value": old}]
         if clearance_mm is not None:

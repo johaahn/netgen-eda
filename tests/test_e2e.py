@@ -870,3 +870,37 @@ class TestObjectResolutionE2E(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVoltageAttrE2E(unittest.TestCase):
+    """E2E : net.voltage_v (objet) + pression ambiante globale -> DRC isolation."""
+
+    def test_net_voltage_attr_and_pressure(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board.project import BoardProject
+        from netgen_eda.board import clearance_for_voltage
+        from userlib.parts import Resistor0603_10k
+        sch = new_schematic("volt_test")
+        R1 = Resistor0603_10k(value="10k")
+        hv = sch.net("HV")
+        lv = sch.net("LV")
+        R1.pin1 = hv
+        R1.pin2 = lv
+        hv.voltage_v = 230.0     # attribut objet
+        lv.voltage_v = 5.0
+        p = BoardProject(sch, width_mm=60, height_mm=30, ambient_pressure_hpa=1013.25)
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": R1.pin1, "x": -2, "y": 0, "size_mm": 1.0},
+            {"net": R1.pin2, "x": 2, "y": 0, "size_mm": 1.0}]}
+        p.place("R1", 10, 10, footprint=fp)
+        req = clearance_for_voltage(225.0)
+        p.route_net("HV", segments=[{"from": [8, 10], "to": [30, 10], "layer": "top", "width_mm": 0.3}])
+        p.route_net("LV", segments=[{"from": [8, 10 + req - 0.1], "to": [30, 10 + req - 0.1], "layer": "top", "width_mm": 0.3}])
+        v = p.check()
+        self.assertTrue(any(x.rule == "voltage_clearance" for x in v), [str(x) for x in v])
+        self.assertEqual(hv.voltage_v, 230.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
