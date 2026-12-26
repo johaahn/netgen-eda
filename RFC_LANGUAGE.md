@@ -121,7 +121,6 @@ jamais de revendication de certification IPC.
 p.gerber("gerber/")            # RS-274X toutes couches (Cu, Mask, Paste, Silk, Edge, Drill)
 p.ipc2581("board.xml")        # IPC-2581
 p.kicad_pcb("board.kicad_pcb") # ouvrable dans KiCad 8
-p.view("gerber/")             # lance gerbview
 p.fab("fab/")                  # package EMS complet : Gerbers + drill.drl + pnp.csv
                                # + bom.csv + board.xml + board.kicad_pcb + README.txt
 ```
