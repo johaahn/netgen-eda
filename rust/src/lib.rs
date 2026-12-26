@@ -310,10 +310,105 @@ fn astar_route(payload: &str) -> PyResult<String> {
     Ok(serde_json::to_string(&Out { segments, vias }).unwrap())
 }
 
+
+// ---------- Grille d'occupation pré-remplie par le placement ----------
+// owner par cellule à la grille commune (board.grid_mm) : 0 = libre, 1 = obstacle
+// statique (hors contour / découpe / keep-out), i+2 = composant i. Tamponnée en Rust
+// (une seule fois après placement), buffer statique réutilisé : aucune allocation ensuite.
+#[derive(Deserialize)]
+struct GridPayload {
+    width: f64, height: f64, grid: f64,
+    #[serde(default)] outline: Vec<(f64, f64)>,
+    #[serde(default)] cutouts: Vec<Vec<(f64, f64)>>,
+    #[serde(default)] keep_out: Vec<(f64, f64, f64, f64)>,
+    #[serde(default)] refs: Vec<String>,
+    #[serde(default)] boxes: Vec<(f64, f64, f64, f64)>, // x0,y0,x1,y1 par composant, même ordre que refs
+}
+static GRID: std::sync::Mutex<Option<(usize, usize, Vec<u32>, Vec<String>)>> = std::sync::Mutex::new(None);
+
+#[pyfunction]
+fn prefill_grid(payload: &str) -> PyResult<String> {
+    let p: GridPayload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let nx = (p.width / p.grid).round() as usize + 1;
+    let ny = (p.height / p.grid).round() as usize + 1;
+    let mut owner = vec![0u32; nx * ny];
+    // obstacles d'abord (pré-filtre permissif) : hors contour / découpe / keep-out
+    for x in 0..nx {
+        for y in 0..ny {
+            let (px, py) = (x as f64 * p.grid, y as f64 * p.grid);
+            let inside = p.outline.is_empty()
+                || (point_in_poly(px, py, &p.outline) && p.cutouts.iter().all(|c| !point_in_poly(px, py, c)));
+            if !inside {
+                owner[x * ny + y] = 1;
+            }
+        }
+    }
+    for &(x0, y0, x1, y1) in &p.keep_out {
+        let ix0 = (x0 / p.grid).floor().max(0.0) as usize;
+        let ix1 = ((x1 / p.grid).ceil() as usize).min(nx - 1);
+        let iy0 = (y0 / p.grid).floor().max(0.0) as usize;
+        let iy1 = ((y1 / p.grid).ceil() as usize).min(ny - 1);
+        for x in ix0..=ix1 {
+            for y in iy0..=iy1 {
+                owner[x * ny + y] = 1;
+            }
+        }
+    }
+    // composants ensuite, seulement sur cellules libres
+    for (i, &(x0, y0, x1, y1)) in p.boxes.iter().enumerate() {
+        let cid = (i + 2) as u32;
+        let ix0 = (x0 / p.grid).floor().max(0.0) as usize;
+        let ix1 = ((x1 / p.grid).ceil() as usize).min(nx - 1);
+        let iy0 = (y0 / p.grid).floor().max(0.0) as usize;
+        let iy1 = ((y1 / p.grid).ceil() as usize).min(ny - 1);
+        for x in ix0..=ix1 {
+            for y in iy0..=iy1 {
+                if owner[x * ny + y] == 0 {
+                    owner[x * ny + y] = cid;
+                }
+            }
+        }
+    }
+    *GRID.lock().unwrap() = Some((nx, ny, owner, p.refs));
+    Ok(format!("{{\"nx\": {}, \"ny\": {}}}", nx, ny))
+}
+
+// Candidats DRC depuis la grille : composants hors contour (cellule à 1 dans leur bbox)
+// et paires de composants adjacents. Le jugement final reste géométrique exact (Python).
+#[pyfunction]
+fn grid_candidates() -> PyResult<String> {
+    let g = GRID.lock().unwrap();
+    let Some((nx, ny, owner, refs)) = g.as_ref() else { return Ok("[]".to_string()); };
+    let (nx, ny) = (*nx, *ny);
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    // paires adjacentes d'owners distincts >= 2
+    let mut seen = std::collections::HashSet::new();
+    for x in 0..nx {
+        for y in 0..ny {
+            let a = owner[x * ny + y];
+            if a < 2 { continue; }
+            for (dx, dy) in [(1usize, 0usize), (0, 1)] {
+                let (x2, y2) = (x + dx, y + dy);
+                if x2 >= nx || y2 >= ny { continue; }
+                let b = owner[x2 * ny + y2];
+                if b >= 2 && b != a {
+                    let pair = if a < b { (a, b) } else { (b, a) };
+                    if seen.insert(pair) {
+                        out.push(serde_json::json!([refs[(pair.0 - 2) as usize], refs[(pair.1 - 2) as usize]]));
+                    }
+                }
+            }
+        }
+    }
+    Ok(serde_json::to_string(&out).unwrap())
+}
+
 #[pymodule]
 fn netgen_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(astar_route, m)?)?;
     m.add_function(wrap_pyfunction!(auto_place, m)?)?;
+    m.add_function(wrap_pyfunction!(prefill_grid, m)?)?;
+    m.add_function(wrap_pyfunction!(grid_candidates, m)?)?;
     Ok(())
 }
 
