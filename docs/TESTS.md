@@ -1,6 +1,6 @@
 # Liste des tests
 
-Total: 209 tests
+Total: 210 tests
 
 ## tests.test_board.TestAgent
 - `test_apply_patch_places_and_logs`
@@ -293,6 +293,9 @@ Total: 209 tests
 
 ## tests.test_e2e.TestFootprintFromLibrary
 - `test_preplace_loads_footprint_from_kicad_lib`
+
+## tests.test_e2e.TestGerberStairSmoothingE2E
+- `test_staircase_corners_emitted_as_triangles`
 
 ## tests.test_e2e.TestGridPitchRule
 - `test_grid_never_changes_size`
