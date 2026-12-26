@@ -20,7 +20,7 @@ if not HAS_RUST:
 import time as _time
 
 ROUTE_STATS = {"calls": 0, "timeouts": 0, "failures": 0, "ms_total": 0.0, "per_net_ms": {},
-               "failed_nets": []}  # [(net, raison)] : nets non routés (max_attempts ou impossible)
+               "failed_nets": [], "expansions": 0, "per_net_exp": {}}  # [(net, raison)] : nets non routés (max_attempts ou impossible)
 
 
 def astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
@@ -43,6 +43,10 @@ def astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
         ROUTE_STATS["per_net_ms"][net] = ROUTE_STATS["per_net_ms"].get(net, 0.0) + dt
     if r is None:
         ROUTE_STATS["failures"] += 1
+    else:
+        ROUTE_STATS["expansions"] = ROUTE_STATS.get("expansions", 0) + r.get("expansions", 0)
+        if net:
+            ROUTE_STATS["per_net_exp"][net] = ROUTE_STATS["per_net_exp"].get(net, 0) + r.get("expansions", 0)
     return r
 
 

@@ -43,13 +43,15 @@ struct Payload {
     #[serde(default = "default_nl")] n_layers: usize,
     #[serde(default)] layer_names: Vec<String>,
     #[serde(default)] net_id: u32, // id numérique du net routé (0 = aucun) : owner==net_id est déblocable
+    #[serde(default = "default_w")] heuristic_weight: f64, // w : f = g + w*h (w>1 = recherche plus gloutonne)
     #[serde(default)] board_uid: String, // carte courante : invalide BASE/ROUTED si changé
     #[serde(default)] unblock_boxes: Vec<(f64, f64, f64, f64)>, // bboxes des composants du net courant (débloquées)
 }
 fn default_nl() -> usize { 2 }
+fn default_w() -> f64 { 2.0 }
 
 #[derive(Serialize)]
-struct Out { segments: Vec<Seg>, vias: Vec<Via> }
+struct Out { segments: Vec<Seg>, vias: Vec<Via>, expansions: usize }
 fn lname(p: &Payload, l: u8) -> String {
     p.layer_names.get(l as usize).cloned().unwrap_or(if l == 0 { "top".into() } else { "bottom".into() })
 }
@@ -261,9 +263,10 @@ fn astar_route(payload: &str) -> PyResult<String> {
     let h = |x: i64, y: i64| ((gx - x) as f64 * p.grid).hypot((gy - y) as f64 * p.grid);
     let sidx = idx(sx, sy, p.start_layer as usize);
     wr!(s_g, gscore, sidx, 0.0);
-    heap.push(Node { f: h(sx, sy), g: 0.0, x: sx, y: sy, l: p.start_layer });
+    heap.push(Node { f: p.heuristic_weight * h(sx, sy), g: 0.0, x: sx, y: sy, l: p.start_layer });
     // 4 directions uniquement : PAS de diagonale pour l'instant
     let dirs: [(i64, i64, f64); 4] = [(1,0,1.0),(-1,0,1.0),(0,1,1.0),(0,-1,1.0)];
+    let mut expansions = 0usize;
     let goal_node = loop {
         match heap.pop() {
             None => return Ok("null".to_string()),
@@ -271,6 +274,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
                 if (n.x, n.y) == (gx, gy) { break (n.x, n.y, n.l); }
                 let key = idx(n.x, n.y, n.l as usize);
                 if n.g > rd!(s_g, gscore, key, f64::INFINITY) { continue; }
+                expansions += 1;
                 // PAS de limite interne : l'A* va jusqu'au bout (goal ou tas vide).
                 // Le seul arrêt est au niveau Python : max_attempts dans connect_net.
                 for &(dx, dy, cost) in &dirs {
@@ -284,7 +288,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
                     if ng < rd!(s_g, gscore, k2, f64::INFINITY) {
                         wr!(s_g, gscore, k2, ng);
                         wr!(s_came, came, k2, key as i64);
-                        heap.push(Node { f: ng + h(jx, jy), g: ng, x: jx, y: jy, l: n.l });
+                        heap.push(Node { f: ng + p.heuristic_weight * h(jx, jy), g: ng, x: jx, y: jy, l: n.l });
                     }
                 }
                 if p.allow_via {
@@ -297,7 +301,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
                         if ng < rd!(s_g, gscore, k2, f64::INFINITY) {
                             wr!(s_g, gscore, k2, ng);
                             wr!(s_came, came, k2, key as i64);
-                            heap.push(Node { f: ng + h(n.x, n.y), g: ng, x: n.x, y: n.y, l: ol });
+                            heap.push(Node { f: ng + p.heuristic_weight * h(n.x, n.y), g: ng, x: n.x, y: n.y, l: ol });
                         }
                     }
                 }
@@ -338,7 +342,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
         i = if j + 1 < path.len() && path[j + 1].2 != path[i].2 { j + 1 } else { j };
         if i <= j { i = j + 1; }
     }
-    Ok(serde_json::to_string(&Out { segments, vias }).unwrap())
+    Ok(serde_json::to_string(&Out { segments, vias, expansions }).unwrap())
 }
 
 
