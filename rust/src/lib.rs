@@ -8,7 +8,6 @@ use std::collections::BinaryHeap;
 #[derive(Default)]
 struct Reuse {
     owner: Vec<u32>, // 0 = libre, 1 = obstacle statique, >=2 = net routé (id)
-    diag: Vec<u8>,   // masque diagonal : bit0 = moitié NE/SO, bit1 = moitié NO/SE (case moitié pleine)
     pen: Vec<f64>,
     gscore: Vec<f64>,
     came: Vec<i64>,
@@ -18,10 +17,13 @@ struct Reuse {
 }
 // base statique (contour + cutouts) : calculée UNE FOIS, réutilisée par tous les
 // appels A* (le contour de carte ne change pas en cours de routage)
-static BASE: std::sync::Mutex<Option<(Vec<u32>, usize)>> = std::sync::Mutex::new(None);
+static BASE: std::sync::Mutex<Option<(String, usize, Vec<u32>)>> = std::sync::Mutex::new(None);
+// pistes/vias déjà routés (tous nets) : marquage CUMULATIF, persistant entre appels
+// d'une même carte (uid) ; remis à zéro si la carte change
+static ROUTED: std::sync::Mutex<Option<(String, Vec<u32>)>> = std::sync::Mutex::new(None);
 
 static REUSE: std::sync::Mutex<Reuse> = std::sync::Mutex::new(Reuse {
-    owner: Vec::new(), diag: Vec::new(), pen: Vec::new(),
+    owner: Vec::new(), pen: Vec::new(),
     gscore: Vec::new(), came: Vec::new(), heap: BinaryHeap::new(),
     s_own: Vec::new(), s_pen: Vec::new(), s_g: Vec::new(), s_came: Vec::new(), gen: 0,
 });
@@ -37,15 +39,14 @@ struct Payload {
     circles: Vec<(f64, f64, f64, u32)>,          // x,y,rayon,masque de couches (vias autres nets)
     soft_segs: Vec<(f64, f64, f64, f64, u8, f64, f64)>, // x1,y1,x2,y2,layer,width,penalty (PathFinder)
     history: Vec<(f64, f64, u8, f64)>,          // x,y,layer,cost supp. (congestion accumulee)
-    via_cost: f64, allow_via: bool, max_expansions: usize,
+    via_cost: f64, allow_via: bool,
     #[serde(default = "default_nl")] n_layers: usize,
     #[serde(default)] layer_names: Vec<String>,
-    #[serde(default = "default_budget")] time_budget_ms: u64,
     #[serde(default)] outline: Vec<(f64, f64)>,          // contour aplati ; vide = rectangle width×height
     #[serde(default)] cutout_polys: Vec<Vec<(f64, f64)>>, // découpes internes
     #[serde(default)] net_id: u32, // id numérique du net routé (0 = aucun) : owner==net_id est déblocable
+    #[serde(default)] board_uid: String, // carte courante : invalide BASE/ROUTED si changé
 }
-fn default_budget() -> u64 { 2000 }
 fn default_nl() -> usize { 2 }
 
 #[derive(Serialize)]
@@ -66,7 +67,7 @@ impl Ord for Node { fn cmp(&self, o: &Self) -> std::cmp::Ordering { o.f.to_bits(
 
 #[pyfunction]
 fn astar_route(payload: &str) -> PyResult<String> {
-    let mut p: Payload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let p: Payload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     // PAS de fenêtre de recherche : l'A* couvre la grille complète width×height,
     // en coordonnées absolues (offx = offy = 0)
     let (offx, offy) = (0.0, 0.0);
@@ -79,7 +80,6 @@ fn astar_route(payload: &str) -> PyResult<String> {
     let cells = (nx * ny) as usize * nl;
     let mut r = REUSE.lock().unwrap();
     r.owner.resize(cells, 0);
-    r.diag.resize(cells, 0);
     r.pen.resize(cells, 0.0);
     r.gscore.resize(cells, 0.0);
     r.came.resize(cells, 0);
@@ -90,7 +90,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
     r.gen = r.gen.wrapping_add(1);
     let gen = r.gen;
     r.heap.clear();
-    let Reuse { owner, diag: _diag, pen, gscore, came, heap, s_own, s_pen, s_g, s_came, gen: _gen } = &mut *r;
+    let Reuse { owner, pen, gscore, came, heap, s_own, s_pen, s_g, s_came, gen: _gen } = &mut *r;
     macro_rules! rd { ($st:expr, $a:expr, $i:expr, $d:expr) => { if $st[$i] == gen { $a[$i] } else { $d } } }
     macro_rules! wr { ($st:expr, $a:expr, $i:expr, $v:expr) => { $a[$i] = $v; $st[$i] = gen; } }
     let idx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
@@ -100,7 +100,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
     let mut use_grid_base = false;
     {
         let mut b = BASE.lock().unwrap();
-        if b.as_ref().map(|(_, c)| *c) != Some(cells) {
+        if b.as_ref().map(|(u, c, _)| (u.as_str(), *c)) != Some((p.board_uid.as_str(), cells)) {
             let mut base = vec![0u32; cells];
             let bidx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
             let g = GRID.lock().unwrap();
@@ -112,12 +112,10 @@ fn astar_route(payload: &str) -> PyResult<String> {
                 use_grid_base = true;
                 for x in 0..nx {
                     for y in 0..ny {
-                        let o = gowner[x as usize * gny + y as usize];
-                        if o == 1 {
-                            for l in 0..nl { base[bidx(x, y, l)] = 1; }
-                        } else if o >= 2 {
-                            for l in 0..nl { base[bidx(x, y, l)] = o + 1_000_000; }
+                        if gowner[x as usize * gny + y as usize] == 1 {
+                            for l in 0..nl { base[bidx(x, y, l)] = 1; } // hors contour / découpe / keep-out
                         }
+                        // composants (owner>=2) : PAS dans la base, marquage dynamique ci-dessous
                     }
                 }
             } else {
@@ -184,17 +182,23 @@ fn astar_route(payload: &str) -> PyResult<String> {
                 let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
                 for x in ix0..=ix1 { for y in iy0..=iy1 { base[bidx(x, y, l as usize)] = 1; } }
             }
-            *b = Some((base, cells));
+            *b = Some((p.board_uid.clone(), cells, base));
         }
     }
     let base_guard = BASE.lock().unwrap();
-    let base: &Vec<u32> = &base_guard.as_ref().unwrap().0;
-    macro_rules! rd_own { ($i:expr) => { if s_own[$i] == gen { owner[$i] } else { base[$i] } } }
+    let base: &Vec<u32> = &base_guard.as_ref().unwrap().2;
+    let mut routed_guard = ROUTED.lock().unwrap();
+    if routed_guard.as_ref().map(|(u, _)| u.as_str()) != Some(p.board_uid.as_str()) {
+        *routed_guard = Some((p.board_uid.clone(), vec![0u32; cells]));
+    }
+    let routed: &mut Vec<u32> = &mut routed_guard.as_mut().unwrap().1;
+    macro_rules! rd_own { ($i:expr) => {
+        if s_own[$i] == gen { owner[$i] } else if routed[$i] != 0 { routed[$i] } else { base[$i] } } }
+    macro_rules! wr_routed { ($i:expr) => { if routed[$i] == 0 { routed[$i] = 1; } } }
     // (ancien bloc scanline supprimé ci-dessous)
     let _ = (clr_cells,);
     // boîtes (composants/keepout) : élargies du clearance, en cellules ENTIÈRES
-    // (sautées si la base vient du prefill : composants déjà marqués dans GRID)
-    for &(x0, y0, x1, y1) in if use_grid_base { &[] } else { &p.boxes[..] } {
+    for &(x0, y0, x1, y1) in &p.boxes {
         let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
         let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
         let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
@@ -220,7 +224,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
             for x in ix0..=ix1 { for y in iy0..=iy1 {
                 let dx = x - ccx; let dy = y - ccy;
                 if dx * dx + dy * dy <= r_cells * r_cells {
-                    wr!(s_own, owner, idx(x, y, l as usize), 1);
+                    wr_routed!(idx(x, y, l as usize));
                 }
             }}
         }
@@ -236,7 +240,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             let dx = x - ccx; let dy = y - ccy;
             if dx * dx + dy * dy <= r_cells * r_cells {
-                for l in 0..nl { if mask & (1u32 << l) != 0 { wr!(s_own, owner, idx(x, y, l), 1); } }
+                for l in 0..nl { if mask & (1u32 << l) != 0 { wr_routed!(idx(x, y, l)); } }
             }
         }}
     }
@@ -302,7 +306,6 @@ fn astar_route(payload: &str) -> PyResult<String> {
     heap.push(Node { f: h(sx, sy), g: 0.0, x: sx, y: sy, l: p.start_layer });
     // 4 directions uniquement : PAS de diagonale pour l'instant
     let dirs: [(i64, i64, f64); 4] = [(1,0,1.0),(-1,0,1.0),(0,1,1.0),(0,-1,1.0)];
-    let mut expansions = 0usize;
     let goal_node = loop {
         match heap.pop() {
             None => return Ok("null".to_string()),
@@ -310,13 +313,12 @@ fn astar_route(payload: &str) -> PyResult<String> {
                 if (n.x, n.y) == (gx, gy) { break (n.x, n.y, n.l); }
                 let key = idx(n.x, n.y, n.l as usize);
                 if n.g > rd!(s_g, gscore, key, f64::INFINITY) { continue; }
-                expansions += 1;
                 // PAS de limite interne : l'A* va jusqu'au bout (goal ou tas vide).
                 // Le seul arrêt est au niveau Python : max_attempts dans connect_net.
                 for &(dx, dy, cost) in &dirs {
                     let (jx, jy) = (n.x + dx, n.y + dy);
                     if jx < 0 || jy < 0 || jx >= nx || jy >= ny { continue; }
-                    let oj = rd!(s_own, owner, idx(jx, jy, n.l as usize), 0);
+                    let oj = rd_own!(idx(jx, jy, n.l as usize));
                     if oj != 0 && oj != p.net_id { continue; } // case pleine d'un autre net
 
                     let k2 = idx(jx, jy, n.l as usize);
@@ -330,7 +332,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
                 if p.allow_via {
                     for ol in 0..nl as u8 {
                         if ol == n.l { continue; }
-                        if rd!(s_own, owner, idx(n.x, n.y, ol as usize), 0) != 0 { continue; }
+                        if rd_own!(idx(n.x, n.y, ol as usize)) != 0 { continue; }
                         let span = (ol as i64 - n.l as i64).abs() as f64;
                         let ng = n.g + p.via_cost * span;
                         let k2 = idx(n.x, n.y, ol as usize);

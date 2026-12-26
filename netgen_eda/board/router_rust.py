@@ -65,7 +65,7 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
         x0, y0, x1, y1 = region_of(plane, board)
         c = float(plane.get("clearance_mm", clearance)) + rules["trace_width_mm"] / 2
         layer_boxes.append([x0 - c, y0 - c, x1 + c, y1 + c, L(plane["layer"])])
-    segs = []
+    segs_all = []
     soft_segs = []
     for name, entry in state.data["routing"]["nets"].items():
         if name == net:
@@ -79,8 +79,8 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
             if soft:
                 soft_segs.append(row + [penalty])
             else:
-                segs.append(row)
-    circles = []
+                segs_all.append(row)
+    vias_all = []
     for name, entry in state.data["routing"]["nets"].items():
         if name == net:
             continue
@@ -89,8 +89,15 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
             mask = 0
             for l in range(i, j + 1):
                 mask |= 1 << l
-            circles.append([via["x"], via["y"], float(via.get("pad_mm", 0.6)) / 2 + clearance, mask])
-    # trous non métallisés (NPTH) et découpes internes : obstacles sur toutes les couches
+            vias_all.append([via["x"], via["y"], float(via.get("pad_mm", 0.6)) / 2 + clearance, mask])
+    # DELTA : seules les pistes/vias routées depuis le dernier appel sont envoyées
+    # (le marquage cumulatif ROUTED est conservé côté Rust entre les appels)
+    sent = state.data.setdefault("_routed_sent", {"segs": 0, "vias": 0})
+    segs = segs_all[sent["segs"]:]
+    circles = vias_all[sent["vias"]:]
+    sent["segs"] = len(segs_all)
+    sent["vias"] = len(vias_all)
+    # trous non métallisés (NPTH) et découpes internes : obstacles statiques, toutes couches
     from .geometry import cutout_polygons, npth_circle_obstacles, outline_polygon, polygon_circle_obstacles
     full_mask = (1 << nl) - 1
     for hole in board.get("npth") or []:
@@ -100,7 +107,9 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
         for cx, cy, r in polygon_circle_obstacles(cut, step_mm=grid_mm):
             circles.append([cx, cy, r + clearance + rules["trace_width_mm"] / 2, full_mask])
     outline = outline_polygon(board) if board.get("outline") else []
+    import uuid as _uuid
     payload = {
+        "board_uid": str(state.data.get("_board_uid") or state.data.setdefault("_board_uid", _uuid.uuid4())),
         "width": board["width_mm"], "height": board["height_mm"],
         "circles": circles,
         "outline": [list(pt) for pt in outline],
