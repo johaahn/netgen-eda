@@ -1379,5 +1379,8 @@ class TestExampleJetsonNano(unittest.TestCase):
             self.assertTrue(os.path.exists(net))
             with open(net) as f:
                 content = f.read()
-            self.assertIn("J1", content)   # SO-DIMM SoM
+            self.assertIn("J1", content)   # SO-DIMM SoM (TE 2309413-1)
             self.assertIn("U1", content)   # EEPROM AT24CS01
+            for net in ("ENET_TRD0_P", "PCIE0_TX0_P", "TMDS_D0_P", "CSI_A_D0_P",
+                        "CSI_B_D1_N", "OTG_USB_D_P", "UART1_TX", "CANH", "5V0_SYS"):
+                self.assertIn(f"'/{net}'", content)

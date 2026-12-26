@@ -107,9 +107,12 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
     exécutés en subprocess, livrables contrôlés ;
   - `TestExampleJetsonNano` : `examples/jetson_nano_baseboard.py` (équivalent
     fonctionnel antmicro/jetson-nano-baseboard : SO-DIMM 260P, RJ45, micro-USB
-    debug, USB-C DFP, micro-HDMI, mini-DP, 2x FFC 50P CSI, M.2 key M, pile RTC,
-    EEPROM AT24CS01, alim 6-36 V, contour 100x55 mm, 4 couches) — schéma/netlist/
-    placement vérifiés en subprocess ; **routage en standby** (autre PR routeur) ;
+    debug, USB-C DFP, micro-HDMI, mini-DP, 2x FFC 50P CSI, M.2 key M, JST SH 1x4
+    UART/I2C, pile RTC, EEPROM AT24CS01, FT232R, CAN MAX3051, mux I2C PCA9547,
+    alim buck 5 V + LDO 3V3/1V8, VIN 6-36 V, contour 100x55 mm, 4 couches,
+    ~120 nets nommés d'après le schéma amont (ENET_TRDx, PCIE0_*, TMDS_*, CSI_*,
+    USB*, UART1_*, CAN*, 5V0_SYS/3V3_SYS/1V8_SYS...)) — schéma/netlist/placement
+    vérifiés en subprocess ; **routage en standby** (autre PR routeur) ;
   - `TestExampleUsbArm` : `examples/usb_arm.py` (équivalent fonctionnel Tomu :
     EFM32GG990 + micro-USB + LDO 3,3 V + quartz 32,768 kHz + bouton + LED,
     2 couches, plan GND bottom) — schéma/netlist/placement vérifiés en subprocess ;
