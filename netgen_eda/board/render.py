@@ -17,7 +17,7 @@ def render_svg(state, path=None, scale=5.0, show_keep_out=True):
     Pur stdlib : utile pour l'inspection visuelle et pour nourrir un modèle
     vision (analyse d'image de la carte après conversion SVG -> PNG).
     """
-    from .geometry import outline_polygon, npth_absolute_points
+    from .geometry import cutout_polygons, outline_polygon, npth_absolute_points
     board = state.data["board"]
     w, h = float(board["width_mm"]), float(board["height_mm"])
     W, H = w * scale, h * scale
@@ -30,6 +30,12 @@ def render_svg(state, path=None, scale=5.0, show_keep_out=True):
         f'<path d="{d}" fill="none" stroke="{_LAYER_COLORS["outline"]}" '
         f'stroke-width="{scale * 0.3:.1f}"/>',
     ]
+    for cut in cutout_polygons(board):
+        cd = "M" + " L".join(f"{px * scale:.1f},{py * scale:.1f}" for px, py in cut) + " Z"
+        parts.append(
+            f'<path d="{cd}" fill="#ffffff" stroke="{_LAYER_COLORS["outline"]}" '
+            f'stroke-width="{scale * 0.3:.1f}"/>'
+        )
     for hole in board.get("npth") or []:
         hx, hy = float(hole["x"]) * scale, float(hole["y"]) * scale
         shape = hole.get("shape", {})

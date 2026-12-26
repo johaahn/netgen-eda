@@ -297,6 +297,10 @@ class BoardProject:
     def gerber(self, outdir, check=True):
         return write_gerber(self.state, outdir, check=check)
 
+    def ipc2581(self, path):
+        from .ipc2581 import write_ipc2581
+        return write_ipc2581(self.state, path)
+
 
 def project(schematic, path="board_state.json", **board_kwargs):
     return BoardProject(schematic, path=path, **board_kwargs)

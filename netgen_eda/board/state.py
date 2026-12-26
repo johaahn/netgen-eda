@@ -28,6 +28,7 @@ class BoardState:
                 "layers": 2,
                 "ipc_class": "2",
                 "outline": None,
+                "cutouts": [],
                 "npth": [],
             },
             "constraints": {"fixed_components": {}, "keep_out": [], "routing_keep_out": []},
@@ -94,6 +95,13 @@ class BoardState:
                 holes = self.data["board"].setdefault("npth", [])
                 if op["index"] < len(holes):
                     holes.pop(op["index"])
+            elif kind == "cutout":
+                cuts = self.data["board"].setdefault("cutouts", [])
+                cuts.insert(min(op["index"], len(cuts)), op["cutout"])
+            elif kind == "cutout_remove":
+                cuts = self.data["board"].setdefault("cutouts", [])
+                if op["index"] < len(cuts):
+                    cuts.pop(op["index"])
             elif kind == "placement":
                 if op["value"] is None:
                     self.data["placement"].pop(op["ref"], None)
@@ -206,15 +214,61 @@ class BoardState:
         )
 
     @staticmethod
-    def _validate_outline(points):
+    def _validate_outline(items):
+        """Contour fermé : points [x, y] et/ou arcs
+        {"arc": {"to": [x, y], "center": [cx, cy], "clockwise": bool}}.
+        Le premier élément doit être un point."""
+        out = []
+        for item in items:
+            if isinstance(item, dict) and "arc" in item:
+                arc = item["arc"]
+                out.append({"arc": {
+                    "to": [float(arc["to"][0]), float(arc["to"][1])],
+                    "center": [float(arc["center"][0]), float(arc["center"][1])],
+                    "clockwise": bool(arc.get("clockwise", False)),
+                }})
+            else:
+                out.append([float(item[0]), float(item[1])])
+        if len(out) < 3 or isinstance(out[0], dict):
+            raise ValueError(
+                "BoardState: outline = au moins 3 éléments, le premier étant un point [x, y]"
+            )
+        return out
+
+    def add_cutout(self, points):
+        """Découpe interne (ex. encoche de connecteur) : polygone fermé de
+        points [x, y] absolus, tracé sur Edge.Cuts, non percé (pas de drill).
+        Journalisé (undoable)."""
         pts = [[float(x), float(y)] for x, y in points]
         if len(pts) < 3:
-            raise ValueError("BoardState: outline = polygone d'au moins 3 points [x, y]")
+            raise ValueError("add_cutout: polygone d'au moins 3 points [x, y]")
+        cuts = self.data["board"].setdefault("cutouts", [])
+        cuts.append(pts)
+        self._log(
+            "add_cutout",
+            "board",
+            {"cutout": pts},
+            [{"op": "cutout_remove", "index": len(cuts) - 1}],
+        )
         return pts
 
+    def remove_cutout(self, index):
+        cuts = self.data["board"].setdefault("cutouts", [])
+        if not 0 <= index < len(cuts):
+            raise IndexError(f"remove_cutout: index {index} hors de {len(cuts)} découpes")
+        cut = cuts.pop(index)
+        self._log(
+            "remove_cutout",
+            "board",
+            {"index": index, "cutout": cut},
+            [{"op": "cutout", "index": index, "cutout": cut}],
+        )
+        return cut
+
     def set_outline(self, points=None):
-        """Contour de carte exotique : polygone fermé de points [x, y] en mm
-        (couche Edge.Cuts). `points=None` revient au rectangle width x height.
+        """Contour de carte exotique (couche Edge.Cuts) : liste fermée de points
+        [x, y] en mm et/ou d'arcs {"arc": {"to": [x, y], "center": [cx, cy],
+        "clockwise": bool}}. `points=None` revient au rectangle width x height.
         `width_mm`/`height_mm` restent la boîte englobante (placement, plans)."""
         old = copy.deepcopy(self.data["board"])
         if points is None:

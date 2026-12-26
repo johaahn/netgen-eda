@@ -90,11 +90,14 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
             for l in range(i, j + 1):
                 mask |= 1 << l
             circles.append([via["x"], via["y"], float(via.get("pad_mm", 0.6)) / 2 + clearance, mask])
-    # trous non métallisés (NPTH) : obstacles sur toutes les couches
-    from .geometry import npth_circle_obstacles
+    # trous non métallisés (NPTH) et découpes internes : obstacles sur toutes les couches
+    from .geometry import cutout_polygons, npth_circle_obstacles, polygon_circle_obstacles
     full_mask = (1 << nl) - 1
     for hole in board.get("npth") or []:
         for cx, cy, r in npth_circle_obstacles(hole, step_mm=grid_mm):
+            circles.append([cx, cy, r + clearance, full_mask])
+    for cut in cutout_polygons(board):
+        for cx, cy, r in polygon_circle_obstacles(cut, step_mm=grid_mm):
             circles.append([cx, cy, r + clearance, full_mask])
     payload = {
         "width": board["width_mm"], "height": board["height_mm"],

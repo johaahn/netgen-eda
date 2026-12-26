@@ -17,7 +17,7 @@ from netgen_eda.board import render_svg, current_board
 
 from userlib.parts import Capacitor0603_100n, Resistor0603_10k
 
-OUT = os.path.join(os.path.dirname(__file__), "out", "exotic")
+OUT = os.path.join("out", "exotic")  # relatif au cwd, comme rc_filter_bnc_board.py
 
 # ---------- 1. Schéma + netlist ----------
 sch = new_schematic("exotic_board")
@@ -32,13 +32,16 @@ C1.pin2 = gnd
 write_netlist("exotic.net")
 
 # ---------- 2. Carte à contour exotique + trous non métallisés ----------
-# carte en L : coin bas-droite coupé ; width/height = boîte englobante
+# carte en L avec coin supérieur gauche en quart de cercle (arc), découpe interne
+# (encoche de connecteur) et trous NPTH ; width/height = boîte englobante
 board("exotic_board.json", width_mm=50, height_mm=50,
-      outline=[[0, 0], [50, 0], [50, 30], [30, 30], [30, 50], [0, 50]])
-ng.add_npth(5, 5, diameter_mm=3.2)                       # trou de fixation M3 (rond)
+      outline=[[10, 0], [50, 0], [50, 30], [30, 30], [30, 50], [0, 50], [0, 10],
+               {"arc": {"to": [10, 0], "center": [0, 0], "clockwise": True}}])
+ng.add_cutout([[38, 42], [46, 42], [46, 48], [38, 48]])  # encoche interne (Edge.Cuts)
+ng.add_npth(5, 45, diameter_mm=3.2)                     # trou de fixation M3 (rond)
 ng.add_npth(45, 5, diameter_mm=3.2)
 ng.add_npth_slot(25, 40, width_mm=3.0, length_mm=12.0, angle=0)  # slot oblong
-ng.add_npth(40, 40, shape={"type": "polygon",            # découpe polygonale
+ng.add_npth(40, 20, shape={"type": "polygon",            # trou de forme libre
                            "points": [[-2, -2], [2, -2], [0, 2]]})
 
 # ---------- 3. Placement + routage ----------
@@ -51,5 +54,6 @@ print("DRC:", violations if violations else "clean")
 # ---------- 4. Export ----------
 os.makedirs(OUT, exist_ok=True)
 ng.gerber(OUT)
+ng.ipc2581(os.path.join(OUT, "board.xml"))
 render_svg(current_board().state, os.path.join(OUT, "board.svg"))
 print("export dans", OUT)

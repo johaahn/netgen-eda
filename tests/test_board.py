@@ -1087,8 +1087,9 @@ class TestOutlineAndNPTH(unittest.TestCase):
             files = write_gerber(state, d, check=False)
             self.assertIn(os.path.join(d, "drill.drl"), files)
             edge = open(os.path.join(d, "Edge.Cuts.gbr"), encoding="utf-8").read()
-            # polygone fermé : 6 sommets + retour au départ
-            self.assertEqual(edge.count("D01*"), 6)
+            # polygone fermé : 6 sommets + retour au départ (avant les régions NPTH)
+            contour = edge.split("G36*")[0]
+            self.assertEqual(contour.count("D01*"), 6)
             self.assertIn("X30000000Y30000000", edge)
             drill = open(os.path.join(d, "drill.drl"), encoding="utf-8").read()
             self.assertIn("METRIC,TZ", drill)
@@ -1136,3 +1137,104 @@ class TestOutlineAndNPTH(unittest.TestCase):
         self.assertTrue(connect_net(state, "SIG"))
         v = run_drc(state)
         self.assertFalse(any(x.rule == "npth_clearance" for x in v), [str(x) for x in v])
+
+
+class TestExoticExtensions(unittest.TestCase):
+    def test_arc_outline_drc_and_gerber(self):
+        from netgen_eda.board import write_gerber
+        state = make_state(width_mm=40, height_mm=40)
+        # coin supérieur gauche en quart de cercle concave (encoche), centre (0,0) r=20
+        state.set_outline([[20, 0], [40, 0], [40, 40], [0, 40], [0, 20],
+                           {"arc": {"to": [20, 0], "center": [0, 0], "clockwise": True}}])
+        state.place("R1", 5, 25, footprint={"w_mm": 2, "h_mm": 2})   # dedans (hors du disque)
+        v = run_drc(state)
+        self.assertFalse(any(x.rule == "board_outline" for x in v), [str(x) for x in v])
+        state.place("C1", 5, 5, footprint={"w_mm": 2, "h_mm": 2})    # dans l'encoche -> hors carte
+        v = run_drc(state)
+        self.assertTrue(any(x.rule == "board_outline" and x.ref == "C1" for x in v))
+        with tempfile.TemporaryDirectory() as d:
+            write_gerber(state, d, check=False)
+            edge = open(os.path.join(d, "Edge.Cuts.gbr"), encoding="utf-8").read()
+        self.assertIn("G02*", edge)  # arc CW
+        self.assertIn("I", edge)     # centre relatif I/J
+
+    def test_cutout_drc_and_undo(self):
+        state = make_state(width_mm=50, height_mm=50)
+        state.add_cutout([[20, 20], [30, 20], [30, 30], [20, 30]])
+        state.place("R1", 25, 25, footprint={"w_mm": 2, "h_mm": 2})  # dans la découpe
+        v = run_drc(state)
+        self.assertTrue(any(x.rule == "board_outline" and x.ref == "R1" for x in v))
+        self.assertTrue(any(x.rule == "cutout_clearance" and x.ref == "R1" for x in v))
+        state.undo()  # annule le placement, pas la découpe
+        state.remove_cutout(0)
+        self.assertEqual(state.data["board"]["cutouts"], [])
+        state.undo()
+        self.assertEqual(len(state.data["board"]["cutouts"]), 1)
+
+    def test_cutout_in_edge_cuts(self):
+        from netgen_eda.board import write_gerber
+        state = make_state(width_mm=50, height_mm=50)
+        state.add_cutout([[20, 20], [30, 20], [30, 30], [20, 30]])
+        with tempfile.TemporaryDirectory() as d:
+            write_gerber(state, d, check=False)
+            edge = open(os.path.join(d, "Edge.Cuts.gbr"), encoding="utf-8").read()
+        self.assertIn("X20000000Y20000000", edge)
+        self.assertEqual(edge.count("D02*"), 2)  # contour + découpe
+
+    def test_npth_flashed_in_edge_cuts(self):
+        from netgen_eda.board import write_gerber
+        state = make_state(width_mm=50, height_mm=50)
+        state.add_npth(10, 10, diameter_mm=3.2)
+        state.add_npth_slot(30, 30, width_mm=2.0, length_mm=8.0, angle=0)
+        with tempfile.TemporaryDirectory() as d:
+            write_gerber(state, d, check=False)
+            edge = open(os.path.join(d, "Edge.Cuts.gbr"), encoding="utf-8").read()
+        self.assertIn("D03*", edge)       # flash du trou rond
+        self.assertIn("G36*", edge)     # région du slot
+        self.assertIn("C,3.200000", edge)  # aperture du trou
+
+    def test_ipc2581_export(self):
+        import xml.etree.ElementTree as ET
+        from netgen_eda.board import write_ipc2581
+        state = make_state(width_mm=50, height_mm=50)
+        state.set_outline([[0, 0], [50, 0], [50, 30], {"arc": {"to": [30, 50], "center": [40, 40], "clockwise": True}}, [0, 50]])
+        state.add_cutout([[40, 5], [45, 5], [45, 10], [40, 10]])
+        state.add_npth(10, 10, diameter_mm=3.2)
+        state.route_net("SIG", segments=[{"from": [5, 5], "to": [20, 5], "layer": "top"}],
+                        vias=[{"x": 20, "y": 5, "drill_mm": 0.3, "pad_mm": 0.6}])
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "board.xml")
+            write_ipc2581(state, path)
+            tree = ET.parse(path)
+        root = tree.getroot()
+        self.assertEqual(root.tag, "IPC-2581")
+        self.assertEqual(root.get("units"), "MM")
+        profile = root.find("./Step/Profile")
+        polys = profile.findall("Polygon")
+        self.assertEqual(len(polys), 2)  # outer + cutout
+        self.assertEqual(polys[0].get("role"), "Outer")
+        self.assertIsNotNone(profile.find(".//Arc"))  # arc du contour
+        tools = root.findall(".//DrillTool")
+        plated = [t for t in tools if t.get("plated") == "Yes"]
+        non_plated = [t for t in tools if t.get("plated") == "No"]
+        self.assertEqual(len(plated), 1)
+        self.assertEqual(plated[0].get("diameter_mm"), "0.3000")
+        self.assertEqual(len(non_plated), 1)
+        holes = root.findall(".//Drill/Hole")
+        self.assertEqual(len(holes), 2)  # via PTH + NPTH
+        self.assertTrue(any(h.get("plated") == "No" for h in holes))
+        traces = root.findall(".//Layer[@name='F.Cu']/Feature/Trace")
+        self.assertEqual(len(traces), 1)
+
+    def test_router_avoids_cutout(self):
+        from netgen_eda.board import connect_net
+        state = make_state(width_mm=40, height_mm=20)
+        state.add_cutout([[18, 4], [22, 4], [22, 16], [18, 16]])
+        fp = {"w_mm": 2, "h_mm": 1,
+              "pads": [{"number": "1", "net": "SIG", "x": -1, "y": 0, "size_mm": 1.0},
+                       {"number": "2", "net": "SIG", "x": 1, "y": 0, "size_mm": 1.0}]}
+        state.place("R1", 5, 10, footprint=fp)
+        state.place("R2", 35, 10, footprint=fp)
+        self.assertTrue(connect_net(state, "SIG"))
+        v = run_drc(state)
+        self.assertFalse(any(x.rule == "cutout_clearance" for x in v), [str(x) for x in v])

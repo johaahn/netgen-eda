@@ -112,16 +112,71 @@ def _layer_gerber(state, layer):
 
 
 def _outline_gerber(state):
-    from .geometry import outline_polygon
+    from .geometry import (
+        cutout_polygons,
+        npth_absolute_points,
+        npth_shapes,
+        outline_elements,
+        slot_outline_points,
+    )
     board = state.data["board"]
     apertures = {("C", 0.1): 10}
-    header = _gerber_header(apertures, "outline", "Profile,NP")
-    poly = outline_polygon(board)
     body = ["D10*"]
-    body.append(f"X{_coord(poly[0][0])}Y{_coord(poly[0][1])}D02*")
-    for px, py in poly[1:]:
-        body.append(f"X{_coord(px)}Y{_coord(py)}D01*")
-    body.append(f"X{_coord(poly[0][0])}Y{_coord(poly[0][1])}D01*")
+
+    def _polyline(elements):
+        first = elements[0][1]
+        body.append(f"X{_coord(first[0])}Y{_coord(first[1])}D02*")
+        for el in elements:
+            if el[0] == "line":
+                x1, y1 = el[2]
+                body.append(f"X{_coord(x1)}Y{_coord(y1)}D01*")
+            else:
+                _k, p0, p1, center, cw = el
+                g = "G02" if cw else "G03"
+                body.append(f"{g}*")
+                body.append(
+                    f"X{_coord(p1[0])}Y{_coord(p1[1])}"
+                    f"I{_coord(center[0] - p0[0])}J{_coord(center[1] - p0[1])}D01*"
+                )
+        start = elements[0][1]
+        last = elements[-1][2]
+        if abs(last[0] - start[0]) > 1e-9 or abs(last[1] - start[1]) > 1e-9:
+            body.append(f"X{_coord(start[0])}Y{_coord(start[1])}D01*")
+
+    _polyline(outline_elements(board))
+    for cut in cutout_polygons(board):
+        body.append(f"X{_coord(cut[0][0])}Y{_coord(cut[0][1])}D02*")
+        for px, py in cut[1:]:
+            body.append(f"X{_coord(px)}Y{_coord(py)}D01*")
+        body.append(f"X{_coord(cut[0][0])}Y{_coord(cut[0][1])}D01*")
+
+    # trous NPTH dessinés aussi sur Edge.Cuts (flashs / régions)
+    for hole in npth_shapes(board):
+        shape = hole.get("shape", {})
+        stype = shape.get("type", "circle")
+        hx, hy = float(hole["x"]), float(hole["y"])
+        if stype == "circle":
+            num = _aperture_number(apertures, "C", float(shape["diameter_mm"]))
+            body.append(f"D{num}*")
+            body.append(f"X{_coord(hx)}Y{_coord(hy)}D03*")
+        elif stype == "slot":
+            pts = slot_outline_points(hole)
+            body.append("G36*")
+            body.append(f"X{_coord(pts[0][0])}Y{_coord(pts[0][1])}D02*")
+            for px, py in pts[1:]:
+                body.append(f"X{_coord(px)}Y{_coord(py)}D01*")
+            body.append(f"X{_coord(pts[0][0])}Y{_coord(pts[0][1])}D01*")
+            body.append("G37*")
+        else:
+            pts = npth_absolute_points(hole) or []
+            if pts:
+                body.append("G36*")
+                body.append(f"X{_coord(pts[0][0])}Y{_coord(pts[0][1])}D02*")
+                for px, py in pts[1:]:
+                    body.append(f"X{_coord(px)}Y{_coord(py)}D01*")
+                body.append(f"X{_coord(pts[0][0])}Y{_coord(pts[0][1])}D01*")
+                body.append("G37*")
+    header = _gerber_header(apertures, "outline", "Profile,NP")
     return "\n".join(header + body + ["M02*", ""])
 
 

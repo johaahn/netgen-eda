@@ -219,12 +219,16 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
 
 ## 20. Contour exotique et trous non métallisés (NPTH)
 
-- **Contour** : `ng.board("board.json", width_mm=..., height_mm=..., outline=[[x, y], ...])`
-  ou `ng.set_outline([[x, y], ...])` — polygone fermé (mm, couche Edge.Cuts) pour
-  toute forme de carte. Sans `outline`, la carte reste le rectangle
-  `width_mm x height_mm` ; `width_mm`/`height_mm` servent de boîte englobante
-  (placement auto, plans pleine carte). `set_outline(None)` revient au rectangle.
+- **Contour** : `ng.board("board.json", width_mm=..., height_mm=..., outline=[...])`
+  ou `ng.set_outline([...])` — contour fermé (mm, couche Edge.Cuts) : liste de
+  points `[x, y]` et/ou d'arcs
+  `{"arc": {"to": [x, y], "center": [cx, cy], "clockwise": bool}}`.
+  Sans `outline`, la carte reste le rectangle `width_mm x height_mm` ;
+  `width_mm`/`height_mm` servent de boîte englobante (placement auto, plans
+  pleine carte). `set_outline(None)` revient au rectangle.
   Journalé (undoable) comme toute mutation.
+- **Découpes internes** : `ng.add_cutout([[x, y], ...])` / `ng.remove_cutout(i)` —
+  polygone absolu tracé sur Edge.Cuts (encoche de connecteur...), non percé.
 - **Trous non métallisés** (NPTH, mécaniques) :
   - `ng.add_npth(x, y, diameter_mm=3.2)` : trou rond ;
   - `ng.add_npth_slot(x, y, width_mm=3, length_mm=10, angle=90)` : trou oblong
@@ -232,11 +236,25 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
   - `ng.add_npth(x, y, shape={"type": "polygon", "points": [[...], ...]})` : forme
     quelconque (points relatifs à `x, y`) ;
   - `ng.remove_npth(index)` ; tout est journalisé (undoable).
-- **DRC** : composants, pistes et plans doivent rester dans le polygone
-  (`board_outline` / `plane_outline`) ; aucun pad, piste, via ou boîtier ne doit
-  pénétrer un trou NPTH à moins du clearance IPC (`npth_clearance`).
-- **Routeur** : les NPTH sont des obstacles circulaires (toutes couches) pour le A*.
-- **Export** : `Edge.Cuts.gbr` trace le polygone ; nouveau fichier **Excellon
-  `drill.drl`** (métrique) : vias métallisés (`;TYPE=PLATED`) puis NPTH
-  (`;TYPE=NON_PLATED`, trous oblongs en commande `G85 X.. Y.. I.. J..`).
-- **Rendu** : `render_svg` dessine le polygone et les trous NPTH.
+- **DRC** : composants, pistes et plans doivent rester dans le contour, hors
+  des découpes (`board_outline` / `plane_outline`) ; aucun pad, piste, via ou
+  boîtier ne doit pénétrer un trou NPTH (`npth_clearance`) ni une découpe
+  (`cutout_clearance`) à moins du clearance IPC.
+- **Routeur** : NPTH et découpes sont des obstacles circulaires (toutes couches)
+  pour le A*.
+- **Export Gerber/Excellon** : `Edge.Cuts.gbr` trace le contour (arcs en
+  `G02/G03` avec `I/J`), les découpes et les NPTH (flashs cercles, régions
+  `G36` pour slots/polygones) ; **`drill.drl`** (Excellon métrique) : vias
+  métallisés (`;TYPE=PLATED`) puis NPTH (`;TYPE=NON_PLATED`, slots en
+  `G85 X.. Y.. I.. J..`).
+- **Export IPC-2581** : `ng.ipc2581("board.xml")` / `write_ipc2581(state, path)` —
+  XML déterministe : `<Profile>` (polygone outer + arcs + cutouts), couches cuivre
+  (pads/pistes/vias), `<DrillTool>` métallisé/non et `<Hole>` (slots avec
+  `slotLength`/`slotAngle`).
+- **Rendu** : `render_svg` dessine le contour (arcs échantillonnés), les découpes
+  et les trous NPTH.
+- **E2E** : `tests/test_e2e.py::TestExoticE2E` — petit exemple de routage sur
+  carte exotique -> DRC clean -> Gerber + drill + IPC-2581 re-parsés et vérifiés
+  (contour, arc, découpe, flashes NPTH, outils PTH/NPTH, trous, continuité des
+  nets relue depuis le cuivre) + exécution en subprocess de
+  `examples/exotic_board.py`.
