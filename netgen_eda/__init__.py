@@ -51,6 +51,7 @@ from .board.landpattern import land_pattern, land_pattern_2pin, land_pattern_ic
 from .board.kicad_write import ComponentLib, lib
 from .board.kicad_pcb import write_kicad_pcb
 from .board.view import gerber_files, gerbview_command, view
+from .board.fab import fab_package, write_pnp_csv
 
 
 def board(path="board_state.json", **board_kwargs):
