@@ -1650,6 +1650,50 @@ class TestEdgeNearSnapE2E(unittest.TestCase):
         self.assertTrue(e["on_edge"])
 
 
+class TestGerberStairSmoothingE2E(unittest.TestCase):
+    """E2E : les escaliers de la grille sont lissés en gerber par des triangles
+    de chanfrein 45° (régions G36) dans la couche cuivre."""
+
+    def test_staircase_corners_emitted_as_triangles(self):
+        import tempfile
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board.project import BoardProject
+        from netgen_eda.board.gerber_export import write_gerber
+        from userlib.parts import Resistor0603_10k
+        sch = new_schematic("stair")
+        R1 = Resistor0603_10k(value="10k")
+        sig = sch.net("SIG")
+        gnd = sch.net("GND")
+        R1.pin1 = sig
+        R1.pin2 = gnd
+        p = BoardProject(sch, width_mm=40, height_mm=20, layers=2, grid_mm=0.5,
+                         auto_planes_from_schematic=False)
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": "SIG", "x": -2, "y": 0, "size_mm": 1.0},
+            {"net": "GND", "x": 2, "y": 0, "size_mm": 1.0}]}
+        p.place("R1", 10, 10, footprint=fp)
+        p.place("R2", 30, 10, footprint=fp)
+        # escalier manuel en top : 4 coins à 90°
+        p.route_net("SIG", segments=[
+            {"from": [8, 10], "to": [12, 10], "layer": "top", "width_mm": 0.5},
+            {"from": [12, 10], "to": [12, 14], "layer": "top", "width_mm": 0.5},
+            {"from": [12, 14], "to": [16, 14], "layer": "top", "width_mm": 0.5},
+            {"from": [16, 14], "to": [16, 10], "layer": "top", "width_mm": 0.5},
+            {"from": [16, 10], "to": [28, 10], "layer": "top", "width_mm": 0.5},
+        ])
+        p.route_net("GND", segments=[{"from": [12, 10], "to": [32, 10], "layer": "bottom",
+                                      "width_mm": 0.5}],
+                    vias=[{"x": 12, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6},
+                          {"x": 32, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6}])
+        with tempfile.TemporaryDirectory() as d:
+            files = write_gerber(p.state, d, check=True)
+            fcu = open(os.path.join(d, "F.Cu.gbr"), encoding="utf-8").read()
+        # 4 coins à 90° -> 4 régions G36 (triangles) en plus des pistes
+        self.assertEqual(fcu.count("G36*"), 4, fcu[-800:])
+        self.assertEqual(fcu.count("G37*"), 4)
+
+
 class TestMaskSilkE2E(unittest.TestCase):
     """E2E : options langage masque/sérigraphie -> package fab vérifié."""
 
