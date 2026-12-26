@@ -105,6 +105,11 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
     IPC-2581) du routage aux livrables vérifiés ;
   - `TestExampleScript` / `TestExoticE2E::test_exotic_board_script` : exemples
     exécutés en subprocess, livrables contrôlés ;
+  - `TestExampleJetsonNano` : `examples/jetson_nano_baseboard.py` (équivalent
+    fonctionnel antmicro/jetson-nano-baseboard : SO-DIMM 260P, RJ45, micro-USB
+    debug, USB-C DFP, micro-HDMI, mini-DP, 2x FFC 50P CSI, M.2 key M, pile RTC,
+    EEPROM AT24CS01, alim 6-36 V, contour 100x55 mm, 4 couches) — schéma/netlist/
+    placement vérifiés en subprocess ; **routage en standby** (autre PR routeur) ;
   - `TestExampleUsbArm` : `examples/usb_arm.py` (équivalent fonctionnel Tomu :
     EFM32GG990 + micro-USB + LDO 3,3 V + quartz 32,768 kHz + bouton + LED,
     2 couches, plan GND bottom) — schéma/netlist/placement vérifiés en subprocess ;
