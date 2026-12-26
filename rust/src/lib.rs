@@ -102,6 +102,22 @@ fn astar_route(payload: &str) -> PyResult<String> {
         if b.as_ref().map(|(_, c)| *c) != Some(cells) {
             let mut base = vec![0u32; cells];
             let bidx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
+            // base depuis la grille pré-remplie (prefill_grid) si disponible et même
+            // dimensions : owner==1 = obstacle statique (hors contour / découpe / keep-out)
+            let g = GRID.lock().unwrap();
+            let from_grid = g.as_ref().filter(|(gnx, gny, _, _)| *gnx == nx as usize && *gny == ny as usize);
+            if let Some((_, gny, gowner, _)) = from_grid {
+                for x in 0..nx {
+                    for y in 0..ny {
+                        if gowner[x as usize * gny + y as usize] == 1 {
+                            for l in 0..nl { base[bidx(x, y, l)] = 1; }
+                        }
+                    }
+                }
+                drop(g);
+                *b = Some((base, cells));
+            } else {
+            drop(g);
             let mut mark_base = |poly: &[(f64, f64)], inside: bool| {
                 if poly.len() < 3 { return; }
                 let (mut ymin, mut ymax) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -155,6 +171,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
             if !p.outline.is_empty() { mark_base(&p.outline, false); }
             for cut in &p.cutout_polys { mark_base(cut, true); }
             *b = Some((base, cells));
+            }
         }
     }
     let base_guard = BASE.lock().unwrap();
