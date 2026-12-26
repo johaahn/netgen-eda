@@ -646,6 +646,7 @@ pub mod drc;
 fn netgen_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(drc::drc_check, m)?)?;
     m.add_function(wrap_pyfunction!(drc::drc_connectivity, m)?)?;
+    m.add_function(wrap_pyfunction!(drc::drc_planes, m)?)?;
     m.add_function(wrap_pyfunction!(astar_route, m)?)?;
     m.add_function(wrap_pyfunction!(route_all, m)?)?;
     m.add_function(wrap_pyfunction!(auto_place, m)?)?;

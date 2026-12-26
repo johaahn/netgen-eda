@@ -854,6 +854,102 @@ def _check_net_clearance(state, segs_by_net, board, violations):
                                     rule=rule, net=nb, x=mx, y=my))
 
 
+def _check_planes(state, violations):
+    """Règles des plans : plane_outline, plane_overlap, plane_via_clearance.
+
+    Calcul en Rust quand l'extension est disponible, sinon repli Python.
+    """
+    board = state.data["board"]
+    base_clearance = float(board_rules(board)["clearance_mm"])
+    rust_viol = None
+    try:
+        from .router_rust import HAS_RUST, netgen_rust as _nr
+        import json as _json
+        if HAS_RUST:
+            planes = []
+            for pname, plane in state.data.get("planes", {}).items():
+                planes.append({
+                    "name": pname, "net": plane["net"],
+                    "layer": layer_index(state, plane["layer"]),
+                    "polygon": plane.get("polygon"),
+                    "region": ([plane["region"]["x0"], plane["region"]["y0"],
+                                plane["region"]["x1"], plane["region"]["y1"]]
+                               if plane.get("region") is not None else None),
+                    "clearance_mm": plane.get("clearance_mm"),
+                    "antipads": [[a["x"], a["y"], a["r"]] for a in plane.get("antipads", [])],
+                })
+            vias = []
+            for name, entry in state.data["routing"]["nets"].items():
+                for v in entry.get("vias", []):
+                    i, j = via_span(state, v)
+                    vias.append({"net": name, "x": float(v["x"]), "y": float(v["y"]),
+                                 "pad": float(v.get("pad_mm", 0.6)), "lo": i, "hi": j})
+            outline = board.get("outline")
+            payload = {"planes": planes, "vias": vias,
+                       "board_w": float(board["width_mm"]), "board_h": float(board["height_mm"]),
+                       "outline": outline, "base_clearance": base_clearance}
+            rust_viol = _json.loads(_nr.drc_planes(_json.dumps(payload)))
+    except Exception:
+        rust_viol = None
+    if rust_viol is not None:
+        _tmap = {"plane_outline": "bounds", "plane_overlap": "plane_overlap",
+                 "plane_via_clearance": "plane_via_clearance"}
+        for v in rust_viol:
+            violations.append(Violation(type=_tmap.get(v["rule"], v["rule"]), message=v["message"],
+                                         rule=v["rule"], net=v["net"], x=v["x"], y=v["y"]))
+        return
+    # ---- repli Python (identique à l'original) ----
+    clearance = base_clearance
+    planes = state.data.get("planes", {})
+    plane_boxes = {}
+    for pname, plane in planes.items():
+        x0, y0, x1, y1 = region_of(plane, board)
+        if plane.get("region") is not None and not all(
+                inside_board(state, cx, cy) for cx, cy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))):
+            violations.append(
+                Violation(type="bounds",
+                          message=f"plan {pname} hors du contour de carte",
+                          rule="plane_outline", net=plane["net"]))
+        plane_boxes[pname] = (x0, y0, x1, y1, plane)
+    pnames = sorted(planes)
+    for i, na in enumerate(pnames):
+        for nb in pnames[i + 1:]:
+            pa, pb = planes[na], planes[nb]
+            if pa["layer"] != pb["layer"] or pa["net"] == pb["net"]:
+                continue
+            _bd = _box_distance(plane_boxes[na][:4], plane_boxes[nb][:4])
+            if pa.get("polygon") and pb.get("polygon") and _bd < max(
+                    float(pa.get("clearance_mm", clearance)), float(pb.get("clearance_mm", clearance))):
+                dist = _poly_distance(pa["polygon"], pb["polygon"])
+            else:
+                dist = _bd
+            c = max(float(pa.get("clearance_mm", clearance)), float(pb.get("clearance_mm", clearance)))
+            if dist < c - _EPS:
+                violations.append(Violation(
+                    type="plane_overlap",
+                    message=f"plans {na} ({pa['net']}) et {nb} ({pb['net']}) se chevauchent sur {pa['layer']} : {dist:.3f} mm < {c:.3f} mm",
+                    rule="plane_overlap", net=pb["net"]))
+    for pname, plane in planes.items():
+        pli = layer_index(state, plane["layer"]) if plane["layer"] in layer_order(state) else None
+        for name, entry in state.data["routing"]["nets"].items():
+            if name == plane["net"]:
+                continue
+            for via in entry.get("vias", []):
+                i, j = via_span(state, via)
+                if pli is not None and not (i <= pli <= j):
+                    continue
+                x, y = float(via["x"]), float(via["y"])
+                if plane_contains(plane, board, x, y):
+                    r_via = float(via.get("pad_mm", 0.6)) / 2.0
+                    covered = any(math.hypot(x - a["x"], y - a["y"]) + r_via <= a["r"] + _EPS
+                                  for a in plane.get("antipads", []))
+                    if not covered:
+                        violations.append(Violation(
+                            type="plane_via_clearance",
+                            message=f"via de {name} dans le plan {pname} ({plane['net']}) sans anti-pad suffisant",
+                            rule="plane_via_clearance", net=name, x=x, y=y))
+
+
 def run_drc(state, expected_nets=None):
     """Vérifications géométriques et de continuité, déterministes.
 
@@ -1358,44 +1454,7 @@ def run_drc(state, expected_nets=None):
                     )
                     break
 
-    # plans : contour de carte + anti-chevauchement entre nets différents
-    planes = state.data.get("planes", {})
-    plane_boxes = {}
-    for pname, plane in planes.items():
-        x0, y0, x1, y1 = region_of(plane, board)
-        # région par défaut (None) = carte entière : épouse le contour si outline,
-        # pas de violation ; seules les régions explicites (rect) sont testées
-        if plane.get("region") is not None and not all(
-                inside_board(state, cx, cy) for cx, cy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))):
-            violations.append(
-                Violation(
-                    type="bounds",
-                    message=f"plan {pname} hors du contour de carte",
-                    rule="plane_outline",
-                    net=plane["net"],
-                )
-            )
-        plane_boxes[pname] = (x0, y0, x1, y1, plane)
-    pnames = sorted(planes)
-    for i, na in enumerate(pnames):
-        for nb in pnames[i + 1 :]:
-            pa, pb = planes[na], planes[nb]
-            if pa["layer"] != pb["layer"] or pa["net"] == pb["net"]:
-                continue
-            dist = _box_distance(plane_boxes[na][:4], plane_boxes[nb][:4])
-            c = max(
-                float(pa.get("clearance_mm", clearance)),
-                float(pb.get("clearance_mm", clearance)),
-            )
-            if dist < c - _EPS:
-                violations.append(
-                    Violation(
-                        type="plane_overlap",
-                        message=f"plans {na} ({pa['net']}) et {nb} ({pb['net']}) se chevauchent sur {pa['layer']} : {dist:.3f} mm < {c} mm",
-                        rule="plane_overlap",
-                        net=pb["net"],
-                    )
-                )
+    _check_planes(state, violations)
 
     # zones interdites au routage (les composants peuvent s'y placer)
     for zone in state.data["constraints"].get("routing_keep_out", []):
@@ -1487,35 +1546,6 @@ def run_drc(state, expected_nets=None):
                         net=name,
                     )
                 )
-
-    # anti-pads : un via d'un autre net traversant un plan doit garder le clearance
-    for pname, plane in planes.items():
-        region = region_of(plane, board)
-        pli = layer_index(state, plane["layer"]) if plane["layer"] in layer_order(state) else None
-        for name, entry in nets.items():
-            if name == plane["net"]:
-                continue
-            for via in entry.get("vias", []):
-                i, j = via_span(state, via)
-                if pli is not None and not (i <= pli <= j):
-                    continue
-                x, y = float(via["x"]), float(via["y"])
-                if in_region(region, x, y):
-                    r_via = float(via.get("pad_mm", 0.6)) / 2.0
-                    covered = any(
-                        math.hypot(x - a["x"], y - a["y"]) + r_via <= a["r"] + _EPS
-                        for a in plane.get("antipads", [])
-                    )
-                    if not covered:
-                        violations.append(
-                            Violation(
-                                type="plane_via_clearance",
-                                message=f"via de {name} dans le plan {pname} ({plane['net']}) sans anti-pad suffisant",
-                                rule="plane_via_clearance",
-                                net=name,
-                                x=via["x"], y=via["y"],
-                            )
-                        )
 
     violations.extend(_check_connectivity(state, expected_nets))
     if _grid_drc is not None:

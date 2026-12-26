@@ -445,3 +445,155 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
     }
     Ok(serde_json::to_string(&out).unwrap())
 }
+
+// ---------------- plans : plane_outline / plane_overlap / plane_via_clearance ----------------
+
+#[derive(Deserialize)]
+struct PlaneFull {
+    name: String,
+    net: String,
+    layer: u8,
+    polygon: Option<Vec<(f64, f64)>>,
+    region: Option<[f64; 4]>,
+    clearance_mm: Option<f64>,
+    antipads: Vec<(f64, f64, f64)>,
+}
+
+#[derive(Deserialize)]
+struct PlanesPayload {
+    planes: Vec<PlaneFull>,
+    vias: Vec<ViaIn>,
+    board_w: f64,
+    board_h: f64,
+    outline: Option<Vec<(f64, f64)>>,
+    base_clearance: f64,
+}
+
+fn box_distance(a: [f64; 4], b: [f64; 4]) -> f64 {
+    let dx = (a[0] - b[2]).max(b[0] - a[2]).max(0.0);
+    let dy = (a[1] - b[3]).max(b[1] - a[3]).max(0.0);
+    dx.hypot(dy)
+}
+
+fn poly_distance(pa: &[(f64, f64)], pb: &[(f64, f64)]) -> f64 {
+    let ea: Vec<((f64, f64), (f64, f64))> =
+        pa.iter().enumerate().map(|(i, &p)| (p, pa[(i + 1) % pa.len()])).collect();
+    let eb: Vec<((f64, f64), (f64, f64))> =
+        pb.iter().enumerate().map(|(i, &p)| (p, pb[(i + 1) % pb.len()])).collect();
+    let mut best = f64::MAX;
+    for (a1, a2) in &ea {
+        for (b1, b2) in &eb {
+            let d = seg_seg_dist(a1.0, a1.1, a2.0, a2.1, b1.0, b1.1, b2.0, b2.1);
+            if d < best {
+                best = d;
+            }
+        }
+    }
+    if best == f64::MAX { 0.0 } else { best }
+}
+
+fn inside_outline(w: f64, h: f64, outline: &Option<Vec<(f64, f64)>>, x: f64, y: f64) -> bool {
+    match outline {
+        Some(poly) if poly.len() >= 3 => point_in_poly(x, y, poly),
+        _ => x >= 0.0 && x <= w && y >= 0.0 && y <= h,
+    }
+}
+
+#[pyfunction]
+pub fn drc_planes(payload: &str) -> PyResult<String> {
+    let p: PlanesPayload = serde_json::from_str(payload)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let mut out: Vec<Viol> = Vec::new();
+    let eps = 1e-9;
+
+    // plane_outline : les coins de la région explicite doivent être dans le contour
+    let mut boxes: HashMap<String, [f64; 4]> = HashMap::new();
+    for pl in &p.planes {
+        let b = match (&pl.polygon, &pl.region) {
+            (Some(poly), _) => {
+                let xs: Vec<f64> = poly.iter().map(|q| q.0).collect();
+                let ys: Vec<f64> = poly.iter().map(|q| q.1).collect();
+                [xs.iter().cloned().fold(f64::MAX, f64::min), ys.iter().cloned().fold(f64::MAX, f64::min),
+                 xs.iter().cloned().fold(f64::MIN, f64::max), ys.iter().cloned().fold(f64::MIN, f64::max)]
+            }
+            (None, Some(r)) => *r,
+            (None, None) => [0.0, 0.0, p.board_w, p.board_h],
+        };
+        if pl.region.is_some() || pl.polygon.is_some() {
+            let corners = [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])];
+            if !corners.iter().all(|&(cx, cy)| inside_outline(p.board_w, p.board_h, &p.outline, cx, cy)) {
+                out.push(Viol {
+                    rule: "plane_outline".to_string(),
+                    net: pl.net.clone(),
+                    x: 0.0, y: 0.0,
+                    message: format!("plan {} hors du contour de carte", pl.name),
+                });
+            }
+        }
+        boxes.insert(pl.name.clone(), b);
+    }
+
+    // plane_overlap : même couche, nets différents, distance < clearance
+    let names: Vec<String> = p.planes.iter().map(|pl| pl.name.clone()).collect();
+    for i in 0..names.len() {
+        for j in i + 1..names.len() {
+            let (pa, pb) = (&p.planes[i], &p.planes[j]);
+            if pa.layer != pb.layer || pa.net == pb.net {
+                continue;
+            }
+            let ba = boxes[&names[i]];
+            let bb = boxes[&names[j]];
+            let c = pa.clearance_mm.unwrap_or(p.base_clearance)
+                .max(pb.clearance_mm.unwrap_or(p.base_clearance));
+            let bd = box_distance(ba, bb);
+            let dist = match (&pa.polygon, &pb.polygon) {
+                (Some(x), Some(y)) if bd < c => poly_distance(x, y),
+                _ => bd,
+            };
+            if dist < c - eps {
+                out.push(Viol {
+                    rule: "plane_overlap".to_string(),
+                    net: pb.net.clone(),
+                    x: 0.0, y: 0.0,
+                    message: format!("plans {} ({}) et {} ({}) se chevauchent sur la couche {} : {:.3} mm < {:.3} mm",
+                                      pa.name, pa.net, pb.name, pb.net, pa.layer, dist, c),
+                });
+            }
+        }
+    }
+
+    // plane_via_clearance : via d'un autre net dans un plan -> anti-pad suffisant
+    for pl in &p.planes {
+        for v in &p.vias {
+            if v.net == pl.net {
+                continue;
+            }
+            if !(v.lo <= pl.layer && pl.layer <= v.hi) {
+                continue;
+            }
+            let inside = match &pl.polygon {
+                Some(poly) => point_in_poly(v.x, v.y, poly),
+                None => match &pl.region {
+                    Some([x0, y0, x1, y1]) => *x0 <= v.x && v.x <= *x1 && *y0 <= v.y && v.y <= *y1,
+                    None => v.x >= 0.0 && v.x <= p.board_w && v.y >= 0.0 && v.y <= p.board_h,
+                },
+            };
+            if !inside {
+                continue;
+            }
+            let r_via = v.pad / 2.0;
+            let covered = pl.antipads.iter().any(|&(ax, ay, ar)| {
+                ((v.x - ax).hypot(v.y - ay)) + r_via <= ar + eps
+            });
+            if !covered {
+                out.push(Viol {
+                    rule: "plane_via_clearance".to_string(),
+                    net: v.net.clone(),
+                    x: v.x, y: v.y,
+                    message: format!("via de {} dans le plan {} ({}) sans anti-pad suffisant", v.net, pl.name, pl.net),
+                });
+            }
+        }
+    }
+    Ok(serde_json::to_string(&out).unwrap())
+}
