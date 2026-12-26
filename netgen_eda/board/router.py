@@ -64,6 +64,38 @@ def min_pad_pitch_mm(state):
     return best
 
 
+def _pad_components(state, net, pads):
+    """Racines union-find des pads d'un net selon les segments/vias déjà routés
+    (même critère que le DRC net_connectivity, sans les plans)."""
+    uf = _UnionFind()
+    entry = state.data["routing"]["nets"].get(net, {"segments": [], "vias": []})
+    endpoints = []
+    for i, seg in enumerate(entry.get("segments", [])):
+        a, b = _seg_of(seg)
+        w = float(seg.get("width_mm", entry.get("width_mm", 0.2)))
+        uf.union(f"s{i}a", f"s{i}b")
+        endpoints.append((f"s{i}a", a, seg.get("layer", "top"), w / 2))
+        endpoints.append((f"s{i}b", b, seg.get("layer", "top"), w / 2))
+    _union_touching_endpoints(uf, endpoints)
+    for j, via in enumerate(entry.get("vias", [])):
+        radius = float(via.get("pad_mm", 0.6)) / 2
+        vx, vy = float(via["x"]), float(via["y"])
+        for node, (ex, ey), _l, hw in endpoints:
+            if math.hypot(ex - vx, ey - vy) <= radius + hw + 1e-9:
+                uf.union(f"v{j}", node)
+        for k, pad in enumerate(pads):
+            if math.hypot(pad["x"] - vx, pad["y"] - vy) <= pad["size_mm"] / 2 + radius + 1e-9:
+                uf.union(f"p{k}", f"v{j}")
+    from .drc import layer_index
+    for k, pad in enumerate(pads):
+        for node, (ex, ey), layer, hw in endpoints:
+            if layer_index(state, layer) != layer_index(state, pad["layer"]):
+                continue
+            if math.hypot(ex - pad["x"], ey - pad["y"]) <= pad["size_mm"] / 2 + hw + 1e-9:
+                uf.union(f"p{k}", node)
+    return [uf.find(f"p{k}") for k in range(len(pads))]
+
+
 def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3.0, history=None,
                 max_expansions=200000, time_budget_ms=2000):
     """Connecte entre eux tous les pads d'un net (A* Rust + vias), journalisé.
@@ -80,35 +112,7 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
     if len(pads) < 2:
         return True
 
-    def components():
-        uf = _UnionFind()
-        entry = state.data["routing"]["nets"].get(net, {"segments": [], "vias": []})
-        endpoints = []
-        for i, seg in enumerate(entry.get("segments", [])):
-            a, b = _seg_of(seg)
-            w = float(seg.get("width_mm", entry.get("width_mm", 0.2)))
-            uf.union(f"s{i}a", f"s{i}b")
-            endpoints.append((f"s{i}a", a, seg.get("layer", "top"), w / 2))
-            endpoints.append((f"s{i}b", b, seg.get("layer", "top"), w / 2))
-        _union_touching_endpoints(uf, endpoints)
-        for j, via in enumerate(entry.get("vias", [])):
-            radius = float(via.get("pad_mm", 0.6)) / 2
-            vx, vy = float(via["x"]), float(via["y"])
-            for node, (ex, ey), _l, hw in endpoints:
-                if math.hypot(ex - vx, ey - vy) <= radius + hw + 1e-9:
-                    uf.union(f"v{j}", node)
-            # un via sur un pad de son net connecte le pad (comme dans le DRC)
-            for k, pad in enumerate(pads):
-                if math.hypot(pad["x"] - vx, pad["y"] - vy) <= pad["size_mm"] / 2 + radius + 1e-9:
-                    uf.union(f"p{k}", f"v{j}")
-        for k, pad in enumerate(pads):
-            from .drc import layer_index
-            for node, (ex, ey), layer, hw in endpoints:
-                if layer_index(state, layer) != layer_index(state, pad["layer"]):
-                    continue
-                if math.hypot(ex - pad["x"], ey - pad["y"]) <= pad["size_mm"] / 2 + hw + 1e-9:
-                    uf.union(f"p{k}", node)
-        return [uf.find(f"p{k}") for k in range(len(pads))]
+    components = lambda: _pad_components(state, net, pads)
 
     attempts = 0
     while len(set(components())) > 1 and attempts < max_attempts:
@@ -314,6 +318,8 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
                 for p in _pad_positions(ref, e) if p["net"] == net]
         if len(pads) < 2:
             continue
+        if len(set(_pad_components(state, net, pads))) == 1:
+            continue  # déjà fully connecté (ex. retouche manuelle) : on ne reroute pas
         a = pads[0]
         pairs = [(a["x"], a["y"], p["x"], p["y"], a["layer"]) for p in pads[1:]]
         nid = net_ids.setdefault(net, len(net_ids) + 2)
@@ -339,10 +345,8 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
         _g = _bgm(state.data["board"])
         entry = state.data["routing"]["nets"].get(net)
         w = (entry or {}).get("width_mm") or class_rules(state, net)["trace_width_mm"]
-        _wc = _m.ceil(w / _g - 1e-9)
-        if _wc % 2 == 0:
-            _wc += 1
-        w = _wc * _g
+        from .geometry import snap_width_2n1
+        w = snap_width_2n1(w, _g, w)  # jamais sous la largeur demandée du net
         for seg in r.get("segments", []):
             seg = dict(seg)
             seg["width_mm"] = w

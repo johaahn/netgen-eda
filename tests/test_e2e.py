@@ -187,6 +187,30 @@ if __name__ == "__main__":
 
 
 class TestExampleScript(unittest.TestCase):
+    def test_routing_scenarios_demo_e2e(self):
+        import subprocess
+        repo = os.path.join(os.path.dirname(__file__), "..")
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join([repo, os.path.join(repo, "examples")]))
+            r = subprocess.run(
+                [sys.executable, os.path.join(repo, "examples", "routing_scenarios_demo.py")],
+                cwd=d, env=env, capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+            self.assertIn("OK: tous les scénarios e2e passent", r.stdout)
+
+    def test_simple_routing_demo_e2e(self):
+        import subprocess
+        repo = os.path.join(os.path.dirname(__file__), "..")
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join([repo, os.path.join(repo, "examples")]))
+            r = subprocess.run(
+                [sys.executable, os.path.join(repo, "examples", "simple_routing_demo.py")],
+                cwd=d, env=env, capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+            self.assertIn("OK: demo e2e sans erreur", r.stdout)
+
     def test_rc_filter_bnc_board_script(self):
         import subprocess
         repo = os.path.join(os.path.dirname(__file__), "..")
@@ -499,6 +523,63 @@ class TestPowerAwarePlacementAndManualReroute(unittest.TestCase):
             # drc_report existe et groupe par règle
             rep = p.drc_report()
             self.assertIsInstance(rep, list)
+
+
+class TestHighCurrentViaE2E(unittest.TestCase):
+    """Pad PWR en top (J1) et pad PWR en bottom (J2, layer="bottom") : le net traverse
+    la carte par des vias. 40 A ne tiennent pas dans un seul via -> la règle DRC
+    via_ampacity (IPC-2221) exige N vias en parallèle."""
+
+    def test_top_bottom_pads_40a_vias(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board.project import project
+        from netgen_eda.board.drc import (width_for_current_amps, via_current_capacity_a,
+                                          vias_needed_for_current)
+        from netgen_eda.board.geometry import snap_width_2n1
+        from userlib.connectors import BNC
+        sch = new_schematic("pwr40")
+        J1 = BNC(role="input")
+        J2 = BNC(role="output")
+        J1.signal = "PWR40"
+        J2.signal = "PWR40"
+        J1.shield = "GND"
+        J2.shield = "GND"
+        with tempfile.TemporaryDirectory() as d:
+            p = project(sch, os.path.join(d, "b.json"), width_mm=60, height_mm=40,
+                        layers=2, auto_planes_from_schematic=False)
+            p.state.data["board"]["stackup"] = {"er": 4.5, "h_mm": 1.6, "t_mm": 0.07}  # 2 oz
+            fp = {"w_mm": 6, "h_mm": 20,
+                  "pads": [{"net": "PWR40", "x": 0, "y": 0, "size_mm": 2.0},
+                           {"net": "GND", "x": 0, "y": -17, "size_mm": 2.0}]}
+            p.preplace(J1, 10, 25, footprint=fp)                    # pad PWR40 en top
+            p.preplace(J2, 50, 25, layer="bottom", footprint=fp)     # pad PWR40 en bottom
+            t_mm = 0.07
+            w_req = width_for_current_amps(40.0, internal=False, t_mm=t_mm)
+            p.net_options("PWR40", current_a=40.0, width_mm=w_req)
+            g = p.state.data["board"].get("grid_mm") or 0.05
+            w = snap_width_2n1(w_req, g, w_req)
+            # routage manuel top -> via -> bottom (J2 est en bottom)
+            p.route_net("PWR40",
+                        segments=[{"from": [10, 25], "to": [30, 25], "layer": "top", "width_mm": w},
+                                  {"from": [30, 25], "to": [50, 25], "layer": "bottom", "width_mm": w}],
+                        vias=[{"x": 30, "y": 25, "drill_mm": 0.3, "pad_mm": 0.6}])
+            # 1 seul via de 0.3 mm : insuffisant pour 40 A -> via_ampacity en erreur
+            errs = [v for v in p.check() if v.severity == "error" and v.net == "PWR40"]
+            self.assertTrue(any(v.rule == "via_ampacity" for v in errs),
+                            f"via_ampacity attendu, DRC: {errs}")
+            self.assertFalse(any(v.rule == "trace_ampacity" for v in errs),
+                             f"trace assez large ({w} mm >= {w_req:.3f} mm), DRC: {errs}")
+            # ajout des vias en parallèle nécessaires (IPC-2221)
+            n = vias_needed_for_current(40.0, 0.3, t_mm=t_mm)
+            self.assertGreater(n, 1)
+            self.assertGreaterEqual(n * via_current_capacity_a(0.3, t_mm=t_mm), 40.0)
+            for k in range(1, n):
+                p.state.add_via("PWR40", {"x": 12 + 1.5 * k, "y": 25,
+                                          "drill_mm": 0.3, "pad_mm": 0.6})
+            errs2 = [v for v in p.check() if v.severity == "error" and v.net == "PWR40"
+                     and v.rule in ("via_ampacity", "trace_ampacity")]
+            self.assertEqual(errs2, [], f"DRC après {n} vias: {errs2}")
 
 
 class TestNearRule(unittest.TestCase):

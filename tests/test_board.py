@@ -572,6 +572,47 @@ class TestRoutingScenarios(unittest.TestCase):
         self.assertFalse(errs, [str(v) for v in errs])
 
 
+    def test_s_shaped_diff_pair(self):
+        # paire différentielle S+/S- : 2 pads de chaque côté d'un PCB en S,
+        # la paire doit parcourir le S pour rejoindre l'autre côté (4L)
+        from netgen_eda.board.router import route_diff_pair
+        outline = [[2, 2], [38, 2], [38, 20], [2, 20], [2, 14], [28, 14], [28, 8], [2, 8]]
+        state = make_state(width_mm=40, height_mm=22, layers=4)
+        state.set_outline(outline)
+        fp = {"w_mm": 2, "h_mm": 3,
+              "pads": [{"number": "1", "net": "SP", "x": -0.5, "y": -1, "size_mm": 0.6},
+                       {"number": "2", "net": "SM", "x": -0.5, "y": 1, "size_mm": 0.6}]}
+        state.place("R1", 6, 5, footprint=fp)    # 2 pads en haut à gauche
+        state.place("R2", 34, 17, footprint=fp)   # 2 pads en bas à droite
+        state.diff_pair("DIFF", "SP", "SM", tolerance_mm=1.0, width_mm=0.3)
+        self.assertTrue(route_diff_pair(state, "DIFF", grid_mm=0.5))
+        errs = [v for v in run_drc(state) if v.severity == "error" and v.rule != "same_net_clearance"]
+        self.assertFalse(errs, [str(v) for v in errs])
+
+    def test_diagonal_only_board_widths(self):
+        # carré dont la forme n'autorise qu'une piste en diagonale (bande de 3 mm
+        # de demi-largeur) : 1 pad en haut à gauche, 1 en bas à droite, à largeur
+        # 1x, 3x puis 5x la grille
+        import math
+        from netgen_eda.board import connect_net
+        d = 3.0 / math.sqrt(2)
+        outline = [[5 - d, 5 + d], [25 - d, 25 + d], [25 + d, 25 - d], [5 + d, 5 - d]]
+        for mult in (1, 3, 5):
+            state = make_state(width_mm=30, height_mm=30, layers=2)
+            state.set_outline(outline)
+            state.data["board"]["grid_mm"] = 0.5
+            fp = {"w_mm": 2, "h_mm": 2,
+                  "pads": [{"number": "1", "net": "SIG", "x": 0, "y": 0, "size_mm": 1.0}]}
+            state.place("R1", 7, 7, footprint=fp)    # haut gauche
+            state.place("R2", 23, 23, footprint=fp)  # bas droite
+            state.net_options("SIG", width_mm=0.5 * mult)
+            self.assertTrue(connect_net(state, "SIG", grid_mm=0.5), f"mult={mult}")
+            segs = state.data["routing"]["nets"]["SIG"]["segments"]
+            self.assertTrue(segs, f"mult={mult}")
+            errs = [v for v in run_drc(state) if v.severity == "error" and v.rule != "same_net_clearance"]
+            self.assertFalse(errs, f"mult={mult}: {[str(v) for v in errs]}")
+
+
 class TestRouterComplexity(unittest.TestCase):
     """Essais illustrant la complexité du routeur (maze, grille, croisement, rip-up, keep-out, détour)."""
 
@@ -1262,7 +1303,11 @@ class TestDiffPair(unittest.TestCase):
         prj.net_options("N2", length_group="BUS", tolerance_mm=0.5, impedance=50.0)
         # largeur auto calculee pour Z0=50
         w = prj.state.data["rules"]["net_options"]["N2"]["width_mm"]
-        self.assertAlmostEqual(w, 2.973, places=2)
+        from netgen_eda.board.geometry import snap_width_2n1
+        from netgen_eda.board.drc import ipc_rules
+        _g = prj.state.data["board"].get("grid_mm") or 0.05
+        self.assertAlmostEqual(w, snap_width_2n1(2.973, _g, ipc_rules("2")["trace_width_mm"]), places=6)
+        self.assertAlmostEqual(w, 2.95, places=2)  # 2N+1 x grille 0.05
         res = prj.route_all(grid_mm=0.5)
         self.assertTrue(res["N1"] and res["N2"])
         errs = [x for x in run_drc(prj.state)

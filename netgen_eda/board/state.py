@@ -730,8 +730,11 @@ class BoardState:
                 # largeur auto calculee pour atteindre Z0 (microstrip, stackup de la carte)
                 from .impedance import stackup_of, width_for_impedance
                 st = stackup_of(self)
-                opts["width_mm"] = float(width_for_impedance(
-                    float(impedance), st["h_mm"], st["er"], st["t_mm"]))
+                from .geometry import board_grid_mm, snap_width_2n1
+                from .drc import ipc_rules
+                _w = float(width_for_impedance(float(impedance), st["h_mm"], st["er"], st["t_mm"]))
+                opts["width_mm"] = snap_width_2n1(_w, board_grid_mm(self.data["board"]),
+                                                 ipc_rules(self.data["board"].get("ipc_class", "2"))["trace_width_mm"])
         if length_group is not None:
             opts["length_group"] = length_group
         if plane is not None:

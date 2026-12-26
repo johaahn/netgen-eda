@@ -5,6 +5,15 @@ cp target/release/libnetgen_rust.so netgen_rust.so (voir rust/build.sh).
 """
 
 import json
+
+
+def _uid_str(data):
+    uid = data.get("_board_uid")
+    if uid is None:
+        import uuid as _u
+        uid = str(_u.uuid4())
+        data["_board_uid"] = uid
+    return str(uid)
 import math
 
 from .drc import ipc_rules
@@ -278,7 +287,7 @@ def _gcd_of_pad_offsets(footprints, extra=()):
     return g / 100.0 if g else None
 
 
-def compute_grid_from_pitches(state):
+def compute_grid_from_pitches(state, extra=()):
     """RÈGLE D'OR : la grille de routage se conforme aux composants — c'est le PGCD
     des OFFSETS de pads (x/y relatifs au centre, arrondi au 1/100 mm) de tous les
     composants placés. Ex. offsets multiples de 0.1 -> grille 0.1 ; un 0603 (±0.95)
@@ -286,7 +295,7 @@ def compute_grid_from_pitches(state):
     explicitement."""
     # PGCD sur les OFFSETS des pads des empreintes placées (un 0603 à ±0.95 mm
     # avec du 0.5 mm -> 0.05 ; tout en multiples de 0.1 -> 0.1)
-    return _gcd_of_pad_offsets([e.get("footprint") for e in state.data["placement"].values()])
+    return _gcd_of_pad_offsets([e.get("footprint") for e in state.data["placement"].values()], extra=extra)
 
 
 def prefill_grid(state, grid_mm=None):
@@ -299,7 +308,8 @@ def prefill_grid(state, grid_mm=None):
     from .geometry import outline_polygon, cutout_polygons, npth_circle_obstacles
     from .router_rust import netgen_rust, HAS_RUST
     board = state.data["board"]
-    pgcd = compute_grid_from_pitches(state)
+    from .drc import ipc_rules as _ir2
+    pgcd = compute_grid_from_pitches(state, extra=[_ir2(board.get("ipc_class", "2"))["trace_width_mm"]])
     if grid_mm is not None:
         g = float(grid_mm)
     elif board.get("grid_mm") is not None:
@@ -312,6 +322,15 @@ def prefill_grid(state, grid_mm=None):
         board["grid_mm"] = g
     refs = sorted(state.data["placement"])
     boxes = [_bbox(state.data["placement"][r]) for r in refs]
+    from .drc import _pad_positions
+    # pads de TOUS les composants écrits dans la grille (un pad d'un autre net est un interdit)
+    # ids de nets STABLES (setdefault) : un pad d'un autre net reste un interdit
+    net_ids = state.data.setdefault("_net_ids", {})
+    all_pads = []
+    for r in refs:
+        for pd in _pad_positions(r, state.data["placement"][r]):
+            nid = net_ids.setdefault(pd["net"], len(net_ids) + 2)
+            all_pads.append([pd["x"], pd["y"], pd["size_mm"] / 2, nid])
     from .drc import ipc_rules
     _rules = ipc_rules(board.get("ipc_class", "2"))
     _clr = _rules["clearance_mm"] + _rules["trace_width_mm"] / 2  # marge piste autour des interdits
@@ -328,9 +347,10 @@ def prefill_grid(state, grid_mm=None):
         # NPTH écrits directement dans la grille (owner=1), comme tout point interdit
         "npth_circles": [[cx, cy, r + _clr] for hole in board.get("npth") or []
                          for cx, cy, r in npth_circle_obstacles(hole, step_mm=g)],
+        "pad_circles": all_pads,
     }
     import uuid as _uuid
-    payload["board_uid"] = str(state.data.get("_board_uid") or state.data.setdefault("_board_uid", _uuid.uuid4()))
+    payload["board_uid"] = _uid_str(state.data)
     if HAS_RUST:
         netgen_rust.prefill_grid(json.dumps(payload))
     state.data["_occupancy_grid"] = {"grid_mm": g, "refs": refs}

@@ -4,6 +4,15 @@ Build : cd rust && cargo build --release && cp target/release/libnetgen_rust.so 
 """
 
 import json
+
+
+def _uid_str(data):
+    uid = data.get("_board_uid")
+    if uid is None:
+        import uuid as _u
+        uid = str(_u.uuid4())
+        data["_board_uid"] = uid
+    return str(uid)
 import os
 
 try:
@@ -50,8 +59,8 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
     for ref, entry in state.data["placement"].items():
         if ref in target_pads:
             unblock_boxes.append(list(_bbox(entry)))  # débloquées côté Rust (dans la base)
-            continue
-        boxes.append(list(_bbox(entry)))
+        else:
+            boxes.append(list(_bbox(entry)))
     for zone in state.data["constraints"]["keep_out"] + state.data["constraints"].get("routing_keep_out", []):
         boxes.append([zone["x0"], zone["y0"], zone["x1"], zone["y1"]])
     layer_boxes = []
@@ -98,10 +107,12 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
     # la grille d'occupation (prefill) est la SEULE représentation des points interdits :
     # contour, cutouts, NPTH, composants -> écrits dans la grille, lus en base côté Rust
     import uuid as _uuid
-    uid = str(state.data.get("_board_uid") or state.data.setdefault("_board_uid", _uuid.uuid4()))
-    if state.data.get("_grid_uid") != uid or "_occupancy_grid" not in state.data:
+    uid = _uid_str(state.data)
+    occ = state.data.get("_occupancy_grid")
+    if (state.data.get("_grid_uid") != uid or occ is None
+            or abs(float(occ.get("grid_mm", 0)) - float(grid_mm)) > 1e-9):
         from .placement import prefill_grid
-        prefill_grid(state, grid_mm=grid_mm)
+        prefill_grid(state, grid_mm=grid_mm)  # re-préremplit si la grille de routage diffère
     payload = {
         "board_uid": uid,
         "width": board["width_mm"], "height": board["height_mm"],
@@ -151,10 +162,8 @@ def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None,
     from .geometry import board_grid_mm
     _g = board_grid_mm(state.data["board"])
     import math as _m
-    _wc = _m.ceil(width / _g - 1e-9)
-    if _wc % 2 == 0:
-        _wc += 1  # largeur = 2N+1 cellules de grille, point d'avance au centre
-    width = _wc * _g
+    from .geometry import snap_width_2n1
+    width = snap_width_2n1(width, _g, width)  # 2N+1 cellules, point au centre, jamais sous la largeur demandée
     for seg in data["segments"]:
         seg["width_mm"] = width
     for via in data["vias"]:

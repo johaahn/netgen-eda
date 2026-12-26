@@ -138,6 +138,23 @@ def width_for_current_amps(current_a, delta_t_c=10.0, internal=False, t_mm=0.035
     return width_mil * 0.0254
 
 
+def via_current_capacity_a(drill_mm, t_mm=0.035, delta_t_c=10.0):
+    """Courant max (A) d'un via : fût cylindrique de section A = pi * drill * t,
+    formule IPC-2221 I = k * dT^0.44 * A^0.725 (k = 0.048, via = surface externe)."""
+    d = float(drill_mm)
+    t = float(t_mm)
+    if d <= 0 or t <= 0:
+        raise ValueError("drill_mm et t_mm doivent être > 0")
+    area_mil2 = math.pi * (d / 0.0254) * (t / 0.0254)
+    return 0.048 * float(delta_t_c) ** 0.44 * area_mil2 ** 0.725
+
+
+def vias_needed_for_current(current_a, drill_mm, t_mm=0.035, delta_t_c=10.0):
+    """Nombre minimal de vias en parallèle pour supporter `current_a` (A)."""
+    cap = via_current_capacity_a(drill_mm, t_mm=t_mm, delta_t_c=delta_t_c)
+    return max(1, int(math.ceil(float(current_a) / cap - 1e-12)))
+
+
 def net_length_mm(state, net):
     """Longueur routée d'un net (mm) : somme des segments (vias non comptés)."""
     entry = state.data["routing"]["nets"].get(net)
@@ -863,7 +880,8 @@ def run_drc(state, expected_nets=None):
             if current_a is not None:
                 _order = layer_order(state)
                 internal = seg.get("layer", "top") not in (_order[0], _order[-1])
-                w_req = width_for_current_amps(current_a, internal=internal)
+                _t = float(state.data["board"].get("stackup", {}).get("t_mm", 0.035))
+                w_req = width_for_current_amps(current_a, internal=internal, t_mm=_t)
                 if w < w_req - _EPS:
                     violations.append(
                         Violation(
@@ -949,6 +967,23 @@ def run_drc(state, expected_nets=None):
                         y=via["y"],
                     )
                 )
+            current_a = (state.data["rules"]["net_options"].get(name) or {}).get("current_a")
+            if current_a is not None:
+                _t = float(board.get("stackup", {}).get("t_mm", 0.035))
+                _cap = sum(via_current_capacity_a(float(v.get("drill_mm", 0.0)), t_mm=_t)
+                           for v in entry.get("vias", []))
+                if _cap < float(current_a) - _EPS:
+                    violations.append(
+                        Violation(
+                            type="via_ampacity",
+                            message=f"vias de {name} : capacité totale {_cap:.2f} A < {current_a} A requis "
+                                    f"({len(entry.get('vias', []))} via(s))",
+                            rule="via_ampacity",
+                            net=name,
+                            x=entry["vias"][0]["x"] if entry.get("vias") else None,
+                            y=entry["vias"][0]["y"] if entry.get("vias") else None,
+                        )
+                    )
 
     names = sorted(segs_by_net)
     for i, na in enumerate(names):
@@ -1380,7 +1415,7 @@ def run_drc(state, expected_nets=None):
 IPC_RULES = [
     "board_outline", "plane_outline", "keep_out", "routing_keep_out",
     "component_clearance", "min_trace_width", "net_clearance", "same_net_clearance",
-    "voltage_clearance", "dielectric_withstand", "trace_ampacity", "component_current",
+    "voltage_clearance", "dielectric_withstand", "trace_ampacity", "via_ampacity", "component_current",
     "min_via_drill", "min_via_pad", "via_type", "annular_ring", "aspect_ratio",
     "plane_overlap", "plane_via_clearance", "npth_clearance", "cutout_clearance",
     "length_match", "impedance_mismatch", "diff_pair_skew", "diff_pair_width", "silk_on_pad",

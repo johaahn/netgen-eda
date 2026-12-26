@@ -34,6 +34,7 @@ struct Payload {
     boxes: Vec<(f64, f64, f64, f64)>,          // composants + keepout (2 couches)
     layer_boxes: Vec<(f64, f64, f64, f64, u8)>, // plans (couche propre)
     segs: Vec<(f64, f64, f64, f64, u8, f64)>,    // x1,y1,x2,y2,layer(0/1),width
+    #[serde(default)] segs_own: Vec<(f64, f64, f64, f64, u8, f64, u32)>, // idem + owner=net_id (segments déjà routés DANS ce batch)
     #[serde(default)] start: (f64, f64), #[serde(default)] goal: (f64, f64),
     #[serde(default)] start_layer: u8,
     #[serde(default)] goal_layer: Option<u8>, // couche d'arrivée (défaut = start_layer)
@@ -122,9 +123,11 @@ fn astar_core(p: Payload) -> Option<Out> {
                         let o = gowner[x as usize * gny + y as usize];
                         if o == 1 {
                             for l in 0..nl { base[bidx(x, y, l)] = 1; }
-                        } else if o >= 2 {
-                            for l in 0..nl { base[bidx(x, y, l)] = o + 1_000_000; }
+                        } else if o >= 1_000_000 {
+                            // pad : owner = 1M + net_id, interdit pour les autres nets
+                            for l in 0..nl { base[bidx(x, y, l)] = o; }
                         }
+                        // composants (o>=2) : PAS dans la base, marquage dynamique (boxes)
                     }
                 }
             }
@@ -164,10 +167,8 @@ fn astar_core(p: Payload) -> Option<Out> {
     }
     // COULOIR en nombre ENTIER de cellules de grille : r_cells = ceil((w/2+clearance)/grid)
     for &(x1, y1, x2, y2, l, w) in &p.segs {
-        // largeur 2N+1 cellules, point d'avance au centre : r = (w_cells-1)/2 + clr
-        let w_cells = (w / p.grid).round().max(1.0) as i64;
-        let w_cells = if w_cells % 2 == 0 { w_cells + 1 } else { w_cells };
-        let r_cells = (w_cells - 1) / 2 + clr_cells;
+        // couloir = ceil((demi-largeur + clearance) / grille), en cellules entières
+        let r_cells = (((w / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for s in 0..=steps {
@@ -185,6 +186,27 @@ fn astar_core(p: Payload) -> Option<Out> {
                     wr_routed!(idx(x, y, l as usize));
                 }
             }}
+        }
+    }
+    // segments routés dans ce batch (avec leur net) : owner = net_id -> passable pour ce net
+    for &(x1, y1, x2, y2, l, w, owner) in &p.segs_own {
+        let r_cells = (((w / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
+        let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
+        let steps = (len / (p.grid / 2.0)).ceil() as i64;
+        for st in 0..=steps {
+            let t = st as f64 / steps as f64;
+            let (cx, cy) = (x1 + t * (x2 - x1), y1 + t * (y2 - y1));
+            let ccx = (cx / p.grid).round() as i64;
+            let ccy = (cy / p.grid).round() as i64;
+            for x in (ccx - r_cells).max(0)..=(ccx + r_cells).min(nx - 1) {
+                for y in (ccy - r_cells).max(0)..=(ccy + r_cells).min(ny - 1) {
+                    let dx = x - ccx; let dy = y - ccy;
+                    if dx * dx + dy * dy <= r_cells * r_cells {
+                        let k = idx(x, y, l as usize);
+                        if routed[k] == 0 { routed[k] = owner; }
+                    }
+                }
+            }
         }
     }
     // vias des autres nets (delta) : écrits directement dans la grille ROUTED
@@ -205,9 +227,7 @@ fn astar_core(p: Payload) -> Option<Out> {
     }
     // segments "souples" (PathFinder) : pénalité au lieu de blocage dur
     for &(x1, y1, x2, y2, l, w, pen0) in &p.soft_segs {
-        let w_cells = (w / p.grid).round().max(1.0) as i64;
-        let w_cells = if w_cells % 2 == 0 { w_cells + 1 } else { w_cells };
-        let r_cells = (w_cells - 1) / 2 + clr_cells;
+        let r_cells = (((w / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for s in 0..=steps {
@@ -246,13 +266,19 @@ fn astar_core(p: Payload) -> Option<Out> {
     for l in 0..nl { wr!(s_own, owner, idx(sx, sy, l), 0); wr!(s_own, owner, idx(gx, gy, l), 0); }
     // composants du net courant : on débloque leur bbox (ils sont dans la base)
     for &(x0, y0, x1, y1) in &p.unblock_boxes {
-        // même marge que les boxes (clr_cells) : on défait le blocage complet
+        // même marge que les boxes (clr_cells) : on défait le blocage complet,
+        // SAUF les pads des autres nets (même composant) qui restent des interdits
         let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
         let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
         let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
         let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 {
-            for l in 0..nl { wr!(s_own, owner, idx(x, y, l), 0); }
+            for l in 0..nl {
+                let k = idx(x, y, l);
+                let bo = base[k];
+                if bo >= 1_000_000 && bo - 1_000_000 != p.net_id { continue; }
+                wr!(s_own, owner, k, 0);
+            }
         }}
     }
     for &(px, py, pr, pl) in &p.pad_pts {
@@ -265,7 +291,7 @@ fn astar_core(p: Payload) -> Option<Out> {
                     // ne débloque pas la géométrie d'un autre net (segments/vias)
                     let k = idx(x, y, pl as usize);
                     let o = rd_own!(k);
-                    if o == 0 || o == p.net_id || o >= 1_000_000 {
+                    if o == 0 || o == p.net_id || (o >= 1_000_000 && o - 1_000_000 == p.net_id) {
                         wr!(s_own, owner, k, 0);
                     }
                 }
@@ -293,7 +319,7 @@ fn astar_core(p: Payload) -> Option<Out> {
                     let (jx, jy) = (n.x + dx, n.y + dy);
                     if jx < 0 || jy < 0 || jx >= nx || jy >= ny { continue; }
                     let oj = rd_own!(idx(jx, jy, n.l as usize));
-                    if oj != 0 && oj != p.net_id { continue; } // case pleine d'un autre net
+                    if oj != 0 && oj != p.net_id && !(oj >= 1_000_000 && oj - 1_000_000 == p.net_id) { continue; } // case pleine d'un autre net (pad d'un autre net inclus)
 
                     let k2 = idx(jx, jy, n.l as usize);
                     let ng = n.g + cost * p.grid * (1.0 + rd!(s_pen, pen, k2, 0.0));
@@ -306,7 +332,8 @@ fn astar_core(p: Payload) -> Option<Out> {
                 if p.allow_via {
                     for ol in 0..nl as u8 {
                         if ol == n.l { continue; }
-                        if rd_own!(idx(n.x, n.y, ol as usize)) != 0 { continue; }
+                        let ov = rd_own!(idx(n.x, n.y, ol as usize));
+                        if ov != 0 && ov != p.net_id && !(ov >= 1_000_000 && ov - 1_000_000 == p.net_id) { continue; }
                         let span = (ol as i64 - n.l as i64).abs() as f64;
                         let ng = n.g + p.via_cost * span;
                         let k2 = idx(n.x, n.y, ol as usize);
@@ -381,6 +408,8 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
     let total = ap.nets.len();
     let mut results: Vec<serde_json::Value> = Vec::new();
     let mut last_cb = std::time::Instant::now();
+    // segments déjà routés pendant ce batch : re-marqués dans ROUTED via p.segs
+    let mut acc_segs: Vec<(f64, f64, f64, f64, u8, f64, u32)> = Vec::new();
     for (i, job) in ap.nets.iter().enumerate() {
         let t0 = std::time::Instant::now();
         let mut segments = Vec::new();
@@ -393,11 +422,15 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
             p.goal = (gx, gy);
             p.start_layer = sl;
             p.net_id = job.net_id;
-            if let Some(w) = job.width { p.segs.push((0.0, 0.0, 0.0, 0.0, 0, w)); p.segs.pop(); } // no-op, width géré Python
+            p.segs_own = acc_segs.clone(); // routé dans ce batch, owner=net_id
             match astar_core(p) {
                 None => { ok = false; }
                 Some(out) => {
                     expansions += out.expansions;
+                    for seg in &out.segments {
+                        let l = ap.base.layer_names.iter().position(|n| *n == seg.layer).unwrap_or(0) as u8;
+                        acc_segs.push((seg.from[0], seg.from[1], seg.to[0], seg.to[1], l, seg.width_mm, job.net_id));
+                    }
                     segments.extend(out.segments);
                     vias.extend(out.vias);
                 }
@@ -433,6 +466,7 @@ struct GridPayload {
     #[serde(default)] refs: Vec<String>,
     #[serde(default)] boxes: Vec<(f64, f64, f64, f64)>, // x0,y0,x1,y1 par composant, même ordre que refs
     #[serde(default)] npth_circles: Vec<(f64, f64, f64)>, // x,y,rayon : écrits dans la grille (owner=1)
+    #[serde(default)] pad_circles: Vec<(f64, f64, f64, u32)>, // pads (x,y,r,nid) : owner = 1M + nid (interdit sauf pour ce net)
     #[serde(default)] board_uid: String,
     #[serde(default)] clearance: f64, // marge de clearance autour contour/découpe/NPTH
 }
@@ -480,6 +514,24 @@ fn prefill_grid(payload: &str) -> PyResult<String> {
             }
         }
     }
+    for &(cx, cy, r, nid) in &p.pad_circles {
+        let r_cells = ((r + p.clearance) / p.grid).ceil().max(1.0) as i64;
+        let ccx = (cx / p.grid).round() as i64;
+        let ccy = (cy / p.grid).round() as i64;
+        for x in (ccx - r_cells).max(0)..=(ccx + r_cells).min(nx as i64 - 1) {
+            for y in (ccy - r_cells).max(0)..=(ccy + r_cells).min(ny as i64 - 1) {
+                let dx = x - ccx; let dy = y - ccy;
+                if dx * dx + dy * dy <= r_cells * r_cells {
+                    // pad : owner = 1M + net_id -> interdit pour les autres nets, débloquable pour le sien.
+                    // une cellule déjà bloquée (contour/découpe/NPTH, owner=1) RESTE bloquée :
+                    // même le pad de ce net ne doit pas pouvoir router dans la marge de découpe.
+                    if owner[x as usize * ny + y as usize] == 0 {
+                        owner[x as usize * ny + y as usize] = 1_000_000 + nid;
+                    }
+                }
+            }
+        }
+    }
     for &(x0, y0, x1, y1) in &p.keep_out {
         let ix0 = (x0 / p.grid).floor().max(0.0) as usize;
         let ix1 = ((x1 / p.grid).ceil() as usize).min(nx - 1);
@@ -523,12 +575,12 @@ fn grid_candidates() -> PyResult<String> {
     for x in 0..nx {
         for y in 0..ny {
             let a = owner[x * ny + y];
-            if a < 2 { continue; }
+            if a < 2 || a >= 1_000_000 { continue; } // pads (>= 1M) exclus : pas des composants
             for (dx, dy) in [(1usize, 0usize), (0, 1)] {
                 let (x2, y2) = (x + dx, y + dy);
                 if x2 >= nx || y2 >= ny { continue; }
                 let b = owner[x2 * ny + y2];
-                if b >= 2 && b != a {
+                if b >= 2 && b < 1_000_000 && b != a {
                     let pair = if a < b { (a, b) } else { (b, a) };
                     if seen.insert(pair) {
                         out.push(serde_json::json!([refs[(pair.0 - 2) as usize], refs[(pair.1 - 2) as usize]]));
