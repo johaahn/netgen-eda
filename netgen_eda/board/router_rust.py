@@ -120,7 +120,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
     return payload, L, nl
 
 
-def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
+def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid_mm=0.1,
                      allow_via=True, via_cost=5.0, max_expansions=2000000,
                      soft=False, penalty=3.0, history=None, time_budget_ms=2000):
     """A* en Rust. Retourne {"segments": [...], "vias": [...]} ou None."""
@@ -133,6 +133,8 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
     payload["start"] = list(start)
     payload["goal"] = list(goal)
     payload["start_layer"] = L(layer)
+    if goal_layer is not None:
+        payload["goal_layer"] = L(goal_layer)
     payload["allow_via"] = allow_via
     payload["via_cost"] = via_cost
     out = netgen_rust.astar_route(json.dumps(payload))

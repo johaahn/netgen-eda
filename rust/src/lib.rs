@@ -36,6 +36,7 @@ struct Payload {
     segs: Vec<(f64, f64, f64, f64, u8, f64)>,    // x1,y1,x2,y2,layer(0/1),width
     #[serde(default)] start: (f64, f64), #[serde(default)] goal: (f64, f64),
     #[serde(default)] start_layer: u8,
+    #[serde(default)] goal_layer: Option<u8>, // couche d'arrivée (défaut = start_layer)
     pad_pts: Vec<(f64, f64, f64, u8)>,         // x,y,pad_radius,layer (à débloquer)
     #[serde(default)] vias: Vec<(f64, f64, f64, u32)>, // x,y,rayon pad,masque couches (delta, écrits dans ROUTED)
     soft_segs: Vec<(f64, f64, f64, f64, u8, f64, f64)>, // x1,y1,x2,y2,layer,width,penalty (PathFinder)
@@ -282,7 +283,7 @@ fn astar_core(p: Payload) -> Option<Out> {
         match heap.pop() {
             None => return None,
             Some(n) => {
-                if (n.x, n.y) == (gx, gy) { break (n.x, n.y, n.l); }
+                if (n.x, n.y) == (gx, gy) && n.l == p.goal_layer.unwrap_or(p.start_layer) { break (n.x, n.y, n.l); }
                 let key = idx(n.x, n.y, n.l as usize);
                 if n.g > rd!(s_g, gscore, key, f64::INFINITY) { continue; }
                 expansions += 1;

@@ -23,7 +23,7 @@ ROUTE_STATS = {"calls": 0, "timeouts": 0, "failures": 0, "ms_total": 0.0, "per_n
                "failed_nets": [], "expansions": 0, "per_net_exp": {}}  # [(net, raison)] : nets non routés (max_attempts ou impossible)
 
 
-def astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
+def astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid_mm=0.1,
                 allow_via=True, via_cost=5.0, max_expansions=200000,
                 soft=False, penalty=3.0, history=None, time_budget_ms=2000):
     """Route A* (Rust) entre deux points. Retourne {"segments", "vias"} ou None.
@@ -35,7 +35,7 @@ def astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
                          allow_via=allow_via, via_cost=via_cost,
                          max_expansions=max_expansions * 10,
                          soft=soft, penalty=penalty, history=history,
-                         time_budget_ms=time_budget_ms)
+                         time_budget_ms=time_budget_ms, goal_layer=goal_layer)
     dt = (_time.perf_counter() - t0) * 1000.0
     ROUTE_STATS["calls"] += 1
     ROUTE_STATS["ms_total"] += dt
@@ -124,7 +124,7 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
             result = None
             for g in (grid_mm,):  # la grille ne change JAMAIS de taille
                 result = astar_route(state, (a["x"], a["y"]), (b["x"], b["y"]),
-                                    net=net, layer=a["layer"], grid_mm=g,
+                                    net=net, layer=a["layer"], goal_layer=b["layer"], grid_mm=g,
                                     soft=soft, penalty=penalty, history=history,
                                     max_expansions=max_expansions,
                                     time_budget_ms=time_budget_ms)

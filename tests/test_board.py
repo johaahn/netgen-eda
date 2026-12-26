@@ -516,6 +516,62 @@ class TestNetClassRules(unittest.TestCase):
         self.assertEqual(state.data["rules"]["custom_rules"], [])
 
 
+class TestRoutingScenarios(unittest.TestCase):
+    """Petits scénarios de routage bout-en-bout."""
+
+    def _two_pads(self, width=40, height=20, layers=2):
+        state = make_state(width_mm=width, height_mm=height, layers=layers)
+        fp = {"w_mm": 2, "h_mm": 1,
+              "pads": [{"number": "1", "net": "SIG", "x": -1, "y": 0, "size_mm": 1.0},
+                       {"number": "2", "net": "SIG", "x": 1, "y": 0, "size_mm": 1.0}]}
+        state.place("R1", 5, height / 2, footprint=fp)
+        state.place("R2", width - 5, height / 2, footprint=fp)
+        return state
+
+    def test_direct_link(self):
+        from netgen_eda.board import connect_net
+        state = self._two_pads()
+        self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
+        errs = [v for v in run_drc(state) if v.severity == "error"]
+        self.assertFalse(errs, [str(v) for v in errs])
+
+    def test_perpendicular_net_between(self):
+        from netgen_eda.board import connect_net
+        state = self._two_pads()
+        # mur vertical au milieu sur top : SIG doit contourner
+        state.route_net("BLK", segments=[{"from": [20, 2], "to": [20, 12], "layer": "top", "width_mm": 0.2}])
+        self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
+        errs = [v for v in run_drc(state) if v.severity == "error" and v.rule != "same_net_clearance"]
+        self.assertFalse(errs, [str(v) for v in errs])
+
+    def test_layer_jump_when_both_signal_layers_blocked(self):
+        from netgen_eda.board import connect_net
+        state = self._two_pads(layers=4)  # 4L : signaux L1/L4, via vers L2/L3
+        # bloque L1 et L4 au milieu : SIG doit sauter de couche
+        state.route_net("BLK", segments=[{"from": [20, 0], "to": [20, 20], "layer": "L1", "width_mm": 0.2},
+                                         {"from": [20, 0], "to": [20, 20], "layer": "L4", "width_mm": 0.2}])
+        self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
+        vias = state.data["routing"]["nets"]["SIG"].get("vias", [])
+        self.assertTrue(vias, "aucun via pose alors que L1 et L4 sont bloques")
+        errs = [v for v in run_drc(state) if v.severity == "error" and v.rule not in ("same_net_clearance",)]
+        self.assertFalse(errs, [str(v) for v in errs])
+
+    def test_s_shaped_board_4l(self):
+        from netgen_eda.board import connect_net
+        # PCB en S : barre haute (y2-8) + connecteur droit (x28-38, y8-14) + barre basse (y14-20)
+        outline = [[2, 2], [38, 2], [38, 20], [2, 20], [2, 14], [28, 14], [28, 8], [2, 8]]
+        state = make_state(width_mm=40, height_mm=22, layers=4)
+        state.set_outline(outline)
+        fp = {"w_mm": 2, "h_mm": 1,
+              "pads": [{"number": "1", "net": "SIG", "x": -1, "y": 0, "size_mm": 1.0},
+                       {"number": "2", "net": "SIG", "x": 1, "y": 0, "size_mm": 1.0}]}
+        state.place("R1", 6, 5, footprint=fp)    # branche haute (gauche)
+        state.place("R2", 34, 17, footprint=fp)  # branche basse (droite) : le chemin passe par le connecteur droit
+        self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
+        errs = [v for v in run_drc(state) if v.severity == "error" and v.rule != "same_net_clearance"]
+        self.assertFalse(errs, [str(v) for v in errs])
+
+
 class TestRouter(unittest.TestCase):
     def _board(self):
         state = make_state(width_mm=30, height_mm=20, ipc_class="2")
