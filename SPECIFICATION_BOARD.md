@@ -91,6 +91,12 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
   net est plafonnée à `pitch_min(net)/2` (pitch des composants touchés par le net) ;
   la fenêtre de recherche A* est la bbox du net + marge (les obstacles hors fenêtre
   sont ignorés, la grille est allouée en un seul buffer plat pour toutes les couches).
+- **Grille d'occupation plafonnée** : la grille de travail Rust d'`auto_place`/
+  `prefill_grid` est plafonnée à `MAX_OCCUPANCY_CELLS` (64 M cellules) via
+  `occupancy_grid_mm(board)` — même esprit que le routage, qui plafonne sa
+  grille au pitch/2. `board.grid_mm` (DRC d'alignement des pads) n'est pas
+  modifiée. Sans ce plafond, 100x55 mm à 0.001 mm = 5,5 G cellules x 4 o = 22 Go
+  -> OOM. Côté Rust, `prefill_grid` refuse proprement au-delà de 256 M cellules.
 - **Escape routing (fanout dogbone)** : si la route directe pad→pad échoue,
   `connect_net` tente un fanout automatique : courte piste depuis le pad dans la
   direction opposée au centre du composant, via placée dans l'interstice

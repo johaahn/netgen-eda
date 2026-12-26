@@ -479,6 +479,13 @@ fn prefill_grid(payload: &str) -> PyResult<String> {
     let p: GridPayload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     let nx = (p.width / p.grid).round() as usize + 1;
     let ny = (p.height / p.grid).round() as usize + 1;
+    // garde-fou anti-OOM : la grille d'occupation est plafonnée côté Python
+    // (occupancy_grid_mm) ; ici on refuse proprement au-delà de 256 M cellules
+    // (100x55 mm à 0.001 mm = 5.5 G cellules x 4 o = 22 Go -> crash avant fix).
+    if nx.saturating_mul(ny) > 256_000_000 {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "prefill_grid: grille trop fine ({}x{} cellules) ; appeler occupancy_grid_mm", nx, ny)));
+    }
     let mut owner = vec![0u32; nx * ny];
     // obstacles d'abord (pré-filtre permissif) : hors contour / découpe / keep-out
     // marge en NOMBRE ENTIER de cellules : clr_cells = ceil(clearance / grid)
