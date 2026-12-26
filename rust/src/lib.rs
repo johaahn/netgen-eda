@@ -17,6 +17,8 @@ struct Payload {
     #[serde(default = "default_nl")] n_layers: usize,
     #[serde(default)] layer_names: Vec<String>,
     #[serde(default = "default_budget")] time_budget_ms: u64,
+    #[serde(default)] outline: Vec<(f64, f64)>,          // contour aplati ; vide = rectangle width×height
+    #[serde(default)] cutout_polys: Vec<Vec<(f64, f64)>>, // découpes internes
 }
 fn default_budget() -> u64 { 2000 }
 fn default_nl() -> usize { 2 }
@@ -44,8 +46,28 @@ fn astar_route(payload: &str) -> PyResult<String> {
     let ny = (p.height / p.grid).round() as i64 + 1;
     let nl = p.n_layers.max(1);
     let mut blocked = vec![vec![false; nl]; (nx * ny) as usize];
+    // cellules bloquées par la géométrie d'un AUTRE net (segments/vias routés) :
+    // le déblocage des pads du net courant ne doit pas les effacer
+    let mut foreign = vec![vec![false; nl]; (nx * ny) as usize];
     let mut pen = vec![vec![0.0f64; nl]; (nx * ny) as usize]; // penalites douces (congestion)
     let idx = |x: i64, y: i64| (x * ny + y) as usize;
+    // contour de carte : bloque les cellules hors du contour (marge clearance) et
+    // à l'intérieur des découpes internes ; sans outline, la carte est le rectangle
+    let mut block_outside = |poly: &[(f64, f64)], inside: bool| {
+        for x in 0..nx { for y in 0..ny {
+            let (px, py) = (x as f64 * p.grid, y as f64 * p.grid);
+            let in_poly = point_in_poly(px, py, poly);
+            if in_poly == inside || dist_point_poly(px, py, poly) < p.clearance {
+                for l in 0..nl { blocked[idx(x, y)][l] = true; }
+            }
+        }}
+    };
+    if !p.outline.is_empty() {
+        block_outside(&p.outline, false); // hors contour -> bloqué
+    }
+    for cut in &p.cutout_polys {
+        block_outside(cut, true); // dans une découpe -> bloqué
+    }
     // boîtes (composants/keepout) : élargie du clearance
     for &(x0, y0, x1, y1) in &p.boxes {
         let ix0 = ((x0 - p.clearance) / p.grid).floor().max(0.0) as i64;
@@ -79,6 +101,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
                 let px = x as f64 * p.grid; let py = y as f64 * p.grid;
                 if (px - cx).hypot(py - cy) <= r + p.grid / 2.0 {
                     blocked[idx(x, y)][l as usize] = true;
+                    foreign[idx(x, y)][l as usize] = true;
                 }
             }}
         }
@@ -91,7 +114,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             let px = x as f64 * p.grid; let py = y as f64 * p.grid;
             if (px - cx).hypot(py - cy) <= r + p.grid / 2.0 {
-                for l in 0..nl { if mask & (1u32 << l) != 0 { blocked[idx(x, y)][l] = true; } }
+                for l in 0..nl { if mask & (1u32 << l) != 0 { blocked[idx(x, y)][l] = true; foreign[idx(x, y)][l] = true; } }
             }
         }}
     }
@@ -134,7 +157,10 @@ fn astar_route(payload: &str) -> PyResult<String> {
         for x in (cx - r_cells).max(0)..=(cx + r_cells).min(nx - 1) {
             for y in (cy - r_cells).max(0)..=(cy + r_cells).min(ny - 1) {
                 if ((x as f64 * p.grid - px).hypot(y as f64 * p.grid - py)) <= pr {
-                    blocked[idx(x, y)][pl as usize] = false;
+                    // ne débloque pas la géométrie d'un autre net (segments/vias)
+                    if !foreign[idx(x, y)][pl as usize] {
+                        blocked[idx(x, y)][pl as usize] = false;
+                    }
                 }
             }
         }
@@ -240,7 +266,8 @@ struct PlacePayload {
     refs: Vec<String>,
     fixed: Vec<String>,
     sizes: Vec<(f64, f64)>,                 // w,h par ref (même ordre que refs)
-    neighbors: Vec<Vec<usize>>,             // indices de refs voisins
+    neighbors: Vec<Vec<usize>>,             // indices de refs voisins (signaux)
+    #[serde(default)] power_neighbors: Vec<Vec<usize>>, // voisins de même rail d'alim (attraction renforcée)
     init: Vec<(f64, f64)>,                 // position initiale par ref
     #[serde(default)] rots: Vec<f64>,      // rotation initiale (degrés) par ref
     #[serde(default)] outline: Vec<(f64, f64)>,   // contour aplati ; vide = rectangle width×height
@@ -271,6 +298,24 @@ fn poly_centroid(poly: &[(f64, f64)]) -> (f64, f64) {
         return (sx / n as f64, sy / n as f64);
     }
     (cx / (6.0 * a), cy / (6.0 * a))
+}
+
+fn dist_point_seg(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    let dx = bx - ax;
+    let dy = by - ay;
+    let l2 = dx * dx + dy * dy;
+    if l2 < 1e-18 { return (px - ax).hypot(py - ay); }
+    let t = (((px - ax) * dx + (py - ay) * dy) / l2).clamp(0.0, 1.0);
+    (px - (ax + t * dx)).hypot(py - (ay + t * dy))
+}
+
+fn dist_point_poly(px: f64, py: f64, poly: &[(f64, f64)]) -> f64 {
+    let n = poly.len();
+    (0..n).map(|i| {
+        let (ax, ay) = poly[i];
+        let (bx, by) = poly[(i + 1) % n];
+        dist_point_seg(px, py, ax, ay, bx, by)
+    }).fold(f64::INFINITY, f64::min)
 }
 
 fn point_in_poly(x: f64, y: f64, poly: &[(f64, f64)]) -> bool {
@@ -363,11 +408,14 @@ fn auto_place(payload: &str) -> PyResult<String> {
         if p.outline.is_empty() {
             return x >= hw && x <= p.width - hw && y >= hh && y <= p.height - hh;
         }
-        // les 4 coins de la AABB doivent être dans le contour et hors des découpes
+        // les 4 coins de la AABB doivent être dans le contour, et hors des découpes
+        // avec au moins `clearance` de marge (cohérent avec le DRC cutout_clearance)
         [(x - hw, y - hh), (x + hw, y - hh), (x + hw, y + hh), (x - hw, y + hh)]
             .iter().all(|&(cx, cy)| {
                 point_in_poly(cx, cy, &p.outline)
-                    && p.cutouts.iter().all(|cut| !point_in_poly(cx, cy, cut))
+                    && p.cutouts.iter().all(|cut| {
+                        !point_in_poly(cx, cy, cut) && dist_point_poly(cx, cy, cut) >= p.clearance
+                    })
             })
     };
     // Point valide le plus proche du centre (anneaux croissants) ; None si aucun.
@@ -402,49 +450,10 @@ fn auto_place(payload: &str) -> PyResult<String> {
         }
     };
 
-    // Phase 1 : force-directed (positions ; répulsion circulaire, invariante par rotation).
-    for it in 0..p.iterations {
-        let temp = (1.0 - it as f64 / p.iterations as f64).max(0.05);
-        let mut moved = false;
-        for i in 0..n {
-            if fixed.contains(&i) { continue; }
-            let (x, y) = pos[i];
-            let (mut fx, mut fy) = (0.0, 0.0);
-            let nb = &p.neighbors[i];
-            if !nb.is_empty() {
-                let nx = nb.iter().map(|&j| pos[j].0).sum::<f64>() / nb.len() as f64;
-                let ny = nb.iter().map(|&j| pos[j].1).sum::<f64>() / nb.len() as f64;
-                fx += (nx - x) * 0.15;
-                fy += (ny - y) * 0.15;
-            }
-            for j in 0..n {
-                if j == i { continue; }
-                let (ox, oy) = pos[j];
-                let dx = x - ox; let dy = y - oy;
-                let dist = dx.hypot(dy);
-                let (wa, ha) = p.sizes[i];
-                let (wb, hb) = p.sizes[j];
-                let min_dist = (wa.hypot(ha) + wb.hypot(hb)) / 2.0 + p.clearance;
-                if dist < min_dist {
-                    let (dx, dy, dist) = if dist < 1e-9 { (p.grid, 0.0, p.grid) } else { (dx, dy, dist) };
-                    let push = (min_dist - dist) * 1.5;
-                    fx += dx / dist * push;
-                    fy += dy / dist * push;
-                }
-            }
-            let (nx, ny) = keep_inside(i, x + fx * temp * p.grid * 2.0, y + fy * temp * p.grid * 2.0, rots[i]);
-            let nx = (nx / p.grid).round() * p.grid;
-            let ny = (ny / p.grid).round() * p.grid;
-            let (nx, ny) = keep_inside(i, nx, ny, rots[i]);
-            if (nx, ny) != pos[i] { pos[i] = (nx, ny); moved = true; }
-        }
-        if !moved && it > p.iterations / 2 { break; }
-    }
-
     // Phase 2 : séparation exacte OBB (SAT), toutes paires par itération.
     // Boîtes inflées du clearance : un "overlap" SAT > 0 signifie gap < clearance.
-    let separation = |pos: &mut Vec<(f64, f64)>, rots: &Vec<f64>| {
-        for _ in 0..300 {
+    let mut separation = |pos: &mut Vec<(f64, f64)>, rots: &Vec<f64>| {
+        for _ in 0..600 {
             let mut delta = vec![(0.0, 0.0); n];
             let mut conflicts = 0usize;
             for i in 0..n {
@@ -472,6 +481,58 @@ fn auto_place(payload: &str) -> PyResult<String> {
             }
         }
     };
+
+    // Phase 1 : force-directed (positions), avec séparation intercalée pour
+    // désenchevêtrer les amas formés par l'attraction.
+    let every = (p.iterations / 10).max(1);
+    for it in 0..p.iterations {
+        let temp = (1.0 - it as f64 / p.iterations as f64).max(0.05);
+        let mut moved = false;
+        for i in 0..n {
+            if fixed.contains(&i) { continue; }
+            let (x, y) = pos[i];
+            let (mut fx, mut fy) = (0.0, 0.0);
+            let nb = &p.neighbors[i];
+            if !nb.is_empty() {
+                let nx = nb.iter().map(|&j| pos[j].0).sum::<f64>() / nb.len() as f64;
+                let ny = nb.iter().map(|&j| pos[j].1).sum::<f64>() / nb.len() as f64;
+                fx += (nx - x) * 0.15;
+                fy += (ny - y) * 0.15;
+            }
+            // composants partageant un rail d'alim : regroupés pour se servir du plan
+            let pn = p.power_neighbors.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
+            if !pn.is_empty() {
+                let nx = pn.iter().map(|&j| pos[j].0).sum::<f64>() / pn.len() as f64;
+                let ny = pn.iter().map(|&j| pos[j].1).sum::<f64>() / pn.len() as f64;
+                fx += (nx - x) * 0.30;
+                fy += (ny - y) * 0.30;
+            }
+            for j in 0..n {
+                if j == i { continue; }
+                let (ox, oy) = pos[j];
+                let (wa, ha) = p.sizes[i];
+                let (wb, hb) = p.sizes[j];
+                // répulsion par recouvrement OBB réel (boîtes inflées du clearance)
+                if let Some((mx, my)) = obb_mtv(x, y, wa + 2.0 * p.clearance, ha + 2.0 * p.clearance, rots[i],
+                                                ox, oy, wb + 2.0 * p.clearance, hb + 2.0 * p.clearance, rots[j]) {
+                    let l = (mx * mx + my * my).sqrt();
+                    let (ux, uy) = if l < 1e-9 { (1.0, 0.0) } else { (mx / l, my / l) };
+                    let push = l * 1.5;
+                    fx -= ux * push;
+                    fy -= uy * push;
+                }
+            }
+            let (nx, ny) = keep_inside(i, x + fx * temp * p.grid * 2.0, y + fy * temp * p.grid * 2.0, rots[i]);
+            let nx = (nx / p.grid).round() * p.grid;
+            let ny = (ny / p.grid).round() * p.grid;
+            let (nx, ny) = keep_inside(i, nx, ny, rots[i]);
+            if (nx, ny) != pos[i] { pos[i] = (nx, ny); moved = true; }
+        }
+        if it % every == every - 1 {
+            separation(&mut pos, &rots);
+        }
+        if !moved && it > p.iterations / 2 { break; }
+    }
 
     // Phase 3 : affinage de la rotation (angles quelconques, pas de 15°), 2 passes.
     for _ in 0..2 {

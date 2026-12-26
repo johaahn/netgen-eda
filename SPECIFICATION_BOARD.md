@@ -48,8 +48,10 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
 ## 5. Plans (alimentations / masses)
 
 - `add_plane(name, net, layer, region=None, clearance_mm=None)` ; région = rectangle
-  ou carte entière. `auto_planes(state, schematic)` déduit les plans des rails
-  déclarés par `set_power(voltage, plan=...)` dans le schéma.
+  ou carte entière. **Carte entière + `board.outline`** : le plan épouse le contour
+  (polygone) — DRC `plane_outline`, rendu SVG et export Gerber (région G36 polygonale)
+  suivent `plane_region_polygon()`. `auto_planes(state, schematic)` déduit les plans
+  des rails déclarés par `set_power(voltage, plan=...)` dans le schéma.
 - Un plan connecte les pads de son net (bonne couche, dans la région) et les
   vias s'y trouvant — aucun segment nécessaire pour un rail servi par plan.
 - Le routeur traite le plan comme conducteur pour son net, obstacle pour les autres.
@@ -129,6 +131,15 @@ teardrops, zones avec thermal reliefs, échange Specctra DSN avec routeurs exter
 - **Preplacement manuel** : `preplace(ref, x, y, rot, layer, footprint)` (placé + verrouillé),
   `lock(ref)`/`unlock(ref)` ; `add_routing_keep_out(...)` = zone interdite au routage
   seulement (DRC `routing_keep_out`, le routeur la contourne).
+- **Connecteur en bord de carte** : `preplace_edge(ref, t=0.5, cutout=None, offset_mm=0.0,
+  rot=None, ...)` place le composant sur le contour à la fraction `t` du périmètre
+  (normale sortante par défaut), verrouillé et marqué `on_edge` (exempté du DRC
+  `board_outline`) — marche sur toute forme (rectangle, polygone, anneau) ;
+  `cutout=i` cible une découpe interne, `offset_mm` décale selon la normale
+  (négatif = vers l'intérieur, pour garder les pads dans la zone routable).
+- **Stats** : `check()` affiche une ligne `stats:` (densité footprint = surface
+  empreintes / surface carte contour-aware, HPWL estimé, pistes/vias/nets routés,
+  gap min composants) ; `stats()` retourne le dict.
 
 ## 12. Spécification du routage depuis le script de schéma (code minimal)
 

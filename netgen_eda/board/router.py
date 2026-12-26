@@ -44,9 +44,26 @@ def astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
     return r
 
 
+def min_pad_pitch_mm(state):
+    """Plus petit pitch (distance centre à centre) entre pads d'un même composant.
+    La grille de routage doit être inférieure à ce pitch pour atteindre les pads."""
+    best = None
+    for ref, entry in state.data["placement"].items():
+        pads = _pad_positions(ref, entry)
+        for i in range(len(pads)):
+            for j in range(i + 1, len(pads)):
+                d = math.hypot(pads[i]["x"] - pads[j]["x"], pads[i]["y"] - pads[j]["y"])
+                if d > 1e-9 and (best is None or d < best):
+                    best = d
+    return best
+
+
 def connect_net(state, net, grid_mm=0.1, max_attempts=50, soft=False, penalty=3.0, history=None,
                 max_expansions=200000, time_budget_ms=2000):
-    """Connecte entre eux tous les pads d'un net (A* Rust + vias), journalisé."""
+    """Connecte entre eux tous les pads d'un net (A* Rust + vias), journalisé.
+
+    La grille effective est plafonnée à la moitié du plus petit pitch de pads
+    (la grille doit rester < pitch pour atteindre les pads)."""
     pads = []
     for ref, entry in state.data["placement"].items():
         for pad in _pad_positions(ref, entry):
@@ -54,6 +71,10 @@ def connect_net(state, net, grid_mm=0.1, max_attempts=50, soft=False, penalty=3.
                 pads.append(pad)
     if len(pads) < 2:
         return True
+    pitch = min_pad_pitch_mm(state)
+    if pitch is not None and grid_mm >= pitch:
+        print(f"route {net}: grille {grid_mm} mm >= pitch pads {pitch:.3f} mm -> affinée à {pitch / 2:.3f} mm")
+        grid_mm = pitch / 2
 
     def components():
         uf = _UnionFind()
@@ -68,9 +89,14 @@ def connect_net(state, net, grid_mm=0.1, max_attempts=50, soft=False, penalty=3.
         _union_touching_endpoints(uf, endpoints)
         for j, via in enumerate(entry.get("vias", [])):
             radius = float(via.get("pad_mm", 0.6)) / 2
+            vx, vy = float(via["x"]), float(via["y"])
             for node, (ex, ey), _l, hw in endpoints:
-                if math.hypot(ex - float(via["x"]), ey - float(via["y"])) <= radius + hw + 1e-9:
+                if math.hypot(ex - vx, ey - vy) <= radius + hw + 1e-9:
                     uf.union(f"v{j}", node)
+            # un via sur un pad de son net connecte le pad (comme dans le DRC)
+            for k, pad in enumerate(pads):
+                if math.hypot(pad["x"] - vx, pad["y"] - vy) <= pad["size_mm"] / 2 + radius + 1e-9:
+                    uf.union(f"p{k}", f"v{j}")
         for k, pad in enumerate(pads):
             from .drc import layer_index
             for node, (ex, ey), layer, hw in endpoints:

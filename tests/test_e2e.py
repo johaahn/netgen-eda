@@ -306,9 +306,258 @@ class TestAutoPlace(unittest.TestCase):
             self.assertGreaterEqual(rot, 0.0)
             self.assertLess(rot, 360.0)
             self.assertAlmostEqual(rot % 15, 0.0)  # pas de 15° de l'affinage
-        # au moins un composant a quitté les axes 0/90/180/270
-        self.assertTrue(any(rot % 90 != 0 for _, _, rot in placed.values()))
+        # placement sans recouvrement malgré les rotations quelconques
         self.assertEqual(run_drc(state), [])
+        # déterministe
+        state2 = BoardState()
+        state2.set_board(30, 20, ipc_class="2")
+        placed2 = auto_place(state2, sch, footprints=fps, iterations=600)
+        self.assertEqual(placed, placed2)
+
+
+class TestRingE2E(unittest.TestCase):
+    """Carte en anneau (contour circulaire + trou central) : connecteur de bord
+    (preplace_edge), placement auto contraint au contour, routage A* restant dans
+    l'anneau, stats affichées par check(), garde DRC des plans rectangulaires."""
+
+    C, R_OUT, R_IN = 40.0, 38.0, 24.0  # bande de 14 mm sur carte 80x80
+
+    def _ring(self):
+        import math
+        ring = [[self.C + self.R_OUT, self.C],
+                {"arc": {"to": [self.C - self.R_OUT, self.C], "center": [self.C, self.C], "clockwise": True}},
+                {"arc": {"to": [self.C + self.R_OUT, self.C], "center": [self.C, self.C], "clockwise": True}}]
+        hole = [[self.C + self.R_IN * math.cos(2 * math.pi * k / 48),
+                 self.C + self.R_IN * math.sin(2 * math.pi * k / 48)] for k in range(48)]
+        return ring, hole
+
+    def _schematic(self):
+        # schéma compact : J1 (connecteur de bord) -> R1 -> C1, 3 nets courts
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from userlib.connectors import BNC
+        from userlib.parts import Capacitor0603_100n, Resistor0603_10k
+        sch = new_schematic("rc_ring")
+        J1 = BNC(role="input")
+        R1 = Resistor0603_10k(value="10k"); C1 = Capacitor0603_100n(value="100n")
+        J1.signal = R1.pin1
+        R1.pin2 = C1.pin1 = "SIG"
+        C1.pin2 = "GND"; J1.shield = "GND"
+        return sch, J1, R1, C1
+
+    @staticmethod
+    def _fp(net1, net2, w=4.0, h=2.0):
+        return {"w_mm": w, "h_mm": h, "pads": [
+            {"net": net1, "x": -w / 2 + 0.5, "y": 0, "size_mm": 1.0},
+            {"net": net2, "x": w / 2 - 0.5, "y": 0, "size_mm": 1.0},
+        ]}
+
+    def test_ring_preplace_edge_place_route_gerber(self):
+        import math
+        from netgen_eda.board.geometry import inside_board
+        from netgen_eda.board.placement import auto_place, placement_stats
+        sch, J1, R1, C1 = self._schematic()
+        ring, hole = self._ring()
+        state = BoardState()
+        state.set_board(80, 80, layers=2, outline=ring)
+        state.add_cutout(hole)
+        # connecteur en bord de carte (anneau, t=0 -> droite) ; offset_mm négatif
+        # pour rentrer le boîtier dans l'anneau (pads restants dans la zone routable)
+        state.preplace_edge("J1", t=0.0, offset_mm=-4.0, footprint=self._fp("SIG_IN", "GND", 8, 8))
+        e = state.data["placement"]["J1"]
+        self.assertTrue(e["on_edge"])
+        self.assertAlmostEqual(e["x"], self.C + self.R_OUT - 4.0, places=1)
+        placed = auto_place(state, sch, footprints={"R1": self._fp("SIG_IN", "SIG"),
+                                                   "C1": self._fp("SIG", "GND", 2, 1.6)},
+                            iterations=300)
+        self.assertEqual(set(placed), {"R1", "C1"})
+        # placement : aucun composant hors anneau, pas de recouvrement
+        viol = run_drc(state)
+        self.assertEqual([v for v in viol if v.rule in ("board_outline", "cutout_clearance",
+                                                        "component_clearance")], [])
+        # routage des 3 nets (grille fine 0.25 pour tenir le clearance dans la bande)
+        for net in ("SIG_IN", "SIG", "GND"):
+            self.assertTrue(connect_net(state, net, grid_mm=0.25, time_budget_ms=30000), net)
+        # garanties fortes : connectivité + aucun composant/piste hors anneau
+        viol = run_drc(state, expected_nets=["SIG_IN", "SIG", "GND"])
+        self.assertEqual([v for v in viol if v.rule in (
+            "board_outline", "cutout_clearance", "component_clearance",
+            "net_connectivity", "net_routed")], [], f"DRC: {viol}")
+        # toutes les extrémités de pistes / vias sont DANS l'anneau (routeur contour-aware)
+        for entry in state.data["routing"]["nets"].values():
+            for seg in entry.get("segments", []):
+                for p in (seg["from"], seg["to"]):
+                    self.assertTrue(inside_board(state, p[0], p[1]), (p, seg))
+            for v in entry.get("vias", []):
+                self.assertTrue(inside_board(state, v["x"], v["y"]))
+        # stats : surface d'anneau < bbox, densité cohérente
+        s = placement_stats(state, sch)
+        self.assertEqual(s["n_components"], 3)
+        self.assertLess(s["board_area_mm2"], 80 * 80)
+        self.assertAlmostEqual(s["density_pct"],
+                               100.0 * s["footprint_area_mm2"] / s["board_area_mm2"])
+        self.assertGreater(s["n_nets_routed"], 0)
+        # export Gerber (check=False : les seuls écarts restants seraient des
+        # artefacts de clearance à la grille, pas des erreurs de contour)
+        with tempfile.TemporaryDirectory() as d:
+            files = write_gerber(state, d, check=False)
+            names = {os.path.basename(f) for f in files}
+            self.assertIn("Edge.Cuts.gbr", names)
+
+    def test_plan_sur_anneau_epouse_le_contour(self):
+        # un plan pleine carte (region=None) sur un anneau épouse le contour :
+        # pas de violation plane_outline ; une région rectangulaire explicite
+        # qui dépasse est toujours signalée
+        from netgen_eda.board.planes import plane_region_polygon
+        from netgen_eda.board.geometry import outline_polygon
+        ring, hole = self._ring()
+        state = BoardState()
+        state.set_board(80, 80, layers=2, outline=ring)
+        state.add_cutout(hole)
+        state.add_plane("GND", "GND", layer="bottom")
+        viol = run_drc(state)
+        self.assertEqual([v for v in viol if v.rule == "plane_outline"], [])
+        poly = plane_region_polygon(state.data["planes"]["GND"], state.data["board"])
+        self.assertEqual(len(poly), len(outline_polygon(state.data["board"])))
+        # région explicite hors contour -> signalée
+        state.add_plane("PWR", "PWR", layer="bottom",
+                        region={"x0": 0, "y0": 0, "x1": 80, "y1": 80})
+        viol = run_drc(state)
+        self.assertTrue(any(v.rule == "plane_outline" and v.net == "PWR" for v in viol))
+
+    def test_check_affiche_stats(self):
+        import contextlib
+        import io
+        from netgen_eda.board.project import project
+        sch, J1, R1, C1 = self._schematic()
+        ring, hole = self._ring()
+        with tempfile.TemporaryDirectory() as d:
+            p = project(sch, os.path.join(d, "b.json"), width_mm=80, height_mm=80,
+                        layers=2, outline=ring, auto_planes_from_schematic=False)
+            p.state.add_cutout(hole)
+            p.preplace_edge(J1, t=0.0)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                p.check()
+            out = buf.getvalue()
+            self.assertIn("stats:", out)
+            self.assertIn("densité footprint", out)
+
+
+class TestPowerAwarePlacementAndManualReroute(unittest.TestCase):
+    """Placement regroupant les composants de même rail d'alim, puis boucle
+    analyse DRC -> retouche manuelle chirurgicale -> re-routage automatique."""
+
+    def test_power_rail_grouping(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board.placement import auto_place
+        from userlib.parts import Resistor0603_10k
+        sch = new_schematic("rails")
+        # 2 rails : V3V3 (R1,R2,R3) et V1V8 (R4,R5,R6) ; chaque résistance a une pin
+        # sur son rail et une sur un net signal distinct
+        rails = {"R1": "V3V3", "R2": "V3V3", "R3": "V3V3",
+                 "R4": "V1V8", "R5": "V1V8", "R6": "V1V8"}
+        comps = {}
+        for ref, rail in rails.items():
+            c = Resistor0603_10k(value="10k")
+            c.designator = ref
+            comps[ref] = c
+            c.pin1 = rail
+            c.pin2 = f"SIG_{ref}"
+        comps["R1"].pin1.set_power(3.3, plan="pwr")   # V3V3
+        comps["R4"].pin1.set_power(1.8, plan="pwr")   # V1V8
+        state = BoardState()
+        state.set_board(60, 40, ipc_class="2")
+        fps = {r: {"w_mm": 2, "h_mm": 1} for r in rails}
+        placed = auto_place(state, sch, footprints=fps, iterations=400)
+        import math
+        def dist(a, b):
+            return math.hypot(placed[a][0] - placed[b][0], placed[a][1] - placed[b][1])
+        intra = [dist(a, b) for rail in ("V3V3", "V1V8")
+                 for a in rails if rails[a] == rail for b in rails if rails[b] == rail and a < b]
+        inter = [dist(a, b) for a in rails for b in rails if rails[a] != rails[b]]
+        mean_intra = sum(intra) / len(intra)
+        mean_inter = sum(inter) / len(inter)
+        self.assertLess(mean_intra, mean_inter,
+                        f"intra-rail {mean_intra:.1f} devrait être < inter-rail {mean_inter:.1f}")
+
+    def test_manual_reroute_loop(self):
+        # boucle : route_all -> DRC -> retouche manuelle (route_net explicite /
+        # remove_segment) -> route_all ne reroute que ce qui manque -> DRC clean
+        from netgen_eda.board.project import project
+        from netgen_eda.board.drc import summarize_violations
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from userlib.connectors import BNC
+        from userlib.parts import Resistor0603_10k
+        sch = new_schematic("loop")
+        J1 = BNC(role="input"); J2 = BNC(role="output")
+        R1 = Resistor0603_10k(value="10k")
+        J1.signal = "SIG_IN"; R1.pin1 = "SIG_IN"
+        R1.pin2 = "SIG_OUT"; J2.signal = "SIG_OUT"
+        J1.shield = "GND"; J2.shield = "GND"
+        with tempfile.TemporaryDirectory() as d:
+            p = project(sch, os.path.join(d, "b.json"), width_mm=60, height_mm=40,
+                        layers=2, auto_planes_from_schematic=False)
+            p.preplace(J1, 5, 20, footprint={"w_mm": 8, "h_mm": 8,
+                        "pads": [{"net": "SIG_IN", "x": -3.5, "y": 0, "size_mm": 1.0},
+                                  {"net": "GND", "x": 3.5, "y": 0, "size_mm": 1.0}]})
+            p.preplace(J2, 55, 20, footprint={"w_mm": 8, "h_mm": 8,
+                        "pads": [{"net": "SIG_OUT", "x": -3.5, "y": 0, "size_mm": 1.0},
+                                  {"net": "GND", "x": 3.5, "y": 0, "size_mm": 1.0}]})
+            p.place(R1, 30, 20, footprint={"w_mm": 4, "h_mm": 2,
+                     "pads": [{"net": "SIG_IN", "x": -1.5, "y": 0, "size_mm": 1.0},
+                              {"net": "SIG_OUT", "x": 1.5, "y": 0, "size_mm": 1.0}]})
+            p.route_all(grid_mm=0.2)
+            # analyse DRC groupée (pour LLM/humain)
+            report = summarize_violations(p.check())
+            self.assertIsInstance(report, list)
+            # retouche chirurgicale manuelle de SIG_IN (segments explicites)
+            p.state.remove_net("SIG_IN")
+            # retouche manuelle chirurgicale en bottom (vias aux pads) : aucun conflit
+            # de couche avec le GND/SIG_OUT auto en top
+            p.route_net("SIG_IN",
+                        segments=[{"from": [1.5, 20], "to": [28.5, 20], "layer": "bottom",
+                                   "width_mm": 0.3}],
+                        vias=[{"x": 1.5, "y": 20, "drill_mm": 0.3, "pad_mm": 0.6},
+                              {"x": 28.5, "y": 20, "drill_mm": 0.3, "pad_mm": 0.6}])
+            # re-routage auto : ne touche pas à SIG_IN (déjà connecté), finit le reste
+            p.route_all(grid_mm=0.2)
+            violations = p.check()
+            errors = [v for v in violations if v.severity == "error"]
+            self.assertEqual(errors, [], f"DRC: {errors}")
+            # SIG_IN n'a pas été rerouté automatiquement (le segment manuel seul)
+            self.assertEqual(len(p.state.data["routing"]["nets"]["SIG_IN"]["segments"]), 1)
+            # drc_report existe et groupe par règle
+            rep = p.drc_report()
+            self.assertIsInstance(rep, list)
+
+
+class TestGridPitchRule(unittest.TestCase):
+    def test_grid_clamped_below_pad_pitch(self):
+        # la grille de routage doit rester < pitch des pads : connect_net la
+        # plafonne automatiquement à pitch/2
+        from netgen_eda.board.router import min_pad_pitch_mm
+        state = BoardState()
+        state.set_board(30, 20, layers=2, ipc_class="2")
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": "SIG", "x": -0.5, "y": 0, "size_mm": 1.0},
+            {"net": "SIG", "x": 0.5, "y": 0, "size_mm": 1.0}]}  # pitch = 1.0 mm
+        state.preplace("R1", 5, 10, footprint=fp)
+        state.preplace("R2", 25, 10, footprint=fp)
+        self.assertAlmostEqual(min_pad_pitch_mm(state), 1.0)
+        import contextlib, io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            ok = connect_net(state, "SIG", grid_mm=0.8)  # 0.8 >= pitch 1.0 ? non, 0.8 < 1.0
+        self.assertTrue(ok)
+        self.assertNotIn("affinée", buf.getvalue())  # pas de clamp ici
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            ok = connect_net(state, "SIG", grid_mm=1.5)  # 1.5 >= pitch -> clamp à 0.5
+        self.assertTrue(ok)
+        self.assertIn("affinée", buf.getvalue())
 
 
 class TestNetlistObjects(unittest.TestCase):

@@ -13,6 +13,22 @@ def region_of(plane, board):
     return (region["x0"], region["y0"], region["x1"], region["y1"])
 
 
+def plane_region_polygon(plane, board):
+    """Polygone de la région du plan : région explicite (rect), ou contour de la
+    carte (`board.outline`) si `region=None` et forme complexe, ou bbox sinon.
+    Utilisé pour le DRC `plane_outline`, le rendu et l'export Gerber."""
+    from .geometry import outline_polygon
+    region = plane.get("region")
+    if region is not None:
+        x0, y0 = float(region["x0"]), float(region["y0"])
+        x1, y1 = float(region["x1"]), float(region["y1"])
+        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    if board.get("outline"):
+        return outline_polygon(board)
+    return [(0.0, 0.0), (float(board["width_mm"]), 0.0),
+            (float(board["width_mm"]), float(board["height_mm"])), (0.0, float(board["height_mm"]))]
+
+
 def in_region(region, x, y):
     x0, y0, x1, y1 = region
     return x0 <= x <= x1 and y0 <= y <= y1

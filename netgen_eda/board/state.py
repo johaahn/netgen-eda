@@ -1,5 +1,6 @@
 import copy
 import json
+import math
 import os
 
 STATE_VERSION = 1
@@ -418,12 +419,14 @@ class BoardState:
         )
         return zone
 
-    def preplace(self, ref, x, y, rot=0, layer="top", footprint=None):
-        """Preplacement manuel : composant placé ET verrouillé."""
+    def preplace(self, ref, x, y, rot=0, layer="top", footprint=None, on_edge=False):
+        """Preplacement manuel : composant placé ET verrouillé.
+        `on_edge=True` marque un connecteur de bord (exempté du DRC board_outline)."""
         if footprint is not None:
-            self.place(ref, x, y, rot=rot, layer=layer, footprint=footprint, locked=True)
+            self.place(ref, x, y, rot=rot, layer=layer, footprint=footprint, locked=True,
+                       on_edge=on_edge)
         else:
-            self.place(ref, x, y, rot=rot, layer=layer, locked=True)
+            self.place(ref, x, y, rot=rot, layer=layer, locked=True, on_edge=on_edge)
         fixed = self.data["constraints"]["fixed_components"]
         old = copy.deepcopy(fixed.get(ref))
         fixed[ref] = {"x": x, "y": y, "rot": rot, "layer": layer}
@@ -470,10 +473,28 @@ class BoardState:
     # placement
     # ------------------------------------------------------------------
 
-    def place(self, ref, x, y, rot=0, layer="top", footprint=None, locked=False):
+    def preplace_edge(self, ref, t=0.5, cutout=None, offset_mm=0.0, rot=None,
+                      layer="top", footprint=None):
+        """Connecteur en bord de carte : placé sur le contour à la fraction `t` du
+        périmètre (0..1), orienté selon la normale sortante (sauf `rot` explicite),
+        verrouillé et marqué `on_edge`. `cutout=i` cible la découpe interne n°i ;
+        `offset_mm` décale le centre le long de la normale (positif = vers l'extérieur).
+        Fonctionne avec toute forme de contour (rectangle, polygone, anneau...)."""
+        from .geometry import outline_point_at
+        (x, y), normal = outline_point_at(self.data["board"], t=t, cutout=cutout)
+        if rot is None:
+            rot = normal
+        r = math.radians(normal)
+        return self.preplace(ref, x + offset_mm * math.cos(r), y + offset_mm * math.sin(r),
+                             rot=rot, layer=layer, footprint=footprint, on_edge=True)
+
+    def place(self, ref, x, y, rot=0, layer="top", footprint=None, locked=False,
+              on_edge=False):
         placement = self.data["placement"]
         old = copy.deepcopy(placement.get(ref))
         entry = {"x": x, "y": y, "rot": rot, "layer": layer, "locked": locked}
+        if on_edge:
+            entry["on_edge"] = True
         if footprint is not None:
             if hasattr(footprint, "to_dict"):
                 footprint = footprint.to_dict()

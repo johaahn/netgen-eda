@@ -259,6 +259,76 @@ class TestArbitraryRotation(unittest.TestCase):
         self.assertAlmostEqual(cy, 25.0)
 
 
+class TestEdgeConnectorAndStats(unittest.TestCase):
+    def test_preplace_edge_rectangle(self):
+        state = make_state(width_mm=100, height_mm=80)
+        state.preplace_edge("J1", t=0.25, footprint={"w_mm": 10, "h_mm": 4})
+        e = state.data["placement"]["J1"]
+        self.assertTrue(e["on_edge"])
+        self.assertTrue(e["locked"])
+        self.assertIn("J1", state.data["constraints"]["fixed_components"])
+        # t=0.25 du périmètre (360 mm) -> bord haut (y=0), x=90 ; normale sortante -90°
+        self.assertAlmostEqual(e["x"], 90.0)
+        self.assertAlmostEqual(e["y"], 0.0)
+        self.assertAlmostEqual(e["rot"] % 360, 270.0)
+        # le connecteur de bord chevauche le contour : pas de violation board_outline
+        self.assertEqual([v for v in run_drc(state) if v.rule == "board_outline"], [])
+
+    def test_preplace_edge_ring(self):
+        import math
+        C, R = 80.0, 76.0
+        ring = [[C + R, C],
+                {"arc": {"to": [C - R, C], "center": [C, C], "clockwise": True}},
+                {"arc": {"to": [C + R, C], "center": [C, C], "clockwise": True}}]
+        state = make_state(width_mm=160, height_mm=160)
+        state.set_outline(ring)
+        state.preplace_edge("J1", t=0.0, footprint={"w_mm": 11, "h_mm": 4})
+        e = state.data["placement"]["J1"]
+        self.assertAlmostEqual(e["x"], C + R, places=1)
+        self.assertAlmostEqual(e["y"], C, places=1)
+        self.assertAlmostEqual(abs(e["rot"]) % 360, 0.0, delta=3.0)  # normale ~ 0° (+x)
+        # un composant normal ne tient pas dans le trou : placé hors du cutout
+        state.add_cutout([[C + 56 * math.cos(2 * math.pi * k / 36), C + 56 * math.sin(2 * math.pi * k / 36)]
+                          for k in range(36)])
+        state.place("R1", C, C, footprint={"w_mm": 2, "h_mm": 1})  # au centre = dans le trou
+        viol = [v for v in run_drc(state) if v.rule in ("board_outline", "cutout_clearance")]
+        self.assertTrue(any(v.ref == "R1" for v in viol))
+
+    def test_outline_point_at_square(self):
+        from netgen_eda.board.geometry import outline_point_at
+        board = {"width_mm": 10.0, "height_mm": 10.0, "outline": None, "cutouts": []}
+        (x, y), n = outline_point_at(board, t=0.0)
+        self.assertEqual((x, y), (0.0, 0.0))
+        self.assertAlmostEqual(n, -90.0)  # bord haut, normale vers le haut (-y)
+        (x, y), n = outline_point_at(board, t=0.5)
+        self.assertEqual((x, y), (10.0, 10.0))  # coin bas-droite
+        self.assertAlmostEqual(n, 0.0)  # bord droit, normale +x
+        (x, y), n = outline_point_at(board, t=0.75)
+        self.assertEqual((x, y), (0.0, 10.0))  # bord bas en x=0
+        self.assertAlmostEqual(n, 90.0)
+
+    def test_placement_stats_ring(self):
+        import math
+        from netgen_eda.board.placement import placement_stats
+        C, R_OUT, R_IN = 80.0, 76.0, 56.0
+        ring = [[C + R_OUT, C],
+                {"arc": {"to": [C - R_OUT, C], "center": [C, C], "clockwise": True}},
+                {"arc": {"to": [C + R_OUT, C], "center": [C, C], "clockwise": True}}]
+        hole = [[C + R_IN * math.cos(2 * math.pi * k / 72), C + R_IN * math.sin(2 * math.pi * k / 72)]
+                for k in range(72)]
+        state = make_state(width_mm=160, height_mm=160)
+        state.set_outline(ring)
+        state.add_cutout(hole)
+        state.place("D1", C + 66, C, footprint={"w_mm": 5, "h_mm": 5})
+        s = placement_stats(state)
+        expected = math.pi * (R_OUT ** 2 - R_IN ** 2)
+        self.assertAlmostEqual(s["board_area_mm2"], expected, delta=expected * 0.1)
+        self.assertAlmostEqual(s["footprint_area_mm2"], 25.0)
+        self.assertAlmostEqual(s["density_pct"], 100.0 * 25.0 / s["board_area_mm2"])
+        self.assertEqual(s["n_components"], 1)
+        self.assertIsNone(s["min_component_gap_mm"])
+
+
 class TestRender(unittest.TestCase):
     def test_render_svg_contains_elements(self):
         from netgen_eda.board import render_svg

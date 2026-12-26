@@ -592,6 +592,20 @@ def sync_plane_antipads(state):
                 antipads.append({"x": x, "y": y, "r": r_need})
 
 
+def summarize_violations(violations):
+    """Groupe les violations par règle (count décroissant) avec un exemple
+    structuré chacune — pour analyse par un LLM ou un humain avant retouche."""
+    from collections import Counter
+    counts = Counter(v.rule for v in violations)
+    examples = {}
+    for v in violations:
+        examples.setdefault(v.rule, v)
+    return [{"rule": rule, "count": n, "severity": examples[rule].severity,
+             "example": examples[rule].message, "ref": examples[rule].ref,
+             "net": examples[rule].net, "x": examples[rule].x, "y": examples[rule].y}
+            for rule, n in counts.most_common()]
+
+
 def run_drc(state, expected_nets=None):
     """Vérifications géométriques et de continuité, déterministes.
 
@@ -617,7 +631,8 @@ def run_drc(state, expected_nets=None):
     for ref, entry in placement.items():
         x0, y0, x1, y1 = bboxes[ref]
         corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
-        if not all(inside_board(state, cx, cy) for cx, cy in corners):
+        # un connecteur de bord (preplace_edge, on_edge) peut chevaucher le contour
+        if not entry.get("on_edge") and not all(inside_board(state, cx, cy) for cx, cy in corners):
             violations.append(
                 Violation(
                     type="bounds",
@@ -1043,7 +1058,10 @@ def run_drc(state, expected_nets=None):
     plane_boxes = {}
     for pname, plane in planes.items():
         x0, y0, x1, y1 = region_of(plane, board)
-        if not all(inside_board(state, cx, cy) for cx, cy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))):
+        # région par défaut (None) = carte entière : épouse le contour si outline,
+        # pas de violation ; seules les régions explicites (rect) sont testées
+        if plane.get("region") is not None and not all(
+                inside_board(state, cx, cy) for cx, cy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))):
             violations.append(
                 Violation(
                     type="bounds",

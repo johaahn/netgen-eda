@@ -74,17 +74,18 @@ def render_svg(state, path=None, scale=5.0, show_keep_out=True):
                 f'fill="{_LAYER_COLORS["keepout"]}" fill-opacity="0.6"/>'
             )
     for pname, plane in sorted(state.data.get("planes", {}).items()):
-        from .planes import region_of
-        x0, y0, x1, y1 = region_of(plane, board)
+        from .planes import plane_region_polygon
+        poly = plane_region_polygon(plane, board)
         color = _LAYER_COLORS.get(plane.get("layer", "bottom"), "#888888")
+        d = "M" + " L".join(f"{px * scale:.1f} {py * scale:.1f}" for px, py in poly) + " Z"
+        cx = sum(p[0] for p in poly) / len(poly) * scale
+        cy = sum(p[1] for p in poly) / len(poly) * scale
         parts.append(
-            f'<rect x="{x0 * scale:.1f}" y="{y0 * scale:.1f}" '
-            f'width="{(x1 - x0) * scale:.1f}" height="{(y1 - y0) * scale:.1f}" '
-            f'fill="{color}" fill-opacity="0.15" stroke="{color}" stroke-width="0.5">'
-            f'<title>plan {html.escape(pname)} ({html.escape(plane["net"])}, {plane.get("layer", "bottom")})</title></rect>'
+            f'<path d="{d}" fill="{color}" fill-opacity="0.15" stroke="{color}" stroke-width="0.5">'
+            f'<title>plan {html.escape(pname)} ({html.escape(plane["net"])}, {plane.get("layer", "bottom")})</title></path>'
         )
         parts.append(
-            f'<text x="{((x0 + x1) / 2) * scale:.1f}" y="{((y0 + y1) / 2) * scale:.1f}" '
+            f'<text x="{cx:.1f}" y="{cy:.1f}" '
             f'font-size="{scale:.1f}" text-anchor="middle" fill="{color}" fill-opacity="0.7">'
             f'{html.escape(pname)}</text>'
         )
