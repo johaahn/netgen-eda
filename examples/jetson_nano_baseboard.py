@@ -38,6 +38,7 @@ from netgen_eda.core.component import Component
 from netgen_eda.core.io import IO, IOType
 
 from userlib.parts import Capacitor0603_100n, Resistor0603_10k
+from jetson_upstream_layout import UPSTREAM_FPS, UPSTREAM_POS
 
 
 # ---------- Connecteurs (MPN réels upstream) ----------
@@ -767,20 +768,11 @@ for _x, _y in ((4, 4), (96, 4), (4, 51), (96, 51)):
 
 # ---------- 3. Placement (routage EN STANDBY, autre PR sur le routeur) ----------
 
-# ---------- 3b. Placement : connecteurs en bord, auto-placement du reste ----------
-ng.preplace_edge(J15, near=(50, 4))    # SO-DIMM TE 2309413-1
-ng.preplace_edge(J1, near=(99, 45))    # HDMI micro
-ng.preplace_edge(J2, near=(99, 28))    # mini-DP
-ng.preplace_edge(J3, near=(99, 12))    # RJ45
-ng.preplace_edge(J6, near=(25, 1))     # FFC CSI-A
-ng.preplace_edge(J7, near=(55, 1))     # FFC CSI-B
-ng.preplace_edge(J8, near=(50, 54))    # M.2 key M
-ng.preplace_edge(J5, near=(8, 54))     # micro-USB OTG
-ng.preplace_edge(J9, near=(20, 54))    # micro-USB debug
-ng.preplace_edge(J11, near=(32, 54))   # USB-C DFP
-ng.preplace_edge(J13, near=(8, 30))    # JST SH UART
-ng.preplace_edge(J14, near=(8, 20))    # JST SH GEN0
-ng.auto_place()
+# ---------- 3b. Placement identique au .kicad_pcb amont (empreintes reelles) ----------
+for _v in list(globals()):
+    if _v in UPSTREAM_POS and not _v.startswith("_"):
+        _x, _y, _r, _l = UPSTREAM_POS[_v]
+        ng.place(globals()[_v], _x, _y, rot=_r, layer=_l, footprint=UPSTREAM_FPS[_v])
 
 # ---------- 4. Routage : EN STANDBY ----------
 # Placement : connecteurs verrouillés en bord de carte, le reste en auto_place
