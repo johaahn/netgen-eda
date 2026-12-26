@@ -721,6 +721,8 @@ def run_drc(state, expected_nets=None):
     sync_plane_antipads(state)
     rules = ipc_rules(board.get("ipc_class", "2"))
     clearance = rules["clearance_mm"]
+    # clearance boîtier-à-boîtier configurable (KiCad applique 0 sur les courtyards)
+    comp_clearance = float(board.get("component_clearance_mm", clearance))
     width_mm = board["width_mm"]
     height_mm = board["height_mm"]
     violations = []
@@ -733,8 +735,12 @@ def run_drc(state, expected_nets=None):
     for ref, entry in placement.items():
         x0, y0, x1, y1 = bboxes[ref]
         corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
-        # un connecteur de bord (preplace_edge, on_edge) peut chevaucher le contour
-        if not entry.get("on_edge") and not all(inside_board(state, cx, cy) for cx, cy in corners):
+        # un connecteur de bord (preplace_edge, on_edge) peut chevaucher le contour ;
+        # idem si tous les pads sont dans le contour (KiCad : seul le cuivre compte)
+        _pads = _pad_positions(ref, entry)
+        _pads_in = all(inside_board(state, pd["x"], pd["y"]) for pd in _pads) if _pads else \
+            all(inside_board(state, cx, cy) for cx, cy in corners)
+        if not entry.get("on_edge") and not _pads_in:
             violations.append(
                 Violation(
                     type="bounds",
@@ -802,15 +808,15 @@ def run_drc(state, expected_nets=None):
     refs = sorted(placement)
     for i, ra in enumerate(refs):
         for rb in refs[i + 1 :]:
-            dist = _component_dist(placement[ra], placement[rb], clearance)
-            if dist < clearance - _EPS:
+            dist = _component_dist(placement[ra], placement[rb], comp_clearance)
+            if dist < comp_clearance - _EPS:
                 violations.append(
                     Violation(
                         type="overlap" if dist == 0.0 else "clearance",
                         message=(
                             f"recouvrement de {ra} et {rb}"
                             if dist == 0.0
-                            else f"clearance {dist:.3f} mm < {clearance} mm entre {ra} et {rb}"
+                            else f"clearance {dist:.3f} mm < {comp_clearance} mm entre {ra} et {rb}"
                         ),
                         rule="component_clearance",
                         ref=rb,

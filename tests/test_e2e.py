@@ -1777,6 +1777,28 @@ class TestExampleUsbArm(unittest.TestCase):
                 self.assertIn("U1", f.read())
 
 
+class TestExampleOpenESC(unittest.TestCase):
+    """Exemple openesc_20x20.py (équivalent OpenDrone-hw/OpenESC-20x20, CERN-OHL-S-2.0)."""
+
+    def test_openesc_script(self):
+        import subprocess
+        repo = os.path.join(os.path.dirname(__file__), "..")
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join([repo, os.path.join(repo, "examples")]))
+            r = subprocess.run(
+                [sys.executable, os.path.join(repo, "examples", "openesc_20x20.py")],
+                cwd=d, env=env, capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+            self.assertIn("OK: netlist + routage générés", r.stdout)
+            self.assertIn("Routage effectué", r.stdout)
+            with open(os.path.join(d, "openesc_20x20.net")) as f:
+                content = f.read()
+            self.assertIn("U1", content)
+            for net in ("+BATT", "MotorA", "GHA", "CURR", "+3V3"):
+                self.assertIn(net, content)
+
+
 class TestExampleJetsonNano(unittest.TestCase):
     """Exemple jetson_nano_baseboard.py (équivalent antmicro/jetson-nano-baseboard).
 
