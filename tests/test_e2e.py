@@ -1333,3 +1333,26 @@ class TestSvgLogoE2E(unittest.TestCase):
             self.assertIn("G37*", silk)
             self.assertTrue(os.path.exists(os.path.join(d, "bom.csv")))
             self.assertTrue(os.path.exists(os.path.join(d, "F.Mask.gbr")))
+
+
+class TestExampleUsbArm(unittest.TestCase):
+    """Exemple usb_arm.py (équivalent fonctionnel Tomu) : schéma + netlist + placement.
+
+    Le routage est en standby (autre PR sur le routeur) : on vérifie que le
+    script tourne et génère la netlist.
+    """
+
+    def test_usb_arm_script(self):
+        import subprocess
+        repo = os.path.join(os.path.dirname(__file__), "..")
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join([repo, os.path.join(repo, "examples")]))
+            r = subprocess.run(
+                [sys.executable, os.path.join(repo, "examples", "usb_arm.py")],
+                cwd=d, env=env, capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+            self.assertIn("OK: netlist généré (routage en standby)", r.stdout)
+            self.assertTrue(os.path.exists(os.path.join(d, "usb_arm.net")))
+            with open(os.path.join(d, "usb_arm.net")) as f:
+                self.assertIn("U1", f.read())
