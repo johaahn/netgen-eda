@@ -259,24 +259,28 @@ def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
 
 def compute_grid_from_pitches(state):
     """RÈGLE D'OR : la grille de routage se conforme aux composants — c'est le PGCD
-    des pas (distances centre-à-centre entre pads d'une même empreinte, arrondi au
-    1/100 mm) de tous les composants placés. Ex. pas en multiples de 0.1 -> 0.1.
-    Ne s'applique que si board.grid_mm n'a pas été posé explicitement."""
+    des OFFSETS de pads (x/y relatifs au centre, arrondi au 1/100 mm) de tous les
+    composants placés. Ex. offsets multiples de 0.1 -> grille 0.1 ; un 0603 (±0.95)
+    avec du 0.5 -> PGCD 0.05. Ne s'applique que si board.grid_mm n'a pas été posé
+    explicitement."""
     from math import gcd
     from .drc import _pad_positions
-    pitches = []
+    # PGCD sur les OFFSETS des pads (x et y relatifs au centre), pas sur les pitches :
+    # un 0603 a des pads à ±0.95 mm -> la grille doit diviser 0.95 (ex. 0.05),
+    # pas seulement 1.9 (son pitch)
+    offs = []
     for ref, entry in state.data["placement"].items():
-        pads = _pad_positions(ref, entry)
-        for i in range(len(pads)):
-            for j in range(i + 1, len(pads)):
-                d = math.hypot(pads[i]["x"] - pads[j]["x"], pads[i]["y"] - pads[j]["y"])
-                if d > 1e-9:
-                    pitches.append(round(d, 2))
-    if not pitches:
+        fp = entry.get("footprint") or {}
+        for pad in fp.get("pads", []):
+            for c in (pad.get("x", 0.0), pad.get("y", 0.0)):
+                v = round(float(c), 2)
+                if abs(v) > 1e-9:
+                    offs.append(v)
+    if not offs:
         return None
     g = 0
-    for p in pitches:
-        g = gcd(g, int(round(p * 100)))
+    for v in offs:
+        g = gcd(g, int(round(abs(v) * 100)))
     return g / 100.0 if g else None
 
 
