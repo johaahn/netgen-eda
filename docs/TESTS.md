@@ -1,6 +1,6 @@
 # Liste des tests
 
-Total: 205 tests
+Total: 206 tests
 
 ## tests.test_board.TestAgent
 - `test_apply_patch_places_and_logs`
@@ -242,6 +242,9 @@ Total: 205 tests
 - `test_auto_place_arbitrary_rotation`
 - `test_auto_place_l_outline_and_cutout`
 - `test_auto_place_rc_filter`
+
+## tests.test_e2e.TestBusLengthMatchE2E
+- `test_e2e_bus_8_pairs_random_length_matched`
 
 ## tests.test_e2e.TestDRCRulesE2E
 - `test_e2e_annular_ring`
