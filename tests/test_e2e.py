@@ -707,3 +707,51 @@ class TestFootprintDSLE2E(unittest.TestCase):
             self.assertIn((10.0, 10.0), flashes)  # pad rect R1.2 (flash R)
             drill = open(os.path.join(d, "drill.drl"), encoding="utf-8").read()
             self.assertIn("C0.300", drill)
+
+
+class TestLibWriteE2E(unittest.TestCase):
+    """E2E : librairie créée en Python -> .kicad_sym/.kicad_mod -> relue via
+    kcadlib -> composant placé/routé -> Gerber re-parsé."""
+
+    def test_python_lib_to_kicad_and_back_pipeline(self):
+        from netgen_eda.board import lib, footprint, kcadlib, write_gerber
+        from netgen_eda.board.project import set_kicad_lib_root
+        with tempfile.TemporaryDirectory() as d:
+            l = lib("mylib")
+            l.add("Resistor0603", ref="R", value="Resistor",
+                  pins=[("1", "~", "passive"), ("2", "~", "passive")],
+                  fp=footprint(4, 2).pad("1", x=-2, size_mm=1.0)
+                                    .pad("2", x=2, size_mm=1.0))
+            sym_path = os.path.join(d, "mylib.kicad_sym")
+            pretty = os.path.join(d, "mylib.pretty")
+            files = l.save(sym_path, pretty_dir=pretty)
+            self.assertEqual(len(files), 2)
+            self.assertTrue(os.path.exists(os.path.join(pretty, "Resistor0603.kicad_mod")))
+
+            # relecture façon KiCad/netgen-eda
+            set_kicad_lib_root(d)
+            lib2 = kcadlib(sym_path, footprints_root=d)
+            R1 = lib2.get("Resistor0603", value="10k")
+            R2 = lib2.get("Resistor0603", value="10k")
+
+            state = BoardState()
+            state.set_board(40, 20, layers=2, ipc_class="2")
+            sig = state.data  # shortcut
+            state.place("R1", 10, 10, footprint={"w_mm": 4, "h_mm": 2, "pads": [
+                {"net": "SIG", "x": -2, "y": 0, "size_mm": 1.0},
+                {"net": "SIG", "x": 2, "y": 0, "size_mm": 1.0}]})
+            state.place("R2", 30, 10, footprint={"w_mm": 4, "h_mm": 2, "pads": [
+                {"net": "SIG", "x": -2, "y": 0, "size_mm": 1.0},
+                {"net": "SIG", "x": 2, "y": 0, "size_mm": 1.0}]})
+            self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
+            violations = run_drc(state, expected_nets=["SIG"])
+            self.assertEqual(violations, [], f"DRC: {violations}")
+            write_gerber(state, os.path.join(d, "gerber"), check=True)
+            top = parse_gerber(os.path.join(d, "gerber", "F.Cu.gbr"))
+            flashes = {(round(x, 4), round(y, 4)) for x, y, _d in top[1]}
+            self.assertIn((8.0, 10.0), flashes)
+            self.assertIn((32.0, 10.0), flashes)
+
+
+if __name__ == "__main__":
+    unittest.main()

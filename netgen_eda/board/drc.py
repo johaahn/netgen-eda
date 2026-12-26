@@ -253,6 +253,8 @@ def _pad_positions(ref, entry):
             entry_pad["shape"] = "rect"
             entry_pad["w_mm"] = float(pad["w_mm"])
             entry_pad["h_mm"] = float(pad["h_mm"])
+        if "drill_mm" in pad:
+            entry_pad["drill_mm"] = float(pad["drill_mm"])
         pads.append(entry_pad)
     return pads
 
