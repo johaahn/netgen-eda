@@ -16,6 +16,10 @@ struct Reuse {
     s_own: Vec<u32>, s_pen: Vec<u32>, s_g: Vec<u32>, s_came: Vec<u32>, // tampons de génération PAR tableau
     gen: u32,
 }
+// base statique (contour + cutouts) : calculée UNE FOIS, réutilisée par tous les
+// appels A* (le contour de carte ne change pas en cours de routage)
+static BASE: std::sync::Mutex<Option<(Vec<u32>, usize)>> = std::sync::Mutex::new(None);
+
 static REUSE: std::sync::Mutex<Reuse> = std::sync::Mutex::new(Reuse {
     owner: Vec::new(), diag: Vec::new(), pen: Vec::new(),
     gscore: Vec::new(), came: Vec::new(), heap: BinaryHeap::new(),
@@ -90,67 +94,74 @@ fn astar_route(payload: &str) -> PyResult<String> {
     macro_rules! rd { ($st:expr, $a:expr, $i:expr, $d:expr) => { if $st[$i] == gen { $a[$i] } else { $d } } }
     macro_rules! wr { ($st:expr, $a:expr, $i:expr, $v:expr) => { $a[$i] = $v; $st[$i] = gen; } }
     let idx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
-    // contour de carte : bloque les cellules hors du contour (marge clearance) et
-    // à l'intérieur des découpes internes. Remplissage par SCANLINE + parcours
-    // d'arêtes (pas de point_in_poly cellule par cellule).
+    // base contour/cutouts : calculée une fois pour toutes (static BASE), key = cells
     let clr_cells = (p.clearance / p.grid).ceil().max(0.0) as i64;
-    let mut xs: Vec<f64> = Vec::new(); // buffer réutilisé (pas d'allocation dans la boucle)
-    let mut block_outside = |poly: &[(f64, f64)], inside: bool| {
-        if poly.len() < 3 { return; }
-        let (mut ymin, mut ymax) = (f64::INFINITY, f64::NEG_INFINITY);
-        for pt in poly { ymin = ymin.min(pt.1); ymax = ymax.max(pt.1); }
-        let cy0 = ((ymin / p.grid).floor() as i64 - clr_cells).max(0);
-        let cy1 = ((ymax / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
-        let n = poly.len();
-        for i in 0..n {
-            let (ax, ay) = poly[i];
-            let (bx, by) = poly[(i + 1) % n];
-            let len = ((bx - ax).hypot(by - ay)).max(p.grid);
-            let steps = (len / (p.grid / 2.0)).ceil() as i64;
-            for s in 0..=steps {
-                let t = s as f64 / steps as f64;
-                let cx = ((ax + t * (bx - ax)) / p.grid).round() as i64;
-                let cy = ((ay + t * (by - ay)) / p.grid).round() as i64;
-                for dx in -clr_cells..=clr_cells {
-                    for dy in -clr_cells..=clr_cells {
-                        if dx * dx + dy * dy > clr_cells * clr_cells { continue; }
-                        let (xx, yy) = (cx + dx, cy + dy);
-                        if xx >= 0 && xx < nx && yy >= 0 && yy < ny {
-                            for l in 0..nl { wr!(s_own, owner, idx(xx, yy, l), 1); }
+    let mut xs: Vec<f64> = Vec::new(); // buffer réutilisé (calcul base une fois)
+    {
+        let mut b = BASE.lock().unwrap();
+        if b.as_ref().map(|(_, c)| *c) != Some(cells) {
+            let mut base = vec![0u32; cells];
+            let bidx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
+            let mut mark_base = |poly: &[(f64, f64)], inside: bool| {
+                if poly.len() < 3 { return; }
+                let (mut ymin, mut ymax) = (f64::INFINITY, f64::NEG_INFINITY);
+                for pt in poly { ymin = ymin.min(pt.1); ymax = ymax.max(pt.1); }
+                let cy0 = ((ymin / p.grid).floor() as i64 - clr_cells).max(0);
+                let cy1 = ((ymax / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
+                let n = poly.len();
+                for i in 0..n {
+                    let (ax, ay) = poly[i];
+                    let (bx, by) = poly[(i + 1) % n];
+                    let len = ((bx - ax).hypot(by - ay)).max(p.grid);
+                    let steps = (len / (p.grid / 2.0)).ceil() as i64;
+                    for st in 0..=steps {
+                        let t = st as f64 / steps as f64;
+                        let cx = ((ax + t * (bx - ax)) / p.grid).round() as i64;
+                        let cy = ((ay + t * (by - ay)) / p.grid).round() as i64;
+                        for dx in -clr_cells..=clr_cells {
+                            for dy in -clr_cells..=clr_cells {
+                                if dx * dx + dy * dy > clr_cells * clr_cells { continue; }
+                                let (xx, yy) = (cx + dx, cy + dy);
+                                if xx >= 0 && xx < nx && yy >= 0 && yy < ny {
+                                    for l in 0..nl { base[bidx(xx, yy, l)] = 1; }
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
-        for y in cy0..=cy1 {
-            let py = (y as f64 + 0.5) * p.grid;
-            xs.clear();
-            for i in 0..n {
-                let (ax, ay) = poly[i];
-                let (bx, by) = poly[(i + 1) % n];
-                if (ay <= py && by > py) || (by <= py && ay > py) {
-                    xs.push(ax + (py - ay) / (by - ay) * (bx - ax));
+                for y in cy0..=cy1 {
+                    let py = (y as f64 + 0.5) * p.grid;
+                    xs.clear();
+                    for i in 0..n {
+                        let (ax, ay) = poly[i];
+                        let (bx, by) = poly[(i + 1) % n];
+                        if (ay <= py && by > py) || (by <= py && ay > py) {
+                            xs.push(ax + (py - ay) / (by - ay) * (bx - ax));
+                        }
+                    }
+                    xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                    for pair in xs.chunks_exact(2) {
+                        let x0 = ((pair[0] / p.grid).ceil() as i64).max(0);
+                        let x1 = ((pair[1] / p.grid).floor() as i64).min(nx - 1);
+                        if inside {
+                            for x in x0..=x1 { for l in 0..nl { base[bidx(x, y, l)] = 1; } }
+                        } else {
+                            for x in 0..x0 { for l in 0..nl { base[bidx(x, y, l)] = 1; } }
+                            for x in (x1 + 1)..nx { for l in 0..nl { base[bidx(x, y, l)] = 1; } }
+                        }
+                    }
                 }
-            }
-            xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            for pair in xs.chunks_exact(2) {
-                let x0 = ((pair[0] / p.grid).ceil() as i64).max(0);
-                let x1 = ((pair[1] / p.grid).floor() as i64).min(nx - 1);
-                if inside {
-                    for x in x0..=x1 { for l in 0..nl { wr!(s_own, owner, idx(x, y, l), 1); } }
-                } else {
-                    for x in 0..x0 { for l in 0..nl { wr!(s_own, owner, idx(x, y, l), 1); } }
-                    for x in (x1 + 1)..nx { for l in 0..nl { wr!(s_own, owner, idx(x, y, l), 1); } }
-                }
-            }
+            };
+            if !p.outline.is_empty() { mark_base(&p.outline, false); }
+            for cut in &p.cutout_polys { mark_base(cut, true); }
+            *b = Some((base, cells));
         }
-    };
-    if !p.outline.is_empty() {
-        block_outside(&p.outline, false); // hors contour -> bloqué
     }
-    for cut in &p.cutout_polys {
-        block_outside(cut, true); // dans une découpe -> bloqué
-    }
+    let base_guard = BASE.lock().unwrap();
+    let base: &Vec<u32> = &base_guard.as_ref().unwrap().0;
+    macro_rules! rd_own { ($i:expr) => { if s_own[$i] == gen { owner[$i] } else { base[$i] } } }
+    // (ancien bloc scanline supprimé ci-dessous)
+    let _ = (clr_cells,);
     // boîtes (composants/keepout) : élargies du clearance, en cellules ENTIÈRES
     for &(x0, y0, x1, y1) in &p.boxes {
         let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
@@ -253,7 +264,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
                 if dx * dx + dy * dy <= r_cells * r_cells {
                     // ne débloque pas la géométrie d'un autre net (segments/vias)
                     let k = idx(x, y, pl as usize);
-                    let o = rd!(s_own, owner, k, 0);
+                    let o = rd_own!(k);
                     if o == 0 || o == p.net_id {
                         wr!(s_own, owner, k, 0);
                     }
