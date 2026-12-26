@@ -1,9 +1,14 @@
-"""Carte USB ARM type Tomu (équivalent fonctionnel de im-tomu/tomu-hardware).
+"""Carte USB ARM type Tomu (réécriture fonctionnelle de im-tomu/tomu-hardware).
 
 Architecture : MCU EFM32GG990 (Cortex-M3) alimenté en 3,3 V par un LDO depuis le
 VBUS d'un connecteur micro-USB device, quartz 32,768 kHz, bouton utilisateur
-avec pull-up, 2 LEDs avec résistances série, header SWD. 2 couches, plan GND
-en face arrière.
+avec pull-up, LED avec résistance série, header SWD. Carte 13,0 x 9,4 mm,
+2 couches, plan GND en face arrière, placement/empreintes extraits du
+tomu.kicad_pcb amont (voir usb_arm_upstream_layout.py).
+
+Licence : ce fichier est une réécriture fonctionnelle du projet original
+im-tomu/tomu-hardware, distribué sous CC-BY-SA 4.0 ou TAPR OHL 1.0 (au choix) :
+https://github.com/im-tomu/tomu-hardware
 
 Schéma -> netlist -> placement -> routage -> DRC -> Gerber + package fab.
 
@@ -201,9 +206,13 @@ R2 = Resistor0603(value="330R"); R2.pin1 = led1; R2.pin2 = D1.A; D1.K = gnd
 write_netlist("usb_arm.net")
 
 # ---------- 2. Carte ----------
-board("usb_arm_board.json", width_mm=80, height_mm=50, layers=2)
-ng.add_npth(3, 3, diameter_mm=3.0)
-ng.add_npth(77, 3, diameter_mm=3.0)
+# Rails declares comme plans : GND en face arrière pleine carte (2 couches)
+vbus.pins[0].set_power(5.0, plan="5V")
+v3v3.pins[0].set_power(3.3, plan="3V3")
+gnd.pins[0].set_power(0.0, plan="main")
+
+board("usb_arm_board.json", width_mm=13.0, height_mm=9.4, layers=2, grid_mm=0.001)
+ng.plane_strategy("2L")
 ng.net_options(gnd, plane="GND", layer="bottom")   # plan de masse face arrière
 
 # empreintes géométriques : les pads référencent les broches (PinRef) du schéma
@@ -264,19 +273,19 @@ def _led_fp(led):
         {"net": led.K, "x": 0.8, "y": 0, "size_mm": 0.7}]}
 
 
-# ---------- 3. Placement + routage ----------
-ng.preplace(J1, 12, 44, footprint=usb_fp)     # connecteur USB en haut à gauche
-ng.preplace(U1, 40, 26, footprint=mcu_fp)
-ng.preplace(U2, 14, 34, footprint=ldo_fp)
-ng.preplace(Y1, 28, 38, footprint=xtal_fp)
-ng.preplace(SW1, 60, 42, footprint=btn_fp)
-# passifs placés explicitement (découplage au plus près, quartz, LED, pull-up)
-_passifs = [c for c in sch.components if c not in (U1, U2, J1, Y1, SW1)]
-_pos = [(36, 36), (36, 16), (46, 36), (11, 31), (17, 31), (25, 41), (31, 41),
-        (56, 38), (24, 20), (30, 20)]
-for _c, (_x, _y) in zip(_passifs, _pos):
-    fp = _r_fp(_c) if _c.ref_prefix == "R" else (_led_fp(_c) if _c.ref_prefix == "D" else _c_fp(_c))
-    ng.preplace(_c, _x, _y, footprint=fp)
+# ---------- 3. Placement (identique au tomu.kicad_pcb amont) + routage ----------
+from usb_arm_upstream_layout import TOMU_FPS, TOMU_POS
+# empreintes propres redimensionnées aux courtyards amont (la carte fait 13x9.4 mm)
+_own_fp = {"U1": dict(mcu_fp, w_mm=5.9, h_mm=5.9), "J1": dict(usb_fp, w_mm=6.0, h_mm=3.0),
+           "U2": dict(ldo_fp, w_mm=2.0, h_mm=2.0), "Y1": xtal_fp,
+           "SW1": dict(btn_fp, w_mm=3.0, h_mm=3.0)}
+for _v in ("U1", "J1", "U2", "Y1", "SW1", "D1", "R1", "R2", "C1", "C2"):
+    _x, _y, _r = TOMU_POS[_v]
+    _x = min(max(_x, 1.0), 12.0)   # connecteur USB amont en porte-a-faux : on le rentre
+    _y = min(max(_y, 1.0), 8.4)
+    ng.place(globals()[_v], _x, _y, rot=_r,
+             footprint=TOMU_FPS[_v] if _v in ("D1", "R1", "R2", "C1", "C2") else _own_fp[_v])
+ng.auto_place()  # capas de decouplage supplementaires
 
 # ---------- 3. Routage : EN STANDBY ----------
 # Le routage automatique est volontairement désactivé ici : une autre PR
