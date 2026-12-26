@@ -1589,6 +1589,67 @@ class TestBusLengthMatchE2E(unittest.TestCase):
         self.assertEqual(errs, [], f"DRC: {errs}")
 
 
+class TestEdgeNearSnapE2E(unittest.TestCase):
+    """E2E : preplace_edge(near=(x, y)) — positionnement approximatif + snap magnétique
+    sur le bord le plus proche, générique (toute forme de contour). offset_mm négatif
+    = écart rentré dans la carte, positif = dépassement hors du contour."""
+
+    def _proj(self, w=60, h=40, outline=None):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board.project import BoardProject
+        from userlib.connectors import BNC
+        sch = new_schematic("edge")
+        J1 = BNC(role="input")
+        J1.signal = sch.net("SIG")
+        J1.shield = sch.net("GND")
+        p = BoardProject(sch, width_mm=w, height_mm=h, layers=2, grid_mm=0.5,
+                         outline=outline, auto_planes_from_schematic=False)
+        return p, J1
+
+    def test_near_snaps_right_edge_with_gap(self):
+        p, J1 = self._proj()
+        # position approximative (55, 10) -> snap sur le bord droit x=60, écart -4 -> x=56
+        p.preplace_edge(J1, near=(55, 10), offset_mm=-4.0,
+                        footprint={"w_mm": 8, "h_mm": 8,
+                                   "pads": [{"net": "SIG", "x": -3.5, "y": 0, "size_mm": 1.0},
+                                            {"net": "GND", "x": 3.5, "y": 0, "size_mm": 1.0}]})
+        e = p.state.data["placement"]["J1"]
+        self.assertTrue(e["on_edge"])
+        self.assertTrue(e["locked"])
+        self.assertAlmostEqual(e["x"], 56.0, places=6)   # 60 - 4, snappé grille 0.5
+        self.assertAlmostEqual(e["y"], 10.0, places=6)
+        self.assertEqual(e["rot"] % 360, 0.0)             # normale sortante = +x -> 0 deg
+
+    def test_near_overhang_outside(self):
+        p, J1 = self._proj()
+        # dépassement : offset positif -> centre HORS du contour (x=62 > 60)
+        p.preplace_edge(J1, near=(58, 30), offset_mm=2.0,
+                        footprint={"w_mm": 8, "h_mm": 8,
+                                   "pads": [{"net": "SIG", "x": -3.5, "y": 0, "size_mm": 1.0},
+                                            {"net": "GND", "x": 3.5, "y": 0, "size_mm": 1.0}]})
+        e = p.state.data["placement"]["J1"]
+        self.assertAlmostEqual(e["x"], 62.0, places=6)
+        self.assertAlmostEqual(e["y"], 30.0, places=6)
+        self.assertTrue(e["on_edge"])  # pas de DRC board_outline malgré le dépassement
+        self.assertEqual([v for v in p.check() if v.rule == "board_outline" and v.ref == "J1"], [])
+
+    def test_near_works_on_any_outline_shape(self):
+        # contour en L (pas un rectangle, pas un anneau) : le snap trouve le bord le plus proche
+        outline = [[0, 0], [40, 0], [40, 20], [20, 20], [20, 40], [0, 40]]
+        p, J1 = self._proj(w=40, h=40, outline=outline)
+        # près du segment vertical x=20 (branche basse) -> snap sur x=20, normale +x
+        p.preplace_edge(J1, near=(24, 30), offset_mm=-3.0,
+                        footprint={"w_mm": 8, "h_mm": 8,
+                                   "pads": [{"net": "SIG", "x": -3.5, "y": 0, "size_mm": 1.0},
+                                            {"net": "GND", "x": 3.5, "y": 0, "size_mm": 1.0}]})
+        e = p.state.data["placement"]["J1"]
+        self.assertAlmostEqual(e["x"], 17.0, places=6)   # 20 - 3
+        self.assertAlmostEqual(e["y"], 30.0, places=6)
+        self.assertEqual(e["rot"] % 360, 0.0)
+        self.assertTrue(e["on_edge"])
+
+
 class TestMaskSilkE2E(unittest.TestCase):
     """E2E : options langage masque/sérigraphie -> package fab vérifié."""
 

@@ -1,6 +1,6 @@
 # Liste des tests
 
-Total: 206 tests
+Total: 209 tests
 
 ## tests.test_board.TestAgent
 - `test_apply_patch_places_and_logs`
@@ -265,6 +265,11 @@ Total: 206 tests
 - `test_e2e_silk_on_pad`
 - `test_e2e_trace_width_grid`
 - `test_e2e_via_type`
+
+## tests.test_e2e.TestEdgeNearSnapE2E
+- `test_near_overhang_outside`
+- `test_near_snaps_right_edge_with_gap`
+- `test_near_works_on_any_outline_shape`
 
 ## tests.test_e2e.TestEndToEnd
 - `test_rc_filter_full_pipeline`

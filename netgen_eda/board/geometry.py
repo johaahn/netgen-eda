@@ -132,6 +132,45 @@ def polygon_signed_area(poly):
     return a / 2.0
 
 
+def nearest_outline_point(board, x, y, cutout=None):
+    """Effet magnétique générique : point du contour le plus proche de (x, y)
+    (position approximative) + normale sortante en degrés en ce point.
+    Marche sur TOUTE forme de contour (rectangle, polygone, anneau...).
+    `cutout=None` -> contour principal ; `cutout=i` -> découpe interne n°i
+    (la normale pointe alors vers l'intérieur de la découpe)."""
+    if cutout is None:
+        poly = outline_polygon(board)
+        flip = False
+    else:
+        poly = cutout_polygons(board)[cutout]
+        flip = True
+    n = len(poly)
+    if n < 2:
+        raise ValueError("nearest_outline_point: contour vide")
+    # orientation du polygone par aire signée : pour un contour CCW (aire > 0),
+    # la normale sortante de l'arête (dx, dy) est (dy, -dx)
+    area2 = sum(poly[i][0] * poly[(i + 1) % n][1] - poly[(i + 1) % n][0] * poly[i][1]
+                for i in range(n))
+    sign = 1.0 if area2 > 0 else -1.0
+    best = None
+    for i in range(n):
+        ax, ay = poly[i]
+        bx, by = poly[(i + 1) % n]
+        dx, dy = bx - ax, by - ay
+        l2 = dx * dx + dy * dy
+        f = 0.0 if l2 < _EPS else max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / l2))
+        px, py = ax + f * dx, ay + f * dy
+        d = math.hypot(x - px, y - py)
+        if best is None or d < best[0] - _EPS or (abs(d - best[0]) <= _EPS and f < best[3]):
+            ln = math.sqrt(l2) or 1.0
+            nx, ny = sign * dy / ln, -sign * dx / ln   # normale sortante
+            if flip:
+                nx, ny = -nx, -ny                # découpe : normale vers l'intérieur du trou
+            best = (d, px, py, f, math.degrees(math.atan2(ny, nx)) % 360.0)
+    _d, px, py, _f, normal = best
+    return (px, py), normal
+
+
 def outline_point_at(board, t=0.0, cutout=None):
     """Point du contour à la fraction `t` (0..1) de son périmètre, avec la normale
     sortante en degrés. `cutout=None` -> contour principal ; `cutout=i` -> découpe
