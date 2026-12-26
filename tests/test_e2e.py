@@ -1853,3 +1853,31 @@ class TestExampleJetsonNano(unittest.TestCase):
     def test_jetson_auto_layout(self):
         run_example(self, "jetson_nano_baseboard.py", "jetson_nano_baseboard.net",
                           "OK: netlist + routage générés", timeout=400)
+
+
+class TestExampleHackRF(unittest.TestCase):
+    """Exemple hackrf_one.py (réécriture fonctionnelle greatscottgadgets/hackrf, GPL-2.0)."""
+
+    def test_hackrf_script(self):
+        import subprocess
+        repo = os.path.join(os.path.dirname(__file__), "..")
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join([repo, os.path.join(repo, "examples")]))
+            r = subprocess.run(
+                [sys.executable, os.path.join(repo, "examples", "hackrf_one.py")],
+                cwd=d, env=env, capture_output=True, text=True, timeout=300,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+            self.assertIn("OK: netlist + routage + gerber générés", r.stdout)
+            self.assertIn("Routage effectué", r.stdout)
+            net = os.path.join(d, "hackrf_one.net")
+            self.assertTrue(os.path.exists(net))
+            with open(net) as f:
+                content = f.read()
+            for net_name in ("VBUS", "3V3", "DP", "DM", "SPIFI_SCK", "XCVR_EN",
+                             "RX_IF", "TX_IF", "DA0", "RX_AMP_IN", "!ANT_BIAS"):
+                self.assertIn(net_name, content)
+
+    def test_hackrf_auto_layout(self):
+        run_example(self, "hackrf_one.py", "hackrf_one.net",
+                    "OK: netlist + routage + gerber générés", timeout=400)

@@ -176,6 +176,18 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
     projet KiCad amont, `auto` = connecteurs en `preplace_edge` + `auto_place`
     (qui snappe sur la grille, respecte les NPTH et la marge de bord). Les
     tests e2e exécutent les deux modes ;
+  - `TestExampleHackRF` : `examples/hackrf_one.py` (réécriture fonctionnelle
+    greatscottgadgets/hackrf, licence GPL-2.0 :
+    https://github.com/greatscottgadgets/hackrf — sous-ensemble : MCU
+    LPC4320FBD144, transceiver MAX2837, ADC/DAC MAX5864 (bus DA0..DA7), mixer
+    RFFC5072, switch RF SKY13453, LNA MGA-81563, buck TPS62410 VBUS->3V3,
+    USB micro-B, 2 quartz ; 120x75 mm, 4 couches, placement/empreintes extraits
+    du hackrf-one.kicad_pcb amont, nets nommés d'après le schéma amont (VBUS,
+    3V3, DP/DM, SPIFI_*, XCVR_EN/RXENABLE/TXENABLE, XCVR_CLKOUT, I2C1_*,
+    RX_IF/TX_IF, RXBB*/TXBB*, RX_AMP_IN/OUT, TX_AMP_OUT, !ANT_BIAS...) avec
+    **courants par net** (VBUS 0,5 A, 3V3 1 A, GND 2 A, voies RF 0,2 A ->
+    largeur de piste règles usuelles inspirées d'IPC-2221 et vias DRC),
+    export Gerber + fab) ;
   - `TestExampleUsbArm` : `examples/usb_arm.py` (équivalent fonctionnel Tomu :
     EFM32GG990 + micro-USB + LDO 3,3 V + quartz 32,768 kHz + bouton + LED,
     2 couches, plan GND bottom) — schéma/netlist/placement vérifiés en subprocess ;
