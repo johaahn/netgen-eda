@@ -135,6 +135,16 @@ def _silkscreen_gerber(state, layer):
         elif el["kind"] == "line":
             body.append(f"X{_coord(el['x0'])}Y{_coord(el['y0'])}D02*")
             body.append(f"X{_coord(el['x1'])}Y{_coord(el['y1'])}D01*")
+        elif el["kind"] == "logo":
+            for poly in el.get("polys", []):
+                if len(poly) < 3:
+                    continue
+                body.append("G36*")
+                body.append(f"X{_coord(poly[0][0])}Y{_coord(poly[0][1])}D02*")
+                for px, py in poly[1:]:
+                    body.append(f"X{_coord(px)}Y{_coord(py)}D01*")
+                body.append(f"X{_coord(poly[0][0])}Y{_coord(poly[0][1])}D01*")
+                body.append("G37*")
         elif el["kind"] == "rect":
             x0, y0, x1, y1 = el["x0"], el["y0"], el["x1"], el["y1"]
             body.append(f"X{_coord(x0)}Y{_coord(y0)}D02*")

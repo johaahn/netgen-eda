@@ -1984,3 +1984,57 @@ class TestMaskSilkPasteOptions(unittest.TestCase):
         v = run_drc(state)
         self.assertTrue(any(x.rule == "silk_on_pad" and x.severity == "warning" for x in v))
         self.assertFalse(any(x.rule == "silk_on_pad" and x.severity == "error" for x in v))
+
+
+SVG_DEMO = '''<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10">
+<rect x="1" y="1" width="4" height="4"/>
+<path d="M10 1 L14 5 L10 9 Z"/>
+<g transform="translate(16,2)"><circle cx="0" cy="0" r="2"/></g>
+<text x="1" y="9">hello</text>
+</svg>'''
+
+
+class TestSvgLogo(unittest.TestCase):
+    def test_parse_subset_and_warnings(self):
+        from netgen_eda.board.logo import svg_to_polygons
+        polys, warnings = svg_to_polygons(SVG_DEMO)
+        self.assertEqual(len(polys), 3)          # rect + path + cercle
+        self.assertTrue(any("<text>" in w for w in warnings))
+        rect = polys[0]
+        self.assertEqual(len(rect), 4)
+        # y inversé : rect y=1..5 en SVG -> 9..5 mm
+        ys = sorted(pt[1] for pt in rect)
+        self.assertAlmostEqual(ys[0], 5.0)
+        self.assertAlmostEqual(ys[-1], 9.0)
+
+    def test_width_mm_scaling(self):
+        from netgen_eda.board.logo import svg_to_polygons
+        polys, _ = svg_to_polygons(SVG_DEMO, width_mm=40)
+        xs = [pt[0] for p in polys for pt in p]
+        self.assertAlmostEqual(max(xs) - min(xs), 34.0)  # (18-1) * 2
+
+    def test_add_logo_gerber_and_undo(self):
+        from netgen_eda.board.fab import _silkscreen_gerber
+        state = make_state(width_mm=60, height_mm=40)
+        entry, warnings = state.add_logo(SVG_DEMO, 5, 5, width_mm=20)
+        self.assertEqual(len(state.data["board"]["silk"]), 1)
+        silk = _silkscreen_gerber(state, "top")
+        self.assertIn("G36*", silk)
+        self.assertIn("G37*", silk)
+        state.undo()
+        self.assertEqual(state.data["board"]["silk"], [])
+
+    def test_logo_on_pad_warning_precise(self):
+        from netgen_eda.board import footprint
+        state = make_state(width_mm=60, height_mm=40)
+        state.place("R1", 10, 10, footprint=footprint(4, 2).pad("1", net="A", x=-2, size_mm=1.0))
+        # triangle dont la bbox chevauche le pad mais pas le polygone lui-même
+        tri_far = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><path d="M0 0 L10 0 L0 1 Z"/></svg>'
+        state.add_logo(tri_far, 7.0, 9.0)  # bbox touche (7.5..8.5, 9.5..10.5) mais pas le triangle
+        v = run_drc(state)
+        self.assertFalse(any(x.rule == "silk_on_pad" for x in v))
+        # triangle qui couvre réellement le pad (8,10)
+        tri_hit = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><path d="M0 0 L10 10 L0 10 Z"/></svg>'
+        state.add_logo(tri_hit, 7.0, 9.0)
+        v = run_drc(state)
+        self.assertTrue(any(x.rule == "silk_on_pad" and x.severity == "warning" for x in v))

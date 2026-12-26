@@ -381,6 +381,44 @@ def _waived(violation, waivers):
     return False
 
 
+def _seg_int(a, b, c, d):
+    def o(p, q, r):
+        v = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+        return 0 if abs(v) < 1e-12 else (1 if v > 0 else -1)
+    o1, o2, o3, o4 = o(a, b, c), o(a, b, d), o(c, d, a), o(c, d, b)
+    return o1 != o2 and o3 != o4
+
+
+def _point_in_poly(p, poly):
+    x, y = p
+    inside = False
+    n = len(poly)
+    for i in range(n):
+        x1, y1 = poly[i]
+        x2, y2 = poly[(i + 1) % n]
+        if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1 + 1e-12) + x1:
+            inside = not inside
+    return inside
+
+
+def _poly_hits_rect(poly, rx0, ry0, rx1, ry1):
+    for p in poly:
+        if rx0 <= p[0] <= rx1 and ry0 <= p[1] <= ry1:
+            return True
+    for c in ((rx0, ry0), (rx1, ry0), (rx1, ry1), (rx0, ry1)):
+        if _point_in_poly(c, poly):
+            return True
+    n = len(poly)
+    edges = [((rx0, ry0), (rx1, ry0)), ((rx1, ry0), (rx1, ry1)),
+             ((rx1, ry1), (rx0, ry1)), ((rx0, ry1), (rx0, ry0))]
+    for i in range(n):
+        a, b = poly[i], poly[(i + 1) % n]
+        for c, d in edges:
+            if _seg_int(a, b, c, d):
+                return True
+    return False
+
+
 def _pad_positions(ref, entry):
     """Positions absolues des pads d'un composant (offsets pivotés selon rot)."""
     rot = float(entry.get("rot", 0)) % 360
@@ -1030,6 +1068,13 @@ def run_drc(state, expected_nets=None):
             w = float(s.get("width", 0.15)) / 2
             x0, y0, x1, y1 = float(s["x0"]), float(s["y0"]), float(s["x1"]), float(s["y1"])
             silk_boxes.append((min(x0, x1) - w, min(y0, y1) - w, max(x0, x1) + w, max(y0, y1) + w))
+        elif kind == "logo":
+            for poly in s.get("polys", []):
+                if len(poly) < 3:
+                    continue
+                xs = [pt[0] for pt in poly]
+                ys = [pt[1] for pt in poly]
+                silk_boxes.append((min(xs), min(ys), max(xs), max(ys), poly))
     if silk_boxes:
         for ref, entry in sorted(placement.items()):
             for pad in _pad_positions(ref, entry):
@@ -1038,20 +1083,24 @@ def run_drc(state, expected_nets=None):
                 hw = pad.get("w_mm", pad["size_mm"]) / 2
                 hh = pad.get("h_mm", pad["size_mm"]) / 2
                 px, py = pad["x"], pad["y"]
-                for bx0, by0, bx1, by1 in silk_boxes:
-                    if bx0 < px + hw and bx1 > px - hw and by0 < py + hh and by1 > py - hh:
-                        violations.append(
-                            Violation(
-                                type="silk_on_pad",
-                                message=f"sérigraphie sur le pad de {ref} ({pad.get('net') or 'sans net'}) en ({px:.2f},{py:.2f})",
-                                rule="silk_on_pad",
-                                severity="warning",
-                                ref=ref,
-                                x=px,
-                                y=py,
-                            )
+                for box in silk_boxes:
+                    bx0, by0, bx1, by1 = box[0], box[1], box[2], box[3]
+                    if not (bx0 < px + hw and bx1 > px - hw and by0 < py + hh and by1 > py - hh):
+                        continue
+                    if len(box) > 4 and not _poly_hits_rect(box[4], px - hw, py - hh, px + hw, py + hh):
+                        continue
+                    violations.append(
+                        Violation(
+                            type="silk_on_pad",
+                            message=f"sérigraphie sur le pad de {ref} ({pad.get('net') or 'sans net'}) en ({px:.2f},{py:.2f})",
+                            rule="silk_on_pad",
+                            severity="warning",
+                            ref=ref,
+                            x=px,
+                            y=py,
                         )
-                        break
+                    )
+                    break
 
     # plans : contour de carte + anti-chevauchement entre nets différents
     planes = state.data.get("planes", {})

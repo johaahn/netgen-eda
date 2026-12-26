@@ -507,3 +507,24 @@ en e2e jusqu'au package de fabrication :
   pas recouvrir les pads (règles usuelles inspirées de l'IPC-7351).
 - Tests : `TestMaskSilkPasteOptions` (unitaires), `TestMaskSilkE2E` (e2e :
   langage -> `ng.fab()` -> F.SilkS/F.Mask/bom.csv/pnp.csv vérifiés).
+
+## 32. Logo SVG (style Inkscape) en sérigraphie (`ng.add_logo(...)`)
+
+`ng.add_logo(source, x, y, width_mm=None, layer="top", rot=0.0)` — `source` =
+chemin de fichier `.svg` **ou** texte XML. Retourne `(entry, warnings)`.
+
+- **Sous-ensemble SVG supporté** : `path` (M/L/H/V/C/S/Q/T/A/Z, courbes aplaties),
+  `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, groupes avec
+  `transform` (translate/scale/rotate/matrix/skew). Unités mm/cm/in/pt/px
+  (défaut px 96 dpi), `viewBox` géré, axe Y inversé (board y-up).
+- **Ignoré avec warning** : `<text>`, `<image>`, `<use>`, dégradés, filtres,
+  masques, scripts. Jamais d'échec silencieux : tout élément non supporté
+  apparaît dans `warnings`.
+- `width_mm` : met le logo à l'échelle (largeur cible). Origine du placement =
+  bas-gauche du viewBox. Annulable (undo) comme toute primitive silk.
+- **Gerber** : chaque polygone du logo est une région remplie `G36/G37` sur
+  F.SilkS/B.SilkS.
+- **DRC** : la règle `silk_on_pad` s'applique aussi aux logos avec un test
+  **polygone exact** vs rectangle du pad (pas seulement la boîte englobante).
+- Tests : `TestSvgLogo` (parse, échelle, Gerber, undo, DRC précis),
+  e2e `TestSvgLogoE2E` (langage -> `ng.fab()` -> F.SilkS en régions vérifié).

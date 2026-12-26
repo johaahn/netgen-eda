@@ -364,6 +364,19 @@ class BoardState:
         return self._add_silk({"kind": "line", "x0": float(x0), "y0": float(y0),
                                "x1": float(x1), "y1": float(y1), "layer": layer, "width": float(width)})
 
+    def add_logo(self, source, x, y, width_mm=None, layer="top", rot=0.0):
+        """Logo SVG (sous-ensemble Inkscape) en sérigraphie. `source` : chemin
+        de fichier .svg ou texte XML. Le logo est aplati en polygones et placé
+        en (x, y) (origine bas-gauche), mis à l'échelle si width_mm est donné.
+        Retourne (entry, warnings)."""
+        from .logo import svg_to_polygons, place_logo
+        polys, warnings = svg_to_polygons(source, width_mm=width_mm)
+        placed = place_logo(polys, float(x), float(y), rot=rot)
+        entry = self._add_silk({"kind": "logo", "x": float(x), "y": float(y),
+                                "width_mm": width_mm, "layer": layer, "rot": float(rot),
+                                "polys": placed, "warnings": warnings})
+        return entry, warnings
+
     def add_silk_rect(self, x0, y0, x1, y1, layer="top", width=0.15):
         return self._add_silk({"kind": "rect", "x0": float(x0), "y0": float(y0),
                                "x1": float(x1), "y1": float(y1), "layer": layer, "width": float(width)})
