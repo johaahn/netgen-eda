@@ -186,7 +186,7 @@ ng.near(J1, D3, max_mm=12.0)
 ng.near(U1, U3, max_mm=15.0)
 ng.near(J1, U2, max_mm=15.0)
 
-ng.auto_place(iterations=2500, footprints=fps)
+ng.auto_place(iterations=800, footprints=fps)  # convergence atteinte bien avant (répulsion courte portée)
 
 # vias de descente des pads d'alim vers les plans (L2/L3) — seulement pour les
 # pads réellement dans la carte (hors trou central)
@@ -200,13 +200,15 @@ for net in {p["net"] for p in state.data["planes"].values()}:
                             if p["net"] == net and inside_board(state, p["x"], p["y"], margin=0.4)])
 
 # ---------- 3. Routage (chaîne LED d'abord) + vérif + Gerber ----------
+# grille 0.5 mm (multiple de GRID_MM) : connect_net raffine automatiquement par net
+# (pitch/2) uniquement pour les nets qui touchent un composant fine-pitch
 for led in LEDS[:-1]:
-    ng.route(led.DOUT, grid_mm=GRID_MM)
-ng.route(LEDS[0].DIN, grid_mm=GRID_MM)
+    ng.route(led.DOUT, grid_mm=0.25)
+ng.route(LEDS[0].DIN, grid_mm=0.25)
 import time as _t
 from netgen_eda.board.router import ROUTE_STATS
 _t0 = _t.time()
-ng.route_all(grid_mm=GRID_MM, time_budget_ms=500)
+ng.route_all(grid_mm=0.5, time_budget_ms=500)
 print("route_all: %.1fs, appels A*: %d, echecs: %d, ms A* total: %.1fs" % (
     _t.time() - _t0, ROUTE_STATS["calls"], ROUTE_STATS["failures"], ROUTE_STATS["ms_total"] / 1000))
 for _n, _ms in sorted(ROUTE_STATS["per_net_ms"].items(), key=lambda kv: -kv[1])[:8]:
