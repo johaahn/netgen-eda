@@ -3,7 +3,7 @@
 - **Statut** : expérimental, versionné avec la librairie (`netgen_eda`).
 - **Objectif** : définir le langage déclaratif Python permettant de décrire un
   schéma, de placer et router une carte, de vérifier (DRC/IPC) et de livrer
-  (Gerber, IPC-2581, `.kicad_pcb`, package EMS) — utilisable aussi bien par un
+  (Gerber, IPC-2581, package EMS) — utilisable aussi bien par un
   humain que par un agent IA. Document de référence à donner à tout utilisateur
   de la librairie.
 - **Hors périmètre** : routage manuel dans un GUI, simulation SPICE.
