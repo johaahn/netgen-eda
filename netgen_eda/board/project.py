@@ -398,6 +398,10 @@ class BoardProject:
         from .view import view as _view
         return _view(outdir, wait=wait)
 
+    def add_logo(self, source, x, y, width_mm=None, layer="top", rot=0.0):
+        """Logo SVG en sérigraphie (voir BoardState.add_logo)."""
+        return self.state.add_logo(source, x, y, width_mm=width_mm, layer=layer, rot=rot)
+
     def fab(self, outdir="fab"):
         from .fab import fab_package
         self._sync_object_attrs()

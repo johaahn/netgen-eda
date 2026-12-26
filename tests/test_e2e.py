@@ -991,3 +991,25 @@ class TestMaskSilkE2E(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSvgLogoE2E(unittest.TestCase):
+    """E2E : logo SVG (style Inkscape) -> package fab avec F.SilkS en régions."""
+
+    def test_fab_with_svg_logo(self):
+        from netgen_eda import new_schematic
+        from netgen_eda.board.project import BoardProject
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" '
+               'viewBox="0 0 20 10"><rect x="1" y="1" width="8" height="8"/>'
+               '<path d="M12 1 L19 5 L12 9 Z"/></svg>')
+        sch = new_schematic("logo_e2e")
+        p = BoardProject(sch, width_mm=60, height_mm=40)
+        entry, warnings = p.add_logo(svg, 30, 20, width_mm=20)
+        self.assertEqual(warnings, [])
+        with tempfile.TemporaryDirectory() as d:
+            p.fab(d)
+            silk = open(os.path.join(d, "F.SilkS.gbr"), encoding="utf-8").read()
+            self.assertIn("G36*", silk)   # logo rendu en régions remplies
+            self.assertIn("G37*", silk)
+            self.assertTrue(os.path.exists(os.path.join(d, "bom.csv")))
+            self.assertTrue(os.path.exists(os.path.join(d, "F.Mask.gbr")))
