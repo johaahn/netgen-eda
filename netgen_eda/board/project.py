@@ -51,12 +51,13 @@ def default_footprint_for(comp):
 class BoardProject:
     def __init__(self, schematic, path="board_state.json", width_mm=100, height_mm=80,
                  layers=2, ipc_class="2", outline=None, ambient_pressure_hpa=1013.25,
-                 auto_planes_from_schematic=True):
+                 mask_swell_mm=0.1, paste_shrink_pct=0.0, auto_planes_from_schematic=True):
         self.schematic = schematic
         self.state = BoardState(path)
         if not self.state.data["history"]:
             self.state.set_board(width_mm, height_mm, layers=layers, ipc_class=ipc_class,
-                                 outline=outline, ambient_pressure_hpa=ambient_pressure_hpa)
+                                 outline=outline, ambient_pressure_hpa=ambient_pressure_hpa,
+                                 mask_swell_mm=mask_swell_mm, paste_shrink_pct=paste_shrink_pct)
         if auto_planes_from_schematic and not self.state.data["planes"]:
             auto_planes(self.state, schematic)
 
@@ -215,6 +216,17 @@ class BoardProject:
                 comp_cur[self.resolve_ref(comp)] = float(mca)
         if comp_cur:
             self.state.data["rules"]["component_current"] = comp_cur
+        # sérigraphie au niveau composant (comp.silk_text) -> board.silk
+        silk = self.state.data["board"].setdefault("silk", [])
+        for comp in getattr(self.schematic, "components", []) or []:
+            st = getattr(comp, "silk_text", None)
+            if st and self.resolve_ref(comp) in self.state.data["placement"]:
+                e = self.state.data["placement"][self.resolve_ref(comp)]
+                entry = {"kind": "text", "text": str(st), "x": float(e["x"]),
+                         "y": float(e["y"]) - 3.0, "size": 1.5,
+                         "layer": e.get("layer", "top"), "rot": float(e.get("rot", 0))}
+                if entry not in silk:
+                    silk.append(entry)
 
     def diff_pair(self, name, net_p, net_m, **kw):
         """Déclare une paire différentielle entre deux nets (objets Net/PinRef

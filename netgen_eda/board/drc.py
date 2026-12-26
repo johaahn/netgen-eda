@@ -351,6 +351,10 @@ def _pad_positions(ref, entry):
             entry_pad["h_mm"] = float(pad["h_mm"])
         if "drill_mm" in pad:
             entry_pad["drill_mm"] = float(pad["drill_mm"])
+        if pad.get("mask") is False:
+            entry_pad["mask"] = False
+        if "mask_opening_mm" in pad:
+            entry_pad["mask_opening_mm"] = float(pad["mask_opening_mm"])
         pads.append(entry_pad)
     return pads
 
@@ -935,6 +939,44 @@ def run_drc(state, expected_nets=None):
                 )
             )
 
+    # sérigraphie ne doit pas recouvrir les pads (warning, IPC-7351 / règles usuelles)
+    silk_boxes = []
+    for s in state.data["board"].get("silk", []):
+        kind = s.get("kind")
+        if kind == "text":
+            size = float(s.get("size", 1.0))
+            txt = str(s.get("text", ""))
+            x, y = float(s["x"]), float(s["y"])
+            silk_boxes.append((x, y, x + max(len(txt), 1) * size * 0.6, y + size))
+        elif kind == "rect":
+            silk_boxes.append((float(s["x0"]), float(s["y0"]), float(s["x1"]), float(s["y1"])))
+        elif kind == "line":
+            w = float(s.get("width", 0.15)) / 2
+            x0, y0, x1, y1 = float(s["x0"]), float(s["y0"]), float(s["x1"]), float(s["y1"])
+            silk_boxes.append((min(x0, x1) - w, min(y0, y1) - w, max(x0, x1) + w, max(y0, y1) + w))
+    if silk_boxes:
+        for ref, entry in sorted(placement.items()):
+            for pad in _pad_positions(ref, entry):
+                if pad.get("mask") is False:
+                    continue
+                hw = pad.get("w_mm", pad["size_mm"]) / 2
+                hh = pad.get("h_mm", pad["size_mm"]) / 2
+                px, py = pad["x"], pad["y"]
+                for bx0, by0, bx1, by1 in silk_boxes:
+                    if bx0 < px + hw and bx1 > px - hw and by0 < py + hh and by1 > py - hh:
+                        violations.append(
+                            Violation(
+                                type="silk_on_pad",
+                                message=f"sérigraphie sur le pad de {ref} ({pad.get('net') or 'sans net'}) en ({px:.2f},{py:.2f})",
+                                rule="silk_on_pad",
+                                severity="warning",
+                                ref=ref,
+                                x=px,
+                                y=py,
+                            )
+                        )
+                        break
+
     # plans : contour de carte + anti-chevauchement entre nets différents
     planes = state.data.get("planes", {})
     plane_boxes = {}
@@ -1102,7 +1144,7 @@ IPC_RULES = [
     "voltage_clearance", "dielectric_withstand", "trace_ampacity", "component_current",
     "min_via_drill", "min_via_pad", "via_type", "annular_ring", "aspect_ratio",
     "plane_overlap", "plane_via_clearance", "npth_clearance", "cutout_clearance",
-    "length_match", "impedance_mismatch", "diff_pair_skew", "diff_pair_width",
+    "length_match", "impedance_mismatch", "diff_pair_skew", "diff_pair_width", "silk_on_pad",
     "net_routed", "net_connectivity",
 ]
 

@@ -459,3 +459,30 @@ Dossier prêt à donner à un EMS (fabrication + assemblage + approvisionnement)
 - **board.xml** (IPC-2581) + **board.kicad_pcb** (KiCad 8) + README.txt.
 - `ng.fab("fab/")` sur le projet courant ; `fab_package(state, outdir, schematic)`.
 - Tests : `TestFabPackage`.
+
+## 31. Options de langage : masque, sérigraphie, pâte (mask / silk / paste)
+
+Nouvelles options au niveau du langage, toutes annulables (undo) et vérifiées
+en e2e jusqu'au package de fabrication :
+
+- **Board** : `set_board(..., mask_swell_mm=0.1, paste_shrink_pct=0.0)` —
+  gonflement du masque autour des ouvertures (swell) et rétrécissement de la
+  pâte à braser (shrink, en % de la taille du pad).
+- **Sérigraphie** : `ng.add_silk_text("REV A", x, y, size=1.5)`,
+  `ng.add_silk_line(x0, y0, x1, y1)`, `ng.add_silk_rect(x0, y0, x1, y1)`
+  (couche top par défaut) ; au niveau composant : `comp.silk_text = "R1 10k"`
+  (synchronisé dans `board.silk` par le projet, posé au-dessus du composant).
+- **Masque** : `pad(..., mask=False)` (pad exposé, ouverture +0,2 mm),
+  `pad(..., mask_opening_mm=...)`, `ng.add_mask_opening(x0,y0,x1,y1)`
+  (région sans masque), `ng.add_mask_keepout(x0,y0,x1,y1)` (région en
+  polarité claire LPC : aucun masque).
+- **Pâte** : `ng.add_paste_keepout(x0,y0,x1,y1)` (région sans pâte, LPC).
+- **Gerber** : F.Mask = ouvertures pads (size + 2×swell, exposés +0,2 mm
+  suppl.) + vias + régions `mask_opening` (régions G36) ; les `mask_keepout`
+  sont en `%LPC*%`. F.Paste = pads SMD rétrécis de `paste_shrink_pct`, avec
+  `paste_keepout` en LPC. F.SilkS = courtyards + entrées silk (texte = G04 +
+  boîte englobante ; le texte exact est dans le SVG/JSON).
+- **DRC** : nouvelle règle `silk_on_pad` (warning) — la sérigraphie ne doit
+  pas recouvrir les pads (règles usuelles inspirées de l'IPC-7351).
+- Tests : `TestMaskSilkPasteOptions` (unitaires), `TestMaskSilkE2E` (e2e :
+  langage -> `ng.fab()` -> F.SilkS/F.Mask/bom.csv/pnp.csv vérifiés).

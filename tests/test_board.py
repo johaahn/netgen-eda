@@ -12,7 +12,9 @@ def make_state(**board):
     state = BoardState()
     state.set_board(board.get("width_mm", 100), board.get("height_mm", 80),
                     layers=board.get("layers", 2),
-                    ipc_class=board.get("ipc_class", "2"))
+                    ipc_class=board.get("ipc_class", "2"),
+                    mask_swell_mm=board.get("mask_swell_mm", 0.1),
+                    paste_shrink_pct=board.get("paste_shrink_pct", 0.0))
     return state
 
 
@@ -1799,3 +1801,59 @@ class TestFabPackage(unittest.TestCase):
         content = write_pnp_csv(state, None)
         self.assertIn("Ref;Value;Footprint;X_mm;Y_mm;Rot;Side", content)
         self.assertIn("R1;", content)
+
+
+class TestMaskSilkPasteOptions(unittest.TestCase):
+    def _state(self):
+        from netgen_eda.board import footprint
+        state = make_state(width_mm=40, height_mm=20, mask_swell_mm=0.2, paste_shrink_pct=10.0)
+        fp = footprint(4, 2).pad("1", net="SIG", x=-2, size_mm=1.0) \
+                             .pad("2", net="TP", x=2, size_mm=1.6, mask=False)
+        state.place("R1", 10, 10, footprint=fp)
+        state.add_silk_text("REV A", 5, 18, size=1.5)
+        state.add_silk_rect(1, 1, 5, 4)
+        state.add_mask_opening(30, 15, 35, 19)
+        state.add_mask_keepout(20, 15, 25, 19)
+        state.add_paste_keepout(15, 5, 20, 8)
+        return state
+
+    def test_options_stored_and_undoable(self):
+        state = self._state()
+        self.assertEqual(state.data["board"]["mask_swell_mm"], 0.2)
+        self.assertEqual(len(state.data["board"]["silk"]), 2)
+        self.assertEqual(len(state.data["constraints"]["mask_openings"]), 1)
+        state.undo()  # retire paste_keepout
+        self.assertEqual(state.data["constraints"]["paste_keep_out"], [])
+
+    def test_mask_gerber_swell_exposed_openings_keepout(self):
+        from netgen_eda.board.fab import _mask_gerber
+        state = self._state()
+        mask = _mask_gerber(state, "top")
+        self.assertIn("C,1.400000", mask)   # pad 1.0 + 2*0.2
+        self.assertIn("C,2.200000", mask)   # pad exposé 1.6 + 2*0.2 + 0.2
+        self.assertIn("G36*", mask)          # mask_opening region
+        self.assertIn("%LPC*%", mask)        # mask_keepout en clear
+
+    def test_paste_shrink_and_keepout(self):
+        from netgen_eda.board.fab import _paste_gerber
+        state = self._state()
+        paste = _paste_gerber(state, "top")
+        self.assertIn("C,0.900000", paste)   # 1.0 * 0.9 (shrink 10%)
+        self.assertIn("C,1.440000", paste)   # 1.6 * 0.9
+        self.assertIn("%LPC*%", paste)       # paste_keepout
+
+    def test_silk_gerber_text_and_rect(self):
+        from netgen_eda.board.fab import _silkscreen_gerber
+        state = self._state()
+        silk = _silkscreen_gerber(state, "top")
+        self.assertIn("G04 REV A*", silk)
+        self.assertIn("D01*", silk)
+
+    def test_silk_on_pad_warning(self):
+        state = make_state(width_mm=40, height_mm=20)
+        from netgen_eda.board import footprint
+        state.place("R1", 10, 10, footprint=footprint(4, 2).pad("1", net="A", x=-2, size_mm=1.0))
+        state.add_silk_text("X", 7.5, 9.5, size=2.0)  # boîte (7.5,9.5)-(8.7,11.5) chevauche le pad (8,10)
+        v = run_drc(state)
+        self.assertTrue(any(x.rule == "silk_on_pad" and x.severity == "warning" for x in v))
+        self.assertFalse(any(x.rule == "silk_on_pad" and x.severity == "error" for x in v))
