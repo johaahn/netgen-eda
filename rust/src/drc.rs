@@ -61,6 +61,16 @@ struct Viol {
     x: f64,
     y: f64,
     message: String,
+    #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
+    ref_: Option<String>,
+    #[serde(default)]
+    severity: String,
+}
+
+impl Viol {
+    fn new(rule: &str, net: String, x: f64, y: f64, message: String) -> Self {
+        Viol { rule: rule.to_string(), net, x, y, message, ref_: None, severity: "error".into() }
+    }
 }
 
 fn clearance_for_voltage(v: f64, pressure_hpa: f64, internal: bool,
@@ -187,17 +197,11 @@ pub fn drc_check(payload: &str) -> PyResult<String> {
                         if gap < seg_clearance - 1e-4 {
                             let mx = (a.x1 + a.x2 + b.x1 + b.x2) / 4.0;
                             let my = (a.y1 + a.y2 + b.y1 + b.y2) / 4.0;
-                            out.push(Viol {
-                                rule: rule.to_string(),
-                                net: b.net.clone(),
-                                x: mx,
-                                y: my,
-                                message: format!(
+                            out.push(Viol::new(rule, b.net.clone(), mx, my, format!(
                                     "clearance entre {} ({} V) et {} ({} V) : {:.3} mm < {:.3} mm requis",
                                     a.net, na.voltage.map(|v| v.to_string()).unwrap_or("None".into()),
                                     b.net, nb.voltage.map(|v| v.to_string()).unwrap_or("None".into()),
-                                    gap, seg_clearance),
-                            });
+                                    gap, seg_clearance)));
                         }
                     }
                 }
@@ -416,13 +420,7 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
         if pads.iter().any(|&k| uf.find(&format!("p{k}")) != root0) {
             let orphan = pads.iter().find(|&&k| uf.find(&format!("p{k}")) != root0).unwrap();
             let pad = &p.pads[*orphan];
-            out.push(Viol {
-                rule: "net_connectivity".to_string(),
-                net: name.clone(),
-                x: pad.x,
-                y: pad.y,
-                message: format!("net {} : le pad de {} n'est pas relié au reste du net", name, pad.ref_),
-            });
+            out.push(Viol::new("net_connectivity", (*name).clone(), pad.x, pad.y, format!("net {} : le pad de {} n'est pas relié au reste du net", name, pad.ref_)));
         }
     }
 
@@ -434,13 +432,7 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
             continue;
         }
         if !has_segs.contains(name.as_str()) {
-            out.push(Viol {
-                rule: "net_routed".to_string(),
-                net: name.clone(),
-                x: 0.0,
-                y: 0.0,
-                message: format!("net {} attendu par la netlist mais non routé", name),
-            });
+            out.push(Viol::new("net_routed", (*name).clone(), 0.0, 0.0, format!("net {} attendu par la netlist mais non routé", name)));
         }
     }
     Ok(serde_json::to_string(&out).unwrap())
@@ -522,12 +514,7 @@ pub fn drc_planes(payload: &str) -> PyResult<String> {
         if pl.region.is_some() || pl.polygon.is_some() {
             let corners = [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])];
             if !corners.iter().all(|&(cx, cy)| inside_outline(p.board_w, p.board_h, &p.outline, cx, cy)) {
-                out.push(Viol {
-                    rule: "plane_outline".to_string(),
-                    net: pl.net.clone(),
-                    x: 0.0, y: 0.0,
-                    message: format!("plan {} hors du contour de carte", pl.name),
-                });
+                out.push(Viol::new("plane_outline", pl.net.clone(), 0.0, 0.0, format!("plan {} hors du contour de carte", pl.name)));
             }
         }
         boxes.insert(pl.name.clone(), b);
@@ -551,13 +538,8 @@ pub fn drc_planes(payload: &str) -> PyResult<String> {
                 _ => bd,
             };
             if dist < c - eps {
-                out.push(Viol {
-                    rule: "plane_overlap".to_string(),
-                    net: pb.net.clone(),
-                    x: 0.0, y: 0.0,
-                    message: format!("plans {} ({}) et {} ({}) se chevauchent sur la couche {} : {:.3} mm < {:.3} mm",
-                                      pa.name, pa.net, pb.name, pb.net, pa.layer, dist, c),
-                });
+                out.push(Viol::new("plane_overlap", pb.net.clone(), 0.0, 0.0, format!("plans {} ({}) et {} ({}) se chevauchent sur la couche {} : {:.3} mm < {:.3} mm",
+                                      pa.name, pa.net, pb.name, pb.net, pa.layer, dist, c)));
             }
         }
     }
@@ -586,13 +568,577 @@ pub fn drc_planes(payload: &str) -> PyResult<String> {
                 ((v.x - ax).hypot(v.y - ay)) + r_via <= ar + eps
             });
             if !covered {
-                out.push(Viol {
-                    rule: "plane_via_clearance".to_string(),
-                    net: v.net.clone(),
-                    x: v.x, y: v.y,
-                    message: format!("via de {} dans le plan {} ({}) sans anti-pad suffisant", v.net, pl.name, pl.net),
-                });
+                out.push(Viol::new("plane_via_clearance", v.net.clone(), v.x, v.y, format!("via de {} dans le plan {} ({}) sans anti-pad suffisant", v.net, pl.name, pl.net)));
             }
+        }
+    }
+    Ok(serde_json::to_string(&out).unwrap())
+}
+
+// ---------------- règles de routage par segment/via + contour + keep-out ----------------
+
+#[derive(Deserialize)]
+struct BoardIn {
+    w: f64,
+    h: f64,
+    grid: f64,
+    thickness: f64,
+    outline: Option<Vec<(f64, f64)>>,
+    n_layers: usize,
+    stackup_h: Option<f64>,
+    #[serde(default = "default_t")]
+    thickness_t: f64,
+}
+
+fn default_t() -> f64 {
+    0.035
+}
+
+#[derive(Deserialize)]
+struct RoutingNet {
+    trace_width_mm: f64,
+    clearance_mm: f64,
+    same_net_clearance_mm: f64,
+    via_drill_mm: f64,
+    via_pad_mm: f64,
+    min_annular_ring_mm: f64,
+    max_aspect_ratio: f64,
+    amp_w_ext: Option<f64>,
+    amp_w_int: Option<f64>,
+    current_a: Option<f64>,
+    entry_width_mm: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct SegIn {
+    net: String,
+    layer: u8,
+    internal: bool,
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    w: f64,
+}
+
+#[derive(Deserialize)]
+struct ViaFull {
+    net: String,
+    x: f64,
+    y: f64,
+    drill: f64,
+    pad: f64,
+    #[serde(rename = "type")]
+    vtype: String,
+    lo: u8,
+    hi: u8,
+}
+
+#[derive(Deserialize)]
+struct PadSimple {
+    #[serde(rename = "ref")]
+    ref_: String,
+    net: String,
+    x: f64,
+    y: f64,
+    size: f64,
+    layer: u8,
+}
+
+#[derive(Deserialize)]
+struct RoutingPayload {
+    board: BoardIn,
+    clearance: f64,
+    nets: HashMap<String, RoutingNet>,
+    segs: Vec<SegIn>,
+    vias: Vec<ViaFull>,
+    pads: Vec<PadSimple>,
+    cutouts: Vec<Vec<(f64, f64)>>,
+    keep_out: Vec<(f64, f64, f64, f64)>,
+    routing_keep_out: Vec<(f64, f64, f64, f64)>,
+    npth: Vec<serde_json::Value>,
+    voltages: HashMap<String, f64>,
+    placement_boxes: Vec<(String, f64, f64, f64, f64)>,
+}
+
+fn names_ordered(nets: &HashMap<String, RoutingNet>) -> Vec<String> {
+    let mut v: Vec<String> = nets.keys().cloned().collect();
+    v.sort();
+    v
+}
+
+fn dist_point_poly(px: f64, py: f64, poly: &[(f64, f64)]) -> f64 {
+    // distance signée au polygone : négative à l'intérieur
+    if point_in_poly(px, py, poly) {
+        // distance min au bord (négative)
+        let mut best = f64::MAX;
+        let n = poly.len();
+        for i in 0..n {
+            let (x1, y1) = poly[i];
+            let (x2, y2) = poly[(i + 1) % n];
+            let d = seg_seg_dist(px, py, px, py, x1, y1, x2, y2);
+            if d < best {
+                best = d;
+            }
+        }
+        -best
+    } else {
+        let mut best = f64::MAX;
+        let n = poly.len();
+        for i in 0..n {
+            let (x1, y1) = poly[i];
+            let (x2, y2) = poly[(i + 1) % n];
+            let d = seg_seg_dist(px, py, px, py, x1, y1, x2, y2);
+            if d < best {
+                best = d;
+            }
+        }
+        best
+    }
+}
+
+#[pyfunction]
+pub fn drc_routing(payload: &str) -> PyResult<String> {
+    let p: RoutingPayload = serde_json::from_str(payload)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let mut out: Vec<Viol> = Vec::new();
+    let eps = 1e-9;
+    let b = &p.board;
+    let _ = 0.0;
+    let clearance = p.clearance;
+
+    // trace_width_grid : largeur déclarée du net = 2N+1 x grille (comme le Python :
+    // on ne teste que la largeur d'entrée du net, pas chaque segment)
+    if b.grid > 0.0 {
+        let mut seen = std::collections::HashSet::new();
+        for name in &names_ordered(&p.nets) {
+            if let Some(w) = p.nets[name].entry_width_mm {
+                if !seen.insert(name) {
+                    continue;
+                }
+                let wc = w / b.grid;
+                if (wc - wc.round()).abs() > 1e-6 || (wc.round() as i64) % 2 == 0 {
+                    out.push(Viol::new("trace_width_grid", name.clone(), 0.0, 0.0, format!("largeur de piste {:.3} mm doit être 2N+1 x grille ({:.4} mm)", w, b.grid)));
+                    break;
+                }
+            }
+        }
+    }
+    // pad_grid_alignment
+    if b.grid > 0.0 {
+        for pad in &p.pads {
+            for coord in [pad.x, pad.y] {
+                if (coord / b.grid - (coord / b.grid).round()).abs() > 1e-6 {
+                    { let mut v = Viol::new("pad_grid_alignment", pad.net.clone(), pad.x, pad.y, format!("pad de {} hors grille {:.4} mm (coord {:.4} mm)", pad.ref_, b.grid, coord)); v.ref_ = Some(pad.ref_.clone()); out.push(v); }
+                    break;
+                }
+            }
+        }
+    }
+    // par net : largeur mini, ampacité, contour, keep-out
+    let mut segs_by_net: HashMap<&str, Vec<&SegIn>> = HashMap::new();
+    for s in &p.segs {
+        segs_by_net.entry(s.net.as_str()).or_default().push(s);
+    }
+    let mut names: Vec<&String> = p.nets.keys().collect();
+    names.sort();
+    for name in &names {
+        let nr = &p.nets[*name];
+        let segs = segs_by_net.get(name.as_str()).cloned().unwrap_or_default();
+        for s in &segs {
+            // min_trace_width
+            if s.w < nr.trace_width_mm - eps {
+                out.push(Viol::new("min_trace_width", (*name).clone(), (s.x1 + s.x2) / 2.0, (s.y1 + s.y2) / 2.0, format!("piste de {} : {:.3} mm < {:.3} mm (net class)", name, s.w, nr.trace_width_mm)));
+            }
+            // trace_ampacity
+            let w_req = if s.internal { nr.amp_w_int } else { nr.amp_w_ext };
+            if let Some(wr) = w_req {
+                if s.w < wr - eps {
+                    out.push(Viol::new("trace_ampacity", (*name).clone(), (s.x1 + s.x2) / 2.0, (s.y1 + s.y2) / 2.0, format!("piste de {} : {:.3} mm < {:.3} mm requis pour {:.3} A (IPC-2221)", name, s.w, wr, nr.current_a.unwrap_or(0.0))));
+                }
+            }
+            // board_outline : le segment doit être dans le contour
+            for &(px, py) in &[(s.x1, s.y1), (s.x2, s.y2)] {
+                if !inside_outline(b.w, b.h, &b.outline, px, py) {
+                    out.push(Viol::new("board_outline", (*name).clone(), px, py, format!("piste de {} hors du contour de carte en ({:.3},{:.3})", name, px, py)));
+                }
+            }
+            // keep-out de routage
+            for &(x0, y0, x1, y1) in &p.routing_keep_out {
+                let mx = (s.x1 + s.x2) / 2.0;
+                let my = (s.y1 + s.y2) / 2.0;
+                if x0 <= mx && mx <= x1 && y0 <= my && my <= y1 {
+                    out.push(Viol::new("routing_keep_out", (*name).clone(), mx, my, format!("piste de {} dans une zone interdite au routage", name)));
+                }
+            }
+        }
+        // same-net spacing
+        if nr.same_net_clearance_mm > 0.0 {
+            let sc = nr.same_net_clearance_mm;
+            for i in 0..segs.len() {
+                for j in i + 1..segs.len() {
+                    let (a, b) = (segs[i], segs[j]);
+                    if a.layer != b.layer {
+                        continue;
+                    }
+                    if (a.x1, a.y1) == (b.x1, b.y1) || (a.x1, a.y1) == (b.x2, b.y2)
+                        || (a.x2, a.y2) == (b.x1, b.y1) || (a.x2, a.y2) == (b.x2, b.y2) {
+                        continue;
+                    }
+                    let d = seg_seg_dist(a.x1, a.y1, a.x2, a.y2, b.x1, b.y1, b.x2, b.y2);
+                    if d - (a.w + b.w) / 2.0 < sc - eps {
+                        out.push(Viol::new("same_net_clearance", (*name).clone(), 0.0, 0.0, format!("same-net spacing sur {} : {:.3} mm < {:.3} mm", name, d - (a.w + b.w) / 2.0, sc)));
+                    }
+                }
+            }
+        }
+    }
+    // vias : type, drill, pad, annular ring, aspect ratio, ampacité
+    let mut via_cap: HashMap<&str, f64> = HashMap::new();
+    for v in &p.vias {
+        let nr = &p.nets[&v.net];
+        match v.vtype.as_str() {
+            "through" | "blind" | "buried" | "micro" => {}
+            other => {
+                out.push(Viol::new("via_type", v.net.clone(), v.x, v.y, format!("via de {} : type inconnu {}", v.net, other)));
+                continue;
+            }
+        }
+        if (v.vtype == "blind" || v.vtype == "buried") && v.lo == 0 && v.hi == (b.n_layers - 1) as u8 {
+            out.push(Viol::new("via_type", v.net.clone(), v.x, v.y, format!("via {} de {} couvre toute la carte (devrait être through)", v.vtype, v.net)));
+        }
+        if v.vtype == "micro" && (v.hi - v.lo) > 1 {
+            out.push(Viol::new("via_type", v.net.clone(), v.x, v.y, format!("microvia de {} : portée > 1 couche", v.net)));
+        }
+        let ar = (v.pad - v.drill) / 2.0;
+        if ar < nr.min_annular_ring_mm - eps {
+            out.push(Viol::new("annular_ring", v.net.clone(), v.x, v.y, format!("via de {} : annular ring {:.3} mm < {:.3} mm (IPC-6012)", v.net, ar, nr.min_annular_ring_mm)));
+        }
+        if v.drill > 0.0 {
+            let ratio = b.thickness / v.drill;
+            if ratio > nr.max_aspect_ratio + eps {
+                out.push(Viol::new("aspect_ratio", v.net.clone(), v.x, v.y, format!("via de {} : aspect ratio {:.1} > {:.1} (épaisseur {:.3} / perçage {:.3})", v.net, ratio, nr.max_aspect_ratio, b.thickness, v.drill)));
+            }
+        }
+        if v.drill < nr.via_drill_mm - eps {
+            out.push(Viol::new("min_via_drill", v.net.clone(), v.x, v.y, format!("via de {} : perçage {:.3} mm < {:.3} mm", v.net, v.drill, nr.via_drill_mm)));
+        }
+        if v.pad < nr.via_pad_mm - eps {
+            out.push(Viol::new("min_via_pad", v.net.clone(), v.x, v.y, format!("via de {} : pad {:.3} mm < {:.3} mm", v.net, v.pad, nr.via_pad_mm)));
+        }
+        if let Some(ca) = nr.current_a {
+            // capacité d'un via ~ IPC-2221 : on réutilise la formule Python passée en table
+            *via_cap.entry(v.net.as_str()).or_insert(0.0) += via_current_capacity(v.drill, b.thickness_t, 10.0);
+            let _ = ca;
+        }
+        // board_outline pour les vias
+        if !inside_outline(b.w, b.h, &b.outline, v.x, v.y) {
+            out.push(Viol::new("board_outline", v.net.clone(), v.x, v.y, format!("via de {} hors du contour de carte", v.net)));
+        }
+    }
+    // via_ampacity (uniquement si le net a au moins un via, comme le fallback Python :
+    // un net sans via est couvert par trace_ampacity)
+    for name in &names {
+        let nr = &p.nets[*name];
+        if let Some(ca) = nr.current_a {
+            let cap = via_cap.get(name.as_str()).copied().unwrap_or(0.0);
+            if cap > 0.0 && cap < ca - eps {
+                out.push(Viol::new("via_ampacity", (*name).clone(), 0.0, 0.0, format!("vias de {} : capacité totale {:.2} A < {:.2} A requis", name, cap, ca)));
+            }
+        }
+    }
+    // npth_clearance + cutout_clearance
+    for (hi, hole) in p.npth.iter().enumerate() {
+        let hx = hole.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let hy = hole.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let _ = (hx, hy);
+        for s in &p.segs {
+            let d = npth_signed_dist(hole, (s.x1 + s.x2) / 2.0, (s.y1 + s.y2) / 2.0)
+                .min(npth_signed_dist(hole, s.x1, s.y1)).min(npth_signed_dist(hole, s.x2, s.y2));
+            let gap = d - s.w / 2.0;
+            if gap < clearance - eps {
+                out.push(Viol::new("npth_clearance", s.net.clone(), hx, hy, format!("piste de {} à {:.3} mm du trou NPTH #{} < {:.3} mm", s.net, gap, hi + 1, clearance)));
+            }
+        }
+        for (ref_, bx0, by0, bx1, by1) in &p.placement_boxes {
+            for &(cx, cy) in &[(bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1)] {
+                let gap = npth_signed_dist(hole, *cx, *cy);
+                if gap < clearance - eps {
+                    let mut v = Viol::new("npth_clearance", String::new(), *cx, *cy,
+                        format!("composant {} à {:.3} mm du trou NPTH #{} < {:.3} mm", ref_, gap, hi + 1, clearance));
+                    v.ref_ = Some(ref_.clone());
+                    out.push(v);
+                }
+            }
+        }
+        for v in &p.vias {
+            let gap = npth_signed_dist(hole, v.x, v.y) - v.pad / 2.0;
+            if gap < clearance - eps {
+                out.push(Viol::new("npth_clearance", v.net.clone(), v.x, v.y, format!("via de {} à {:.3} mm du trou NPTH #{} < {:.3} mm", v.net, gap, hi + 1, clearance)));
+            }
+        }
+    }
+    for cpoly in &p.cutouts {
+        for (ref_, bx0, by0, bx1, by1) in &p.placement_boxes {
+            for &(cx, cy) in &[(bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1)] {
+                let gap = dist_point_poly(*cx, *cy, cpoly);
+                if gap < clearance - eps {
+                    let mut v = Viol::new("cutout_clearance", String::new(), *cx, *cy,
+                        format!("composant {} à {:.3} mm de la découpe < {:.3} mm", ref_, gap, clearance));
+                    v.ref_ = Some(ref_.clone());
+                    out.push(v);
+                }
+            }
+            if point_in_poly((bx0 + bx1) / 2.0, (by0 + by1) / 2.0, cpoly) {
+                let mut v = Viol::new("board_outline", String::new(), (bx0 + bx1) / 2.0, (by0 + by1) / 2.0,
+                    format!("{} hors du contour de carte ({:.1}x{:.1} mm)", ref_, b.w, b.h));
+                v.ref_ = Some(ref_.clone());
+                out.push(v);
+            }
+        }
+        for pad in &p.pads {
+            let gap = dist_point_poly(pad.x, pad.y, cpoly) - pad.size / 2.0;
+            if gap < clearance - eps {
+                { let mut v = Viol::new("cutout_clearance", pad.net.clone(), pad.x, pad.y, format!("pad {} à {:.3} mm de la découpe < {:.3} mm", pad.ref_, gap, clearance)); v.ref_ = Some(pad.ref_.clone()); out.push(v); }
+            }
+        }
+        for s in &p.segs {
+            let mx = (s.x1 + s.x2) / 2.0;
+            let my = (s.y1 + s.y2) / 2.0;
+            let gap = dist_point_poly(mx, my, cpoly) - s.w / 2.0;
+            if gap < clearance - eps {
+                out.push(Viol::new("cutout_clearance", s.net.clone(), mx, my, format!("piste de {} à {:.3} mm de la découpe < {:.3} mm", s.net, gap, clearance)));
+            }
+        }
+    }
+    // dielectric_withstand entre couches (stackup déclaré)
+    if let Some(h) = b.stackup_h {
+        let mut net_layers: HashMap<&str, Vec<u8>> = HashMap::new();
+        for s in &p.segs {
+            net_layers.entry(s.net.as_str()).or_default().push(s.layer);
+        }
+        let names_v: Vec<&&String> = names.iter().filter(|n| p.voltages.contains_key(n.as_str())).collect();
+        for i in 0..names_v.len() {
+            for j in i + 1..names_v.len() {
+                let (na, nb) = (names_v[i], names_v[j]);
+                let la = &net_layers[na.as_str()];
+                let lb = &net_layers[nb.as_str()];
+                if la.iter().any(|l| lb.contains(l)) {
+                    continue;
+                }
+                let dv = (p.voltages[na.as_str()] - p.voltages[nb.as_str()]).abs();
+                let h_req = (dv / 1000.0) / (20.0 / 2.0); // FR4 20 kV/mm, marge x2
+                if h < h_req - eps {
+                    out.push(Viol::new("dielectric_withstand", (*nb).clone(), 0.0, 0.0, format!("entre {} et {} sur couches différentes : prepreg {:.3} mm < {:.3} mm requis pour {:.0} V", na, nb, h, h_req, dv)));
+                }
+            }
+        }
+    }
+    Ok(serde_json::to_string(&out).unwrap())
+}
+
+// capacité d'un via (A) — identique à via_current_capacity_a Python :
+// fût cylindrique A = pi * drill * t (mil^2), IPC-2221 I = k * dT^0.44 * A^0.725
+fn via_current_capacity(drill_mm: f64, t_mm: f64, delta_t_c: f64) -> f64 {
+    let d = drill_mm;
+    let t = t_mm;
+    if d <= 0.0 || t <= 0.0 {
+        return 0.0;
+    }
+    let area_mil2 = std::f64::consts::PI * (d / 0.0254) * (t / 0.0254);
+    0.048 * delta_t_c.powf(0.44) * area_mil2.powf(0.725)
+}
+
+// ---------------- extensions : npth shapes, component_current, silk_on_pad ----------------
+
+fn npth_signed_dist(hole: &serde_json::Value, px: f64, py: f64) -> f64 {
+    let hx = hole.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let hy = hole.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let shape = hole.get("shape").cloned().unwrap_or(serde_json::json!({"type":"circle","diameter_mm":0.0}));
+    let t = shape.get("type").and_then(|v| v.as_str()).unwrap_or("circle");
+    match t {
+        "circle" => {
+            let r = shape.get("diameter_mm").and_then(|v| v.as_f64()).unwrap_or(0.0) / 2.0;
+            ((px - hx).hypot(py - hy)) - r
+        }
+        "slot" => {
+            let w = shape.get("width_mm").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let l = shape.get("length_mm").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let a = shape.get("angle").and_then(|v| v.as_f64()).unwrap_or(0.0).to_radians();
+            let dx = a.cos();
+            let dy = a.sin();
+            let half = ((l - w) / 2.0).max(0.0);
+            let d = seg_seg_dist(px, py, px, py, hx - dx * half, hy - dy * half, hx + dx * half, hy + dy * half);
+            d - w / 2.0
+        }
+        _ => {
+            // polygon : points relatifs à (x, y)
+            if let Some(pts) = shape.get("points").and_then(|v| v.as_array()) {
+                let poly: Vec<(f64, f64)> = pts.iter().filter_map(|p| {
+                    let a = p.as_array()?;
+                    Some((hx + a[0].as_f64()?, hy + a[1].as_f64()?))
+                }).collect();
+                if poly.len() >= 3 {
+                    return dist_point_poly(px, py, &poly);
+                }
+            }
+            f64::MAX
+        }
+    }
+}
+
+fn poly_hits_rect(poly: &[(f64, f64)], rx0: f64, ry0: f64, rx1: f64, ry1: f64) -> bool {
+    // intersection polygone/rect : point du poly dans le rect, coin du rect dans le
+    // poly, ou arête du poly coupant le rect
+    if poly.iter().any(|&(x, y)| x >= rx0 && x <= rx1 && y >= ry0 && y <= ry1) {
+        return true;
+    }
+    let corners = [(rx0, ry0), (rx1, ry0), (rx1, ry1), (rx0, ry1)];
+    if corners.iter().any(|&(x, y)| point_in_poly(x, y, poly)) {
+        return true;
+    }
+    let n = poly.len();
+    for i in 0..n {
+        let (x1, y1) = poly[i];
+        let (x2, y2) = poly[(i + 1) % n];
+        for &(cx, cy) in &corners {
+            if seg_seg_dist(x1, y1, x2, y2, cx, cy, cx, cy) < 1e-12 {
+                return true;
+            }
+        }
+        // arête vs bords du rect
+        for &(ax, ay, bx, by) in &[(rx0, ry0, rx1, ry0), (rx1, ry0, rx1, ry1), (rx1, ry1, rx0, ry1), (rx0, ry1, rx0, ry0)] {
+            if seg_seg_dist(x1, y1, x2, y2, ax, ay, bx, by) < 1e-9 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[derive(Deserialize)]
+struct ExtPayload {
+    npth: Vec<serde_json::Value>,
+    component_current: Vec<(String, f64)>,
+    net_current: HashMap<String, f64>,
+    silk: Vec<serde_json::Value>,
+    pads: Vec<PadExt>,
+    placement_pos: HashMap<String, (f64, f64)>,
+    clearance: f64,
+}
+
+#[derive(Deserialize)]
+struct PadExt {
+    #[serde(rename = "ref")]
+    ref_: String,
+    net: String,
+    x: f64,
+    y: f64,
+    size: f64,
+    w_mm: Option<f64>,
+    h_mm: Option<f64>,
+    mask: Option<bool>,
+}
+
+#[pyfunction]
+pub fn drc_extensions(payload: &str) -> PyResult<String> {
+    let p: ExtPayload = serde_json::from_str(payload)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let mut out: Vec<Viol> = Vec::new();
+    let eps = 1e-9;
+
+    // npth_clearance : cuivre (pads déjà dans pads, pistes/vias gérés dans drc_routing)
+    for (hi, hole) in p.npth.iter().enumerate() {
+        let hx = hole.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let hy = hole.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        for pad in &p.pads {
+            let gap = npth_signed_dist(hole, pad.x, pad.y) - pad.size / 2.0;
+            if gap < p.clearance - eps {
+                out.push(Viol::new("npth_clearance", pad.net.clone(), pad.x, pad.y, format!("pad {} à {:.3} mm du trou NPTH #{} en ({:.3}, {:.3}) < {:.3} mm", pad.ref_, gap, hi + 1, hx, hy, p.clearance)));
+            }
+        }
+    }
+    // component_current
+    for (ref_, limit) in &p.component_current {
+        let mut total = 0.0;
+        for pad in &p.pads {
+            if pad.ref_ == *ref_ {
+                total += p.net_current.get(&pad.net).copied().unwrap_or(0.0);
+            }
+        }
+        if total > *limit + eps {
+            let (x, y) = p.placement_pos.get(ref_).copied().unwrap_or((0.0, 0.0));
+            let mut v = Viol::new("component_current", String::new(), x, y,
+                format!("{} : somme des courants {:.3} A > max {:.3} A", ref_, total, limit));
+            v.ref_ = Some(ref_.clone());
+            out.push(v);
+        }
+    }
+    // silk_on_pad (warning)
+    let mut silk_boxes: Vec<(f64, f64, f64, f64, Option<Vec<(f64, f64)>>)> = Vec::new();
+    for s in &p.silk {
+        let kind = s.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+        match kind {
+            "text" => {
+                let size = s.get("size").and_then(|v| v.as_f64()).unwrap_or(1.0);
+                let txt = s.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                let x = s.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let y = s.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                silk_boxes.push((x, y, x + (txt.len().max(1) as f64) * size * 0.6, y + size, None));
+            }
+            "rect" => {
+                silk_boxes.push((
+                    s.get("x0").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                    s.get("y0").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                    s.get("x1").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                    s.get("y1").and_then(|v| v.as_f64()).unwrap_or(0.0), None));
+            }
+            "line" => {
+                let w = s.get("width").and_then(|v| v.as_f64()).unwrap_or(0.15) / 2.0;
+                let (x0, y0) = (s.get("x0").and_then(|v| v.as_f64()).unwrap_or(0.0), s.get("y0").and_then(|v| v.as_f64()).unwrap_or(0.0));
+                let (x1, y1) = (s.get("x1").and_then(|v| v.as_f64()).unwrap_or(0.0), s.get("y1").and_then(|v| v.as_f64()).unwrap_or(0.0));
+                silk_boxes.push((x0.min(x1) - w, y0.min(y1) - w, x0.max(x1) + w, y0.max(y1) + w, None));
+            }
+            "logo" => {
+                if let Some(polys) = s.get("polys").and_then(|v| v.as_array()) {
+                    for poly in polys {
+                        if let Some(pts) = poly.as_array() {
+                            let pp: Vec<(f64, f64)> = pts.iter().filter_map(|q| {
+                                let a = q.as_array()?;
+                                Some((a[0].as_f64()?, a[1].as_f64()?))
+                            }).collect();
+                            if pp.len() >= 3 {
+                                let xs: Vec<f64> = pp.iter().map(|q| q.0).collect();
+                                let ys: Vec<f64> = pp.iter().map(|q| q.1).collect();
+                                silk_boxes.push((xs.iter().cloned().fold(f64::MAX, f64::min),
+                                                 ys.iter().cloned().fold(f64::MAX, f64::min),
+                                                 xs.iter().cloned().fold(f64::MIN, f64::max),
+                                                 ys.iter().cloned().fold(f64::MIN, f64::max), Some(pp)));
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    for pad in &p.pads {
+        if pad.mask == Some(false) {
+            continue;
+        }
+        let hw = pad.w_mm.unwrap_or(pad.size) / 2.0;
+        let hh = pad.h_mm.unwrap_or(pad.size) / 2.0;
+        for b in &silk_boxes {
+            let (bx0, by0, bx1, by1, poly) = (b.0, b.1, b.2, b.3, &b.4);
+            if !(bx0 < pad.x + hw && bx1 > pad.x - hw && by0 < pad.y + hh && by1 > pad.y - hh) {
+                continue;
+            }
+            if let Some(pl) = poly {
+                if !poly_hits_rect(pl, pad.x - hw, pad.y - hh, pad.x + hw, pad.y + hh) {
+                    continue;
+                }
+            }
+            { let mut v = Viol::new("silk_on_pad", pad.net.clone(), pad.x, pad.y, format!("sérigraphie recouvre le pad de {}", pad.ref_)); v.severity = "warning".into(); v.ref_ = Some(pad.ref_.clone()); out.push(v); }
         }
     }
     Ok(serde_json::to_string(&out).unwrap())

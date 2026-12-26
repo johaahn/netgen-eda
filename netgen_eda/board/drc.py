@@ -950,123 +950,23 @@ def _check_planes(state, violations):
                             rule="plane_via_clearance", net=name, x=x, y=y))
 
 
-def run_drc(state, expected_nets=None):
-    """Vérifications géométriques et de continuité, déterministes.
+def _check_routing_python(state, violations):
 
-    Couvre : contour de carte, non-recouvrement des composants, zones
-    interdites, largeur de piste, perçage/pad de via, clearance entre
-    pistes de nets différents, et continuité électrique des nets routés
-    (pads reliés par segments/vias) — selon la classe IPC déclarée.
-    `expected_nets` : noms de nets de la netlist devant être routés.
-    Les violations couvertes par une dérogation (`waive`) sont ignorées.
-    """
     board = state.data["board"]
-    sync_plane_antipads(state)
-    rules = board_rules(board)
-    clearance = rules["clearance_mm"]
-    # clearance boîtier-à-boîtier configurable (KiCad applique 0 sur les courtyards)
-    comp_clearance = float(board.get("component_clearance_mm", clearance))
-    width_mm = board["width_mm"]
-    height_mm = board["height_mm"]
-    violations = []
-
+    clearance = float(board_rules(board)["clearance_mm"])
+    nets = state.data["routing"]["nets"]
     placement = state.data["placement"]
     bboxes = {ref: _bbox(entry) for ref, entry in placement.items()}
-    _grid_drc = drc_placement_from_grid(state, float(board.get("component_clearance_mm", clearance)))
-
-    # contour de carte + zones interdites
-    for ref, entry in placement.items():
-        x0, y0, x1, y1 = bboxes[ref]
-        corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
-        # un connecteur de bord (preplace_edge, on_edge) peut chevaucher le contour ;
-        # idem si tous les pads sont dans le contour (KiCad : seul le cuivre compte)
-        _pads = _pad_positions(ref, entry)
-        _pads_in = all(inside_board(state, pd["x"], pd["y"]) for pd in _pads) if _pads else \
-            all(inside_board(state, cx, cy) for cx, cy in corners)
-        if not entry.get("on_edge") and not _pads_in:
-            violations.append(
-                Violation(
-                    type="bounds",
-                    message=f"{ref} hors du contour de carte ({width_mm}x{height_mm} mm)",
-                    rule="board_outline",
-                    ref=ref,
-                    x=entry["x"],
-                    y=entry["y"],
-                )
-            )
-        for zone in state.data["constraints"]["keep_out"]:
-            zx0, zy0, zx1, zy1 = zone["x0"], zone["y0"], zone["x1"], zone["y1"]
-            if _box_distance(bboxes[ref], (zx0, zy0, zx1, zy1)) == 0.0:
-                violations.append(
-                    Violation(
-                        type="keep_out",
-                        message=f"{ref} recouvre une zone interdite {zone}",
-                        rule="keep_out",
-                        ref=ref,
-                        x=entry["x"],
-                        y=entry["y"],
-                    )
-                )
-
-    # Règle usuelle inspirée de l'IPC-6012 : annular ring des pads traversants des composants
-    min_ar = rules.get("min_annular_ring_mm", 0.10)
-    for ref, entry in placement.items():
-        for pad in _pad_positions(ref, entry):
-            if "drill_mm" in pad:
-                ar = (pad["size_mm"] - pad["drill_mm"]) / 2.0
-                if ar < min_ar - _EPS:
-                    violations.append(
-                        Violation(
-                            type="annular_ring",
-                            message=f"pad {pad.get('number')} de {ref} : annular ring {ar:.3f} mm < {min_ar} mm (IPC-6012)",
-                            rule="annular_ring",
-                            ref=ref,
-                            x=pad["x"],
-                            y=pad["y"],
-                        )
-                    )
-
-    # règles `near` (placement) : distance max entre deux composants
-    for rule in state.data["rules"]["custom_rules"]:
-        if rule.get("kind") != "near":
-            continue
-        ra, rb = rule.get("ref_a"), rule.get("ref_b")
-        if ra not in placement or rb not in placement:
-            continue
-        ea, eb = placement[ra], placement[rb]
-        d = math.hypot(float(ea["x"]) - float(eb["x"]), float(ea["y"]) - float(eb["y"]))
-        if d > float(rule["max_mm"]) + _EPS:
-            violations.append(
-                Violation(
-                    type="distance",
-                    message=f"near: {ra} et {rb} à {d:.3f} mm > {rule['max_mm']} mm max",
-                    rule="max_component_distance",
-                    ref=rb,
-                    x=eb["x"],
-                    y=eb["y"],
-                )
-            )
-
-    # non-recouvrement + clearance entre composants
-    refs = sorted(placement)
-    for i, ra in enumerate(refs):
-        for rb in refs[i + 1 :]:
-            dist = _component_dist(placement[ra], placement[rb], comp_clearance)
-            if dist < comp_clearance - _EPS:
-                violations.append(
-                    Violation(
-                        type="overlap" if dist == 0.0 else "clearance",
-                        message=(
-                            f"recouvrement de {ra} et {rb}"
-                            if dist == 0.0
-                            else f"clearance {dist:.3f} mm < {comp_clearance} mm entre {ra} et {rb}"
-                        ),
-                        rule="component_clearance",
-                        ref=rb,
-                        x=placement[rb]["x"],
-                        y=placement[rb]["y"],
-                    )
-                )
+    segs_by_net = {}
+    for name, entry in nets.items():
+        net_width = entry.get("width_mm", class_rules(state, name)["trace_width_mm"])
+        for seg in entry.get("segments", []):
+            w = float(seg.get("width_mm", net_width))
+            a, b = _seg_of(seg)
+            segs_by_net.setdefault(name, []).append((seg.get("layer", "top"), a, b, w))
+    names = sorted(segs_by_net)
+    npth_holes = npth_shapes(board)
+    cutouts = board.get("cutouts") or []
 
     # largeur de piste = multiple de la grille (no-go, comme pour les pads)
     _g0 = board_grid_mm(board)
@@ -1105,137 +1005,7 @@ def run_drc(state, expected_nets=None):
                         )
                         break
 
-    # routage : largeur, contour, vias, clearance inter-nets
-    nets = state.data["routing"]["nets"]
-    segs_by_net = {}
-    for name, entry in nets.items():
-        net_rules = class_rules(state, name)
-        net_width = entry.get("width_mm", net_rules["trace_width_mm"])
-        for seg in entry.get("segments", []):
-            w = float(seg.get("width_mm", net_width))
-            a, b = _seg_of(seg)
-            if w < net_rules["trace_width_mm"] - _EPS:
-                violations.append(
-                    Violation(
-                        type="trace_width",
-                        message=f"piste de {name} : {w} mm < {net_rules['trace_width_mm']} mm (net class {net_class_of(state, name)})",
-                        rule="min_trace_width",
-                        net=name,
-                        x=(a[0] + b[0]) / 2,
-                        y=(a[1] + b[1]) / 2,
-                    )
-                )
-            current_a = (state.data["rules"]["net_options"].get(name) or {}).get("current_a")
-            if current_a is not None:
-                _order = layer_order(state)
-                internal = seg.get("layer", "top") not in (_order[0], _order[-1])
-                _t = float(state.data["board"].get("stackup", {}).get("t_mm", 0.035))
-                w_req = width_for_current_amps(current_a, internal=internal, t_mm=_t)
-                if w < w_req - _EPS:
-                    violations.append(
-                        Violation(
-                            type="trace_ampacity",
-                            message=f"piste de {name} : {w} mm < {w_req:.3f} mm requis pour {current_a} A (IPC-2221)",
-                            rule="trace_ampacity",
-                            net=name,
-                            x=(a[0] + b[0]) / 2,
-                            y=(a[1] + b[1]) / 2,
-                        )
-                    )
-            for px, py in (a, b):
-                if not inside_board(state, px, py):
-                    violations.append(
-                        Violation(
-                            type="bounds",
-                            message=f"piste de {name} hors du contour de carte en ({px}, {py})",
-                            rule="board_outline",
-                            net=name,
-                            x=px,
-                            y=py,
-                        )
-                    )
-            segs_by_net.setdefault(name, []).append((seg.get("layer", "top"), a, b, w))
-        for via in entry.get("vias", []):
-            vtype = via.get("type", "through")
-            if vtype not in ("through", "blind", "buried", "micro"):
-                violations.append(Violation(type="via_type", message=f"via de {name} : type inconnu {vtype}", rule="via_type", net=name))
-            else:
-                i, j = via_span(state, via)
-                if vtype in ("blind", "buried") and (i == 0 and j == len(layer_order(state)) - 1):
-                    violations.append(Violation(type="via_type", message=f"via {vtype} de {name} couvre toute la carte (devrait être through)", rule="via_type", net=name))
-                if vtype == "micro" and (j - i) > 1:
-                    violations.append(Violation(type="via_type", message=f"microvia de {name} : portée > 1 couche", rule="via_type", net=name))
-            drill = float(via.get("drill_mm", 0.0))
-            pad = float(via.get("pad_mm", 0.0))
-            # Règle usuelle inspirée de l'IPC-6012 : annular ring mini et aspect ratio
-            ar = (pad - drill) / 2.0
-            if ar < net_rules.get("min_annular_ring_mm", 0.10) - _EPS:
-                violations.append(
-                    Violation(
-                        type="annular_ring",
-                        message=f"via de {name} : annular ring {ar:.3f} mm < {net_rules.get('min_annular_ring_mm', 0.10)} mm (IPC-6012 classe {board.get('ipc_class', '2')})",
-                        rule="annular_ring",
-                        net=name,
-                        x=via["x"],
-                        y=via["y"],
-                    )
-                )
-            if drill > 0:
-                thickness = float(board.get("thickness_mm", 1.6))
-                ratio = thickness / drill
-                if ratio > float(net_rules.get("max_aspect_ratio", 8.0)) + _EPS:
-                    violations.append(
-                        Violation(
-                            type="aspect_ratio",
-                            message=f"via de {name} : aspect ratio {ratio:.1f} > {net_rules.get('max_aspect_ratio', 8.0)} (épaisseur {thickness} / perçage {drill})",
-                            rule="aspect_ratio",
-                            net=name,
-                            x=via["x"],
-                            y=via["y"],
-                        )
-                    )
-            if drill < net_rules["via_drill_mm"] - _EPS:
-                violations.append(
-                    Violation(
-                        type="via_drill",
-                        message=f"via de {name} : perçage {drill} mm < {net_rules['via_drill_mm']} mm (net class {net_class_of(state, name)})",
-                        rule="min_via_drill",
-                        net=name,
-                        x=via["x"],
-                        y=via["y"],
-                    )
-                )
-            if pad < net_rules["via_pad_mm"] - _EPS:
-                violations.append(
-                    Violation(
-                        type="via_pad",
-                        message=f"via de {name} : pad {pad} mm < {net_rules['via_pad_mm']} mm (net class {net_class_of(state, name)})",
-                        rule="min_via_pad",
-                        net=name,
-                        x=via["x"],
-                        y=via["y"],
-                    )
-                )
-            current_a = (state.data["rules"]["net_options"].get(name) or {}).get("current_a")
-            if current_a is not None:
-                _t = float(board.get("stackup", {}).get("t_mm", 0.035))
-                _cap = sum(via_current_capacity_a(float(v.get("drill_mm", 0.0)), t_mm=_t)
-                           for v in entry.get("vias", []))
-                if _cap < float(current_a) - _EPS:
-                    violations.append(
-                        Violation(
-                            type="via_ampacity",
-                            message=f"vias de {name} : capacité totale {_cap:.2f} A < {current_a} A requis "
-                                    f"({len(entry.get('vias', []))} via(s))",
-                            rule="via_ampacity",
-                            net=name,
-                            x=entry["vias"][0]["x"] if entry.get("vias") else None,
-                            y=entry["vias"][0]["y"] if entry.get("vias") else None,
-                        )
-                    )
 
-    names = sorted(segs_by_net)
-    _check_net_clearance(state, segs_by_net, board, violations)
     # Tenue diélectrique ENTRE COUCHES (substrat FR4) : si le stackup est déclaré,
     # l'épaisseur de prepreg entre couches doit tenir |dV| entre nets de couches
     # différentes (rigidité FR4 ~20 kV/mm, marge x2 -> 10 kV/mm effectif)
@@ -1454,6 +1224,373 @@ def run_drc(state, expected_nets=None):
                     )
                     break
 
+
+def _ext_payload(state):
+    board = state.data["board"]
+    pads = []
+    for ref, entry in state.data["placement"].items():
+        for pad in _pad_positions(ref, entry):
+            pads.append({"ref": ref, "net": pad["net"] or "", "x": pad["x"], "y": pad["y"],
+                         "size": pad["size_mm"], "w_mm": pad.get("w_mm"), "h_mm": pad.get("h_mm"),
+                         "mask": pad.get("mask")})
+    return {
+        "npth": board.get("npth") or [],
+        "placement_boxes": [[r, *list(_bbox(e))] for r, e in state.data["placement"].items()],
+        "component_current": [[r, float(l)] for r, l in (state.data["rules"].get("component_current") or {}).items()],
+        "net_current": {n: float(o.get("current_a")) for n, o in state.data["rules"].get("net_options", {}).items() if o.get("current_a")},
+        "silk": board.get("silk") or [],
+        "pads": pads,
+        "placement_pos": {r: (e["x"], e["y"]) for r, e in state.data["placement"].items()},
+        "clearance": float(board_rules(board)["clearance_mm"]),
+    }
+
+
+def _check_routing(state, violations):
+    """Règles de routage (largeurs, vias, ampacité, contour, cutouts, keep-out,
+    same-net, diélectrique) : Rust si disponible, sinon _check_routing_python."""
+    board = state.data["board"]
+    rust_viol = None
+    try:
+        from .router_rust import HAS_RUST, netgen_rust as _nr
+        import json as _json
+        if HAS_RUST:
+            try:
+                rust_viol = _json.loads(_nr.drc_routing(_json.dumps(_routing_payload(state))))
+            except Exception:
+                rust_viol = None
+            if rust_viol is not None:
+                try:
+                    rust_viol = rust_viol + _json.loads(_nr.drc_extensions(_json.dumps(_ext_payload(state))))
+                except Exception:
+                    pass
+    except Exception:
+        rust_viol = None
+    if rust_viol is not None:
+        _tmap = {"grid_alignment": "grid_alignment"}
+        for v in rust_viol:
+            violations.append(Violation(type=v.get("type", v["rule"]), message=v["message"],
+                                         rule=v["rule"], net=v.get("net"), ref=v.get("ref"),
+                                         x=v.get("x"), y=v.get("y"),
+                                         severity=v.get("severity", "error")))
+        return
+    _check_routing_python(state, violations)
+
+
+def _routing_payload(state):
+    """Payload JSON pour drc_routing (les paramètres de règles sont résolus ici,
+    en Python : tables IPC, ampacité, impédance restent la source unique)."""
+    board = state.data["board"]
+    order = layer_order(state)
+    nl = len(order)
+    nets = {}
+    for name, entry in state.data["routing"]["nets"].items():
+        r = class_rules(state, name)
+        opts = state.data["rules"].get("net_options", {}).get(name, {})
+        ca = opts.get("current_a")
+        t = float(board.get("stackup", {}).get("t_mm", 0.035))
+        nets[name] = {
+            "trace_width_mm": float(r["trace_width_mm"]),
+            "clearance_mm": float(r["clearance_mm"]),
+            "same_net_clearance_mm": float(same_net_clearance(state, name)),
+            "via_drill_mm": float(r["via_drill_mm"]),
+            "via_pad_mm": float(r["via_pad_mm"]),
+            "min_annular_ring_mm": float(r.get("min_annular_ring_mm", 0.10)),
+            "max_aspect_ratio": float(r.get("max_aspect_ratio", 8.0)),
+            "amp_w_ext": width_for_current_amps(ca, internal=False, t_mm=t) if ca else None,
+            "amp_w_int": width_for_current_amps(ca, internal=True, t_mm=t) if ca else None,
+            "current_a": ca,
+            "entry_width_mm": entry.get("width_mm"),
+        }
+    segs = []
+    vias = []
+    for name, entry in state.data["routing"]["nets"].items():
+        for seg in entry.get("segments", []):
+            a, b = _seg_of(seg)
+            li = layer_index(state, seg.get("layer", "top"))
+            segs.append({"net": name, "layer": li, "internal": li != 0 and li != nl - 1,
+                         "x1": a[0], "y1": a[1], "x2": b[0], "y2": b[1],
+                         "w": float(seg.get("width_mm", entry.get("width_mm", 0.2)))})
+        for v in entry.get("vias", []):
+            i, j = via_span(state, v)
+            vias.append({"net": name, "x": float(v["x"]), "y": float(v["y"]),
+                          "drill": float(v.get("drill_mm", 0.0)), "pad": float(v.get("pad_mm", 0.0)),
+                          "type": v.get("type", "through"), "lo": i, "hi": j})
+    pads = []
+    placement = state.data["placement"]
+    for ref, entry in placement.items():
+        for pad in _pad_positions(ref, entry):
+            pads.append({"ref": ref, "net": pad["net"] or "", "x": pad["x"], "y": pad["y"],
+                          "size": pad["size_mm"], "layer": layer_index(state, pad["layer"])})
+    return {
+        "board": {"w": float(board["width_mm"]), "h": float(board["height_mm"]),
+                  "grid": board_grid_mm(board), "thickness": float(board.get("thickness_mm", 1.6)),
+                  "outline": board.get("outline"), "n_layers": nl,
+                  "stackup_h": (board.get("stackup") or {}).get("h_mm"),
+                  "thickness_t": float(board.get("stackup", {}).get("t_mm", 0.035))},
+        "voltages": {n: v for n, v in ((n, _net_voltage(state, n)) for n in nets) if v is not None},
+        "clearance": float(board_rules(board)["clearance_mm"]),
+        "nets": nets, "segs": segs, "vias": vias, "pads": pads,
+        "cutouts": board.get("cutouts") or [],
+        "keep_out": [[z["x0"], z["y0"], z["x1"], z["y1"]] for z in state.data["constraints"]["keep_out"]],
+        "routing_keep_out": [[z["x0"], z["y0"], z["x1"], z["y1"]] for z in state.data["constraints"].get("routing_keep_out", [])],
+        "npth": board.get("npth") or [],
+        "placement_boxes": [[r, *list(_bbox(e))] for r, e in state.data["placement"].items()],
+        "component_current": [[ref, float(lim)] for ref, lim in (state.data["rules"].get("component_current") or {}).items()],
+        "net_current": {n: float(o.get("current_a")) for n, o in state.data["rules"].get("net_options", {}).items() if o.get("current_a")},
+        "silk": board.get("silk") or [],
+    }
+
+
+def run_drc(state, expected_nets=None):
+    """Vérifications géométriques et de continuité, déterministes.
+
+    Couvre : contour de carte, non-recouvrement des composants, zones
+    interdites, largeur de piste, perçage/pad de via, clearance entre
+    pistes de nets différents, et continuité électrique des nets routés
+    (pads reliés par segments/vias) — selon la classe IPC déclarée.
+    `expected_nets` : noms de nets de la netlist devant être routés.
+    Les violations couvertes par une dérogation (`waive`) sont ignorées.
+    """
+    board = state.data["board"]
+    sync_plane_antipads(state)
+    rules = board_rules(board)
+    clearance = rules["clearance_mm"]
+    # clearance boîtier-à-boîtier configurable (KiCad applique 0 sur les courtyards)
+    comp_clearance = float(board.get("component_clearance_mm", clearance))
+    width_mm = board["width_mm"]
+    height_mm = board["height_mm"]
+    violations = []
+
+    placement = state.data["placement"]
+    bboxes = {ref: _bbox(entry) for ref, entry in placement.items()}
+    _grid_drc = drc_placement_from_grid(state, float(board.get("component_clearance_mm", clearance)))
+
+    # contour de carte + zones interdites
+    for ref, entry in placement.items():
+        x0, y0, x1, y1 = bboxes[ref]
+        corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+        # un connecteur de bord (preplace_edge, on_edge) peut chevaucher le contour ;
+        # idem si tous les pads sont dans le contour (KiCad : seul le cuivre compte)
+        _pads = _pad_positions(ref, entry)
+        _pads_in = all(inside_board(state, pd["x"], pd["y"]) for pd in _pads) if _pads else \
+            all(inside_board(state, cx, cy) for cx, cy in corners)
+        if not entry.get("on_edge") and not _pads_in:
+            violations.append(
+                Violation(
+                    type="bounds",
+                    message=f"{ref} hors du contour de carte ({width_mm}x{height_mm} mm)",
+                    rule="board_outline",
+                    ref=ref,
+                    x=entry["x"],
+                    y=entry["y"],
+                )
+            )
+        for zone in state.data["constraints"]["keep_out"]:
+            zx0, zy0, zx1, zy1 = zone["x0"], zone["y0"], zone["x1"], zone["y1"]
+            if _box_distance(bboxes[ref], (zx0, zy0, zx1, zy1)) == 0.0:
+                violations.append(
+                    Violation(
+                        type="keep_out",
+                        message=f"{ref} recouvre une zone interdite {zone}",
+                        rule="keep_out",
+                        ref=ref,
+                        x=entry["x"],
+                        y=entry["y"],
+                    )
+                )
+
+    # Règle usuelle inspirée de l'IPC-6012 : annular ring des pads traversants des composants
+    min_ar = rules.get("min_annular_ring_mm", 0.10)
+    for ref, entry in placement.items():
+        for pad in _pad_positions(ref, entry):
+            if "drill_mm" in pad:
+                ar = (pad["size_mm"] - pad["drill_mm"]) / 2.0
+                if ar < min_ar - _EPS:
+                    violations.append(
+                        Violation(
+                            type="annular_ring",
+                            message=f"pad {pad.get('number')} de {ref} : annular ring {ar:.3f} mm < {min_ar} mm (IPC-6012)",
+                            rule="annular_ring",
+                            ref=ref,
+                            x=pad["x"],
+                            y=pad["y"],
+                        )
+                    )
+
+    # règles `near` (placement) : distance max entre deux composants
+    for rule in state.data["rules"]["custom_rules"]:
+        if rule.get("kind") != "near":
+            continue
+        ra, rb = rule.get("ref_a"), rule.get("ref_b")
+        if ra not in placement or rb not in placement:
+            continue
+        ea, eb = placement[ra], placement[rb]
+        d = math.hypot(float(ea["x"]) - float(eb["x"]), float(ea["y"]) - float(eb["y"]))
+        if d > float(rule["max_mm"]) + _EPS:
+            violations.append(
+                Violation(
+                    type="distance",
+                    message=f"near: {ra} et {rb} à {d:.3f} mm > {rule['max_mm']} mm max",
+                    rule="max_component_distance",
+                    ref=rb,
+                    x=eb["x"],
+                    y=eb["y"],
+                )
+            )
+
+    # non-recouvrement + clearance entre composants
+    refs = sorted(placement)
+    for i, ra in enumerate(refs):
+        for rb in refs[i + 1 :]:
+            dist = _component_dist(placement[ra], placement[rb], comp_clearance)
+            if dist < comp_clearance - _EPS:
+                violations.append(
+                    Violation(
+                        type="overlap" if dist == 0.0 else "clearance",
+                        message=(
+                            f"recouvrement de {ra} et {rb}"
+                            if dist == 0.0
+                            else f"clearance {dist:.3f} mm < {comp_clearance} mm entre {ra} et {rb}"
+                        ),
+                        rule="component_clearance",
+                        ref=rb,
+                        x=placement[rb]["x"],
+                        y=placement[rb]["y"],
+                    )
+                )
+
+    _check_routing(state, violations)
+    # routage : largeur, contour, vias, clearance inter-nets
+    nets = state.data["routing"]["nets"]
+    segs_by_net = {}
+    for name, entry in nets.items():
+        net_rules = class_rules(state, name)
+        net_width = entry.get("width_mm", net_rules["trace_width_mm"])
+        for seg in entry.get("segments", []):
+            w = float(seg.get("width_mm", net_width))
+            a, b = _seg_of(seg)
+            if w < net_rules["trace_width_mm"] - _EPS:
+                violations.append(
+                    Violation(
+                        type="trace_width",
+                        message=f"piste de {name} : {w} mm < {net_rules['trace_width_mm']} mm (net class {net_class_of(state, name)})",
+                        rule="min_trace_width",
+                        net=name,
+                        x=(a[0] + b[0]) / 2,
+                        y=(a[1] + b[1]) / 2,
+                    )
+                )
+            current_a = (state.data["rules"]["net_options"].get(name) or {}).get("current_a")
+            if current_a is not None:
+                _order = layer_order(state)
+                internal = seg.get("layer", "top") not in (_order[0], _order[-1])
+                _t = float(state.data["board"].get("stackup", {}).get("t_mm", 0.035))
+                w_req = width_for_current_amps(current_a, internal=internal, t_mm=_t)
+                if w < w_req - _EPS:
+                    violations.append(
+                        Violation(
+                            type="trace_ampacity",
+                            message=f"piste de {name} : {w} mm < {w_req:.3f} mm requis pour {current_a} A (IPC-2221)",
+                            rule="trace_ampacity",
+                            net=name,
+                            x=(a[0] + b[0]) / 2,
+                            y=(a[1] + b[1]) / 2,
+                        )
+                    )
+            for px, py in (a, b):
+                if not inside_board(state, px, py):
+                    violations.append(
+                        Violation(
+                            type="bounds",
+                            message=f"piste de {name} hors du contour de carte en ({px}, {py})",
+                            rule="board_outline",
+                            net=name,
+                            x=px,
+                            y=py,
+                        )
+                    )
+            segs_by_net.setdefault(name, []).append((seg.get("layer", "top"), a, b, w))
+        for via in entry.get("vias", []):
+            vtype = via.get("type", "through")
+            if vtype not in ("through", "blind", "buried", "micro"):
+                violations.append(Violation(type="via_type", message=f"via de {name} : type inconnu {vtype}", rule="via_type", net=name))
+            else:
+                i, j = via_span(state, via)
+                if vtype in ("blind", "buried") and (i == 0 and j == len(layer_order(state)) - 1):
+                    violations.append(Violation(type="via_type", message=f"via {vtype} de {name} couvre toute la carte (devrait être through)", rule="via_type", net=name))
+                if vtype == "micro" and (j - i) > 1:
+                    violations.append(Violation(type="via_type", message=f"microvia de {name} : portée > 1 couche", rule="via_type", net=name))
+            drill = float(via.get("drill_mm", 0.0))
+            pad = float(via.get("pad_mm", 0.0))
+            # Règle usuelle inspirée de l'IPC-6012 : annular ring mini et aspect ratio
+            ar = (pad - drill) / 2.0
+            if ar < net_rules.get("min_annular_ring_mm", 0.10) - _EPS:
+                violations.append(
+                    Violation(
+                        type="annular_ring",
+                        message=f"via de {name} : annular ring {ar:.3f} mm < {net_rules.get('min_annular_ring_mm', 0.10)} mm (IPC-6012 classe {board.get('ipc_class', '2')})",
+                        rule="annular_ring",
+                        net=name,
+                        x=via["x"],
+                        y=via["y"],
+                    )
+                )
+            if drill > 0:
+                thickness = float(board.get("thickness_mm", 1.6))
+                ratio = thickness / drill
+                if ratio > float(net_rules.get("max_aspect_ratio", 8.0)) + _EPS:
+                    violations.append(
+                        Violation(
+                            type="aspect_ratio",
+                            message=f"via de {name} : aspect ratio {ratio:.1f} > {net_rules.get('max_aspect_ratio', 8.0)} (épaisseur {thickness} / perçage {drill})",
+                            rule="aspect_ratio",
+                            net=name,
+                            x=via["x"],
+                            y=via["y"],
+                        )
+                    )
+            if drill < net_rules["via_drill_mm"] - _EPS:
+                violations.append(
+                    Violation(
+                        type="via_drill",
+                        message=f"via de {name} : perçage {drill} mm < {net_rules['via_drill_mm']} mm (net class {net_class_of(state, name)})",
+                        rule="min_via_drill",
+                        net=name,
+                        x=via["x"],
+                        y=via["y"],
+                    )
+                )
+            if pad < net_rules["via_pad_mm"] - _EPS:
+                violations.append(
+                    Violation(
+                        type="via_pad",
+                        message=f"via de {name} : pad {pad} mm < {net_rules['via_pad_mm']} mm (net class {net_class_of(state, name)})",
+                        rule="min_via_pad",
+                        net=name,
+                        x=via["x"],
+                        y=via["y"],
+                    )
+                )
+            current_a = (state.data["rules"]["net_options"].get(name) or {}).get("current_a")
+            if current_a is not None:
+                _t = float(board.get("stackup", {}).get("t_mm", 0.035))
+                _cap = sum(via_current_capacity_a(float(v.get("drill_mm", 0.0)), t_mm=_t)
+                           for v in entry.get("vias", []))
+                if _cap < float(current_a) - _EPS:
+                    violations.append(
+                        Violation(
+                            type="via_ampacity",
+                            message=f"vias de {name} : capacité totale {_cap:.2f} A < {current_a} A requis "
+                                    f"({len(entry.get('vias', []))} via(s))",
+                            rule="via_ampacity",
+                            net=name,
+                            x=entry["vias"][0]["x"] if entry.get("vias") else None,
+                            y=entry["vias"][0]["y"] if entry.get("vias") else None,
+                        )
+                    )
+
+    names = sorted(segs_by_net)
+    _check_net_clearance(state, segs_by_net, board, violations)
     _check_planes(state, violations)
 
     # zones interdites au routage (les composants peuvent s'y placer)
