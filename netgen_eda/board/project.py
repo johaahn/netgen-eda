@@ -147,6 +147,16 @@ class BoardProject:
         return self.state.preplace(self.resolve_ref(ref), x, y, rot=rot,
                                     footprint=self._footprint_for(ref, footprint), **kw)
 
+    def preplace_edge(self, ref, t=0.5, cutout=None, offset_mm=0.0, rot=None, angle=None,
+                      footprint=None, **kw):
+        """Connecteur en bord de carte (voir BoardState.preplace_edge) : position sur
+        le contour à la fraction `t` du périmètre, normale sortante, verrouillé."""
+        if angle is not None:
+            rot = angle
+        return self.state.preplace_edge(self.resolve_ref(ref), t=t, cutout=cutout,
+                                         offset_mm=offset_mm, rot=rot,
+                                         footprint=self._footprint_for(ref, footprint), **kw)
+
     def fix_component(self, ref, *a, **kw):
         return self.state.fix_component(self.resolve_ref(ref), *a, **kw)
 
@@ -361,12 +371,38 @@ class BoardProject:
                            % (util * 100, utilization_max * 100)) if recommended > n_sig
                           else "densite de routage %.0f%% OK sur %d couche(s) signal" % (util * 100, n_sig)}
 
+    def stats(self):
+        """Statistiques carte (densité footprints, HPWL estimé, routage) : calculées
+        et affichées (une ligne), retournées sous forme de dict."""
+        from .placement import placement_stats
+        s = placement_stats(self.state, self.schematic)
+        print("stats: %(n_components)d composants (%(n_fixed)d fixés) | densité footprint "
+              "%(density_pct).1f%% (%(footprint_area_mm2).0f / %(board_area_mm2).0f mm2) | "
+              "HPWL ~%(hpwl_mm).0f mm sur %(n_nets)d nets | pistes %(trace_length_mm).0f mm, "
+              "%(n_vias)d vias, %(n_nets_routed)d nets routés | gap min %(min_component_gap_mm)s mm" % s)
+        return s
+
     def check(self):
-        """DRC complet ; retourne les violations (erreurs + warnings) et les stocke."""
+        """DRC complet ; affiche les stats puis retourne les violations (erreurs +
+        warnings) et les stocke."""
         self._sync_object_attrs()
+        self.stats()
         violations = run_drc(self.state, expected_nets=self.expected_nets)
         self.state.record_violations(violations)
         return violations
+
+    def drc_report(self):
+        """Analyse des violations groupées par règle (avec exemple) — pour décider des
+        retouches chirurgicales manuelles (`route_net` avec segments explicites,
+        `remove_segment`/`remove_net`) avant de relancer `route_all()` (qui ne
+        reroute que les nets encore non connectés). Retourne la liste groupée."""
+        from .drc import summarize_violations
+        violations = run_drc(self.state, expected_nets=self.expected_nets)
+        summary = summarize_violations(violations)
+        for item in summary:
+            print("DRC[%s] x%d (%s) ex: %s" % (item["rule"], item["count"],
+                                                item["severity"], item["example"][:100]))
+        return summary
 
     def errors(self):
         """Violations de sévérité erreur uniquement (bloquent l'export Gerber)."""

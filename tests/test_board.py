@@ -202,6 +202,133 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestArbitraryRotation(unittest.TestCase):
+    def test_bbox_arbitrary_angle(self):
+        import math
+        from netgen_eda.board.drc import _bbox
+        e = {"x": 10.0, "y": 10.0, "rot": 45, "footprint": {"w_mm": 10, "h_mm": 2}}
+        x0, y0, x1, y1 = _bbox(e)
+        exp = 10 * math.cos(math.radians(45)) + 2 * math.sin(math.radians(45))
+        self.assertAlmostEqual(x1 - x0, exp)
+        self.assertAlmostEqual(y1 - y0, exp)
+        # multiples de 90° : comportement historique (échange w/h à 90/270)
+        e90 = {"x": 10.0, "y": 10.0, "rot": 90, "footprint": {"w_mm": 10, "h_mm": 2}}
+        self.assertEqual(_bbox(e90), (9.0, 5.0, 11.0, 15.0))
+
+    def test_pad_positions_arbitrary_angle(self):
+        import math
+        from netgen_eda.board.drc import _pad_positions
+        e = {"x": 10.0, "y": 10.0, "rot": 90,
+             "footprint": {"w_mm": 10, "h_mm": 2, "pads": [{"x": 5, "y": 0}]}}
+        self.assertEqual(_pad_positions("R", e)[0]["x"], 10.0)
+        self.assertEqual(_pad_positions("R", e)[0]["y"], 15.0)
+        e45 = {"x": 0.0, "y": 0.0, "rot": 45,
+               "footprint": {"w_mm": 10, "h_mm": 2, "pads": [{"x": 5, "y": 0}]}}
+        p = _pad_positions("R", e45)[0]
+        self.assertAlmostEqual(p["x"], 5 * math.cos(math.radians(45)))
+        self.assertAlmostEqual(p["y"], 5 * math.sin(math.radians(45)))
+
+    def test_obb_overlap_and_clearance(self):
+        from netgen_eda.board.drc import _obb_overlap, _component_dist
+        # deux boîtes 6x2 horizontales qui se touchent : gap 0
+        a = {"x": 10.0, "y": 10.0, "rot": 0, "footprint": {"w_mm": 6, "h_mm": 2}}
+        b = {"x": 17.0, "y": 10.0, "rot": 0, "footprint": {"w_mm": 6, "h_mm": 2}}
+        self.assertFalse(_obb_overlap(10, 10, 6, 2, 0, 17, 10, 6, 2, 0))
+        self.assertEqual(_component_dist(a, b, 0.2), 1.0)  # gap 17-13-3... = 1.0
+        # rotation 45° : même centre -> recouvrement
+        self.assertTrue(_obb_overlap(10, 10, 6, 2, 45, 10, 10, 6, 2, 0))
+        # croix à 45° écartée : pas de recouvrement
+        self.assertFalse(_obb_overlap(10, 10, 6, 2, 45, 20, 10, 6, 2, 0))
+
+    def test_drc_arbitrary_rotation_no_false_overlap(self):
+        # R1 tourné à 45° dont la AABB englobe C1, mais dont l'OBB ne la touche pas
+        state = make_state()
+        state.place("R1", 20, 20, rot=45, footprint={"w_mm": 8, "h_mm": 2})
+        state.place("C1", 24, 24, footprint={"w_mm": 1, "h_mm": 1})
+        violations = [v for v in run_drc(state) if v.rule == "component_clearance"]
+        self.assertEqual(violations, [])
+
+    def test_polygon_centroid(self):
+        from netgen_eda.board.geometry import polygon_centroid
+        square = [[0, 0], [10, 0], [10, 10], [0, 10]]
+        self.assertEqual(polygon_centroid(square), (5.0, 5.0))
+        # L : 60x60 moins le carré haut-droite 30x30 -> centroïde (25, 25)
+        L = [[0, 0], [60, 0], [60, 30], [30, 30], [30, 60], [0, 60]]
+        cx, cy = polygon_centroid(L)
+        self.assertAlmostEqual(cx, 25.0)
+        self.assertAlmostEqual(cy, 25.0)
+
+
+class TestEdgeConnectorAndStats(unittest.TestCase):
+    def test_preplace_edge_rectangle(self):
+        state = make_state(width_mm=100, height_mm=80)
+        state.preplace_edge("J1", t=0.25, footprint={"w_mm": 10, "h_mm": 4})
+        e = state.data["placement"]["J1"]
+        self.assertTrue(e["on_edge"])
+        self.assertTrue(e["locked"])
+        self.assertIn("J1", state.data["constraints"]["fixed_components"])
+        # t=0.25 du périmètre (360 mm) -> bord haut (y=0), x=90 ; normale sortante -90°
+        self.assertAlmostEqual(e["x"], 90.0)
+        self.assertAlmostEqual(e["y"], 0.0)
+        self.assertAlmostEqual(e["rot"] % 360, 270.0)
+        # le connecteur de bord chevauche le contour : pas de violation board_outline
+        self.assertEqual([v for v in run_drc(state) if v.rule == "board_outline"], [])
+
+    def test_preplace_edge_ring(self):
+        import math
+        C, R = 80.0, 76.0
+        ring = [[C + R, C],
+                {"arc": {"to": [C - R, C], "center": [C, C], "clockwise": True}},
+                {"arc": {"to": [C + R, C], "center": [C, C], "clockwise": True}}]
+        state = make_state(width_mm=160, height_mm=160)
+        state.set_outline(ring)
+        state.preplace_edge("J1", t=0.0, footprint={"w_mm": 11, "h_mm": 4})
+        e = state.data["placement"]["J1"]
+        self.assertAlmostEqual(e["x"], C + R, places=1)
+        self.assertAlmostEqual(e["y"], C, places=1)
+        self.assertAlmostEqual(abs(e["rot"]) % 360, 0.0, delta=3.0)  # normale ~ 0° (+x)
+        # un composant normal ne tient pas dans le trou : placé hors du cutout
+        state.add_cutout([[C + 56 * math.cos(2 * math.pi * k / 36), C + 56 * math.sin(2 * math.pi * k / 36)]
+                          for k in range(36)])
+        state.place("R1", C, C, footprint={"w_mm": 2, "h_mm": 1})  # au centre = dans le trou
+        viol = [v for v in run_drc(state) if v.rule in ("board_outline", "cutout_clearance")]
+        self.assertTrue(any(v.ref == "R1" for v in viol))
+
+    def test_outline_point_at_square(self):
+        from netgen_eda.board.geometry import outline_point_at
+        board = {"width_mm": 10.0, "height_mm": 10.0, "outline": None, "cutouts": []}
+        (x, y), n = outline_point_at(board, t=0.0)
+        self.assertEqual((x, y), (0.0, 0.0))
+        self.assertAlmostEqual(n, -90.0)  # bord haut, normale vers le haut (-y)
+        (x, y), n = outline_point_at(board, t=0.5)
+        self.assertEqual((x, y), (10.0, 10.0))  # coin bas-droite
+        self.assertAlmostEqual(n, 0.0)  # bord droit, normale +x
+        (x, y), n = outline_point_at(board, t=0.75)
+        self.assertEqual((x, y), (0.0, 10.0))  # bord bas en x=0
+        self.assertAlmostEqual(n, 90.0)
+
+    def test_placement_stats_ring(self):
+        import math
+        from netgen_eda.board.placement import placement_stats
+        C, R_OUT, R_IN = 80.0, 76.0, 56.0
+        ring = [[C + R_OUT, C],
+                {"arc": {"to": [C - R_OUT, C], "center": [C, C], "clockwise": True}},
+                {"arc": {"to": [C + R_OUT, C], "center": [C, C], "clockwise": True}}]
+        hole = [[C + R_IN * math.cos(2 * math.pi * k / 72), C + R_IN * math.sin(2 * math.pi * k / 72)]
+                for k in range(72)]
+        state = make_state(width_mm=160, height_mm=160)
+        state.set_outline(ring)
+        state.add_cutout(hole)
+        state.place("D1", C + 66, C, footprint={"w_mm": 5, "h_mm": 5})
+        s = placement_stats(state)
+        expected = math.pi * (R_OUT ** 2 - R_IN ** 2)
+        self.assertAlmostEqual(s["board_area_mm2"], expected, delta=expected * 0.1)
+        self.assertAlmostEqual(s["footprint_area_mm2"], 25.0)
+        self.assertAlmostEqual(s["density_pct"], 100.0 * 25.0 / s["board_area_mm2"])
+        self.assertEqual(s["n_components"], 1)
+        self.assertIsNone(s["min_component_gap_mm"])
+
+
 class TestRender(unittest.TestCase):
     def test_render_svg_contains_elements(self):
         from netgen_eda.board import render_svg

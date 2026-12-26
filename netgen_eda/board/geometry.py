@@ -100,6 +100,74 @@ def polygon_bbox(poly):
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def polygon_centroid(poly):
+    """Centroïde surfacique d'un polygone (formule du shoelace) ; repli sur la
+    moyenne des sommets si l'aire est nulle. Utilisé comme barycentre de départ
+    du placement automatique quand la carte a un contour complexe."""
+    n = len(poly)
+    if n == 0:
+        return 0.0, 0.0
+    a = cx = cy = 0.0
+    for i in range(n):
+        x0, y0 = poly[i]
+        x1, y1 = poly[(i + 1) % n]
+        cross = x0 * y1 - x1 * y0
+        a += cross
+        cx += (x0 + x1) * cross
+        cy += (y0 + y1) * cross
+    a *= 0.5
+    if abs(a) < _EPS:
+        return sum(p[0] for p in poly) / n, sum(p[1] for p in poly) / n
+    return cx / (6.0 * a), cy / (6.0 * a)
+
+
+def polygon_signed_area(poly):
+    """Aire signée (shoelace) : > 0 si le polygone est orienté anti-horaire."""
+    n = len(poly)
+    a = 0.0
+    for i in range(n):
+        x0, y0 = poly[i]
+        x1, y1 = poly[(i + 1) % n]
+        a += x0 * y1 - x1 * y0
+    return a / 2.0
+
+
+def outline_point_at(board, t=0.0, cutout=None):
+    """Point du contour à la fraction `t` (0..1) de son périmètre, avec la normale
+    sortante en degrés. `cutout=None` -> contour principal ; `cutout=i` -> découpe
+    interne n°i (la normale pointe alors vers l'intérieur de la découpe, là où
+    se pose un connecteur d'encoche)."""
+    if cutout is None:
+        poly = outline_polygon(board)
+        flip = False
+    else:
+        poly = cutout_polygons(board)[cutout]
+        flip = True
+    n = len(poly)
+    per = sum(math.hypot(poly[(i + 1) % n][0] - poly[i][0], poly[(i + 1) % n][1] - poly[i][1])
+              for i in range(n))
+    if per < _EPS:
+        raise ValueError("outline_point_at: périmètre nul")
+    d = (t % 1.0) * per
+    for i in range(n):
+        ax, ay = poly[i]
+        bx, by = poly[(i + 1) % n]
+        seg = math.hypot(bx - ax, by - ay)
+        if d <= seg or i == n - 1:
+            f = d / seg if seg > _EPS else 0.0
+            px, py = ax + (bx - ax) * f, ay + (by - ay) * f
+            dx, dy = bx - ax, by - ay
+            ln = math.hypot(dx, dy) or 1.0
+            nx, ny = dy / ln, -dx / ln  # à droite du sens de parcours
+            if polygon_signed_area(poly) < 0:
+                nx, ny = -nx, -ny
+            if flip:
+                nx, ny = -nx, -ny
+            return (px, py), math.degrees(math.atan2(ny, nx))
+        d -= seg
+    raise ValueError("outline_point_at: point non trouvé")
+
+
 def point_in_polygon(x, y, poly):
     """Ray casting ; un point sur le bord est considéré dedans."""
     n = len(poly)

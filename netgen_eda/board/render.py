@@ -1,4 +1,5 @@
 import html
+import math
 
 _LAYER_COLORS = {
     "top": "#d42a2a",
@@ -73,17 +74,18 @@ def render_svg(state, path=None, scale=5.0, show_keep_out=True):
                 f'fill="{_LAYER_COLORS["keepout"]}" fill-opacity="0.6"/>'
             )
     for pname, plane in sorted(state.data.get("planes", {}).items()):
-        from .planes import region_of
-        x0, y0, x1, y1 = region_of(plane, board)
+        from .planes import plane_region_polygon
+        poly = plane_region_polygon(plane, board)
         color = _LAYER_COLORS.get(plane.get("layer", "bottom"), "#888888")
+        d = "M" + " L".join(f"{px * scale:.1f} {py * scale:.1f}" for px, py in poly) + " Z"
+        cx = sum(p[0] for p in poly) / len(poly) * scale
+        cy = sum(p[1] for p in poly) / len(poly) * scale
         parts.append(
-            f'<rect x="{x0 * scale:.1f}" y="{y0 * scale:.1f}" '
-            f'width="{(x1 - x0) * scale:.1f}" height="{(y1 - y0) * scale:.1f}" '
-            f'fill="{color}" fill-opacity="0.15" stroke="{color}" stroke-width="0.5">'
-            f'<title>plan {html.escape(pname)} ({html.escape(plane["net"])}, {plane.get("layer", "bottom")})</title></rect>'
+            f'<path d="{d}" fill="{color}" fill-opacity="0.15" stroke="{color}" stroke-width="0.5">'
+            f'<title>plan {html.escape(pname)} ({html.escape(plane["net"])}, {plane.get("layer", "bottom")})</title></path>'
         )
         parts.append(
-            f'<text x="{((x0 + x1) / 2) * scale:.1f}" y="{((y0 + y1) / 2) * scale:.1f}" '
+            f'<text x="{cx:.1f}" y="{cy:.1f}" '
             f'font-size="{scale:.1f}" text-anchor="middle" fill="{color}" fill-opacity="0.7">'
             f'{html.escape(pname)}</text>'
         )
@@ -111,8 +113,14 @@ def render_svg(state, path=None, scale=5.0, show_keep_out=True):
     for ref, entry in state.data["placement"].items():
         fp = entry.get("footprint") or {}
         fw, fh = float(fp.get("w_mm", 2.0)), float(fp.get("h_mm", 2.0))
-        if float(entry.get("rot", 0)) % 180 != 0:
-            fw, fh = fh, fw
+        rot = float(entry.get("rot", 0)) % 360
+        if rot % 90 == 0:
+            if rot % 180 != 0:
+                fw, fh = fh, fw
+        elif rot != 0:
+            r = math.radians(rot)
+            c, s = abs(math.cos(r)), abs(math.sin(r))
+            fw, fh = fw * c + fh * s, fw * s + fh * c
         x, y = float(entry["x"]) * scale - fw * scale / 2, float(entry["y"]) * scale - fh * scale / 2
         parts.append(
             f'<rect x="{x:.1f}" y="{y:.1f}" width="{fw * scale:.1f}" height="{fh * scale:.1f}" '

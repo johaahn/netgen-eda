@@ -40,7 +40,7 @@ def _plane_draws(state, apertures, layer):
     """Dessine les plans de `layer` : région en polarité dark, anti-pads
     (zones de clearance) en polarité clear -> vrais trous dans le cuivre."""
     from .drc import layer_index, layer_order, sync_plane_antipads
-    from .planes import region_of
+    from .planes import plane_region_polygon
     sync_plane_antipads(state)
     body = []
     order = layer_order(state)
@@ -49,14 +49,13 @@ def _plane_draws(state, apertures, layer):
         plane = state.data["planes"][pname]
         if plane["layer"] != layer:
             continue
-        x0, y0, x1, y1 = region_of(plane, board)
+        poly = plane_region_polygon(plane, board)
         body.append("%LPD*%")
         body.append("G36*")
-        body.append(f"X{_coord(x0)}Y{_coord(y0)}D02*")
-        body.append(f"X{_coord(x1)}Y{_coord(y0)}D01*")
-        body.append(f"X{_coord(x1)}Y{_coord(y1)}D01*")
-        body.append(f"X{_coord(x0)}Y{_coord(y1)}D01*")
-        body.append(f"X{_coord(x0)}Y{_coord(y0)}D01*")
+        body.append(f"X{_coord(poly[0][0])}Y{_coord(poly[0][1])}D02*")
+        for (px, py) in poly[1:]:
+            body.append(f"X{_coord(px)}Y{_coord(py)}D01*")
+        body.append(f"X{_coord(poly[0][0])}Y{_coord(poly[0][1])}D01*")
         body.append("G37*")
         if plane.get("antipads"):
             body.append("%LPC*%")
