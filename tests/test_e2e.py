@@ -1753,6 +1753,23 @@ class TestSvgLogoE2E(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(d, "F.Mask.gbr")))
 
 
+
+def run_example(testcase, script, net, ok_msg, env_extra=None, timeout=300):
+    import subprocess
+    repo = os.path.join(os.path.dirname(__file__), "..")
+    for mode in ("upstream", "auto"):
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join([repo, os.path.join(repo, "examples")]))
+            if env_extra:
+                env.update(env_extra)
+            env["LAYOUT"] = mode
+            r = subprocess.run([sys.executable, os.path.join(repo, "examples", script)],
+                               cwd=d, env=env, capture_output=True, text=True, timeout=timeout)
+            testcase.assertEqual(r.returncode, 0, f"{script} LAYOUT={mode}: " + r.stderr[-2000:])
+            testcase.assertIn(ok_msg, r.stdout)
+            testcase.assertIn(f"Placement: {mode}", r.stdout)
+            testcase.assertTrue(os.path.exists(os.path.join(d, net)))
+
 class TestExampleUsbArm(unittest.TestCase):
     """Exemple usb_arm.py (équivalent fonctionnel Tomu) : schéma + netlist + placement.
 
@@ -1776,6 +1793,9 @@ class TestExampleUsbArm(unittest.TestCase):
             with open(os.path.join(d, "usb_arm.net")) as f:
                 self.assertIn("U1", f.read())
 
+    def test_usb_arm_auto_layout(self):
+        run_example(self, "usb_arm.py", "usb_arm.net", "OK: netlist + routage + gerber générés")
+
 
 class TestExampleOpenESC(unittest.TestCase):
     """Exemple openesc_20x20.py (équivalent OpenDrone-hw/OpenESC-20x20, CERN-OHL-S-2.0)."""
@@ -1797,6 +1817,9 @@ class TestExampleOpenESC(unittest.TestCase):
             self.assertIn("U1", content)
             for net in ("+BATT", "MotorA", "GHA", "CURR", "+3V3"):
                 self.assertIn(net, content)
+
+    def test_openesc_auto_layout(self):
+        run_example(self, "openesc_20x20.py", "openesc_20x20.net", "OK: netlist + routage générés")
 
 
 class TestExampleJetsonNano(unittest.TestCase):
@@ -1826,3 +1849,7 @@ class TestExampleJetsonNano(unittest.TestCase):
             for net in ("ENET_TRD0_P", "PCIE0_TX0_P", "TMDS_D0_P", "CSI_A_D0_P",
                         "CSI_B_D1_N", "OTG_USB_D_P", "UART1_TX", "CANH", "5V0_SYS"):
                 self.assertIn(f"'/{net}'", content)
+
+    def test_jetson_auto_layout(self):
+        run_example(self, "jetson_nano_baseboard.py", "jetson_nano_baseboard.net",
+                          "OK: netlist + routage générés", timeout=400)

@@ -729,7 +729,7 @@ def run_drc(state, expected_nets=None):
 
     placement = state.data["placement"]
     bboxes = {ref: _bbox(entry) for ref, entry in placement.items()}
-    _grid_drc = drc_placement_from_grid(state, clearance)
+    _grid_drc = drc_placement_from_grid(state, float(board.get("component_clearance_mm", clearance)))
 
     # contour de carte + zones interdites
     for ref, entry in placement.items():

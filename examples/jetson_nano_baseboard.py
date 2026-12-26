@@ -777,12 +777,24 @@ for _x, _y in ((4, 4), (96, 4), (4, 51), (96, 51)):
 
 # ---------- 3. Placement (routage EN STANDBY, autre PR sur le routeur) ----------
 
-# ---------- 3b. Placement identique au .kicad_pcb amont (empreintes reelles) ----------
-for _v in list(globals()):
-    if _v in UPSTREAM_POS and not _v.startswith("_"):
-        _x, _y, _r, _l = UPSTREAM_POS[_v]
-        ng.place(globals()[_v], _x, _y, rot=_r, layer=_l, footprint=UPSTREAM_FPS[_v],
-                 on_edge=(_v != "J8"))  # connecteurs de bord (sauf M.2 interne)
+# ---------- 3b. Placement : LAYOUT = "upstream" (defaut) ou "auto" ----------
+# upstream : positions/empreintes reelles du .kicad_pcb amont
+# auto     : connecteurs en bord (preplace_edge) + auto_place pour le reste
+LAYOUT = os.environ.get("LAYOUT", "upstream")
+if LAYOUT == "auto":
+    _edge = {"J15": (50, 6), "J1": (99, 45), "J2": (99, 30), "J3": (99, 18),
+             "J6": (30, 2), "J7": (60, 2), "J8": (50, 52), "J5": (14, 54),
+             "J9": (26, 54), "J11": (38, 54), "J13": (10, 30), "J14": (10, 20)}
+    for _v, _near in _edge.items():
+        ng.preplace_edge(globals()[_v], near=_near, footprint=UPSTREAM_FPS[_v])
+    ng.auto_place()
+else:
+    for _v in list(globals()):
+        if _v in UPSTREAM_POS and not _v.startswith("_"):
+            _x, _y, _r, _l = UPSTREAM_POS[_v]
+            ng.place(globals()[_v], _x, _y, rot=_r, layer=_l, footprint=UPSTREAM_FPS[_v],
+                     on_edge=(_v != "J8"))  # connecteurs de bord (sauf M.2 interne)
+print("Placement:", LAYOUT)
 
 # ---------- 4. Routage : EN STANDBY ----------
 # Placement : connecteurs verrouillés en bord de carte, le reste en auto_place

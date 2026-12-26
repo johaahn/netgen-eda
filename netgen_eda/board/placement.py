@@ -213,7 +213,7 @@ def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
     # sur le bord intérieur d'un anneau). Tous les points valides sont collectés puis
     # échantillonnés uniformément : sinon le balayage ligne par ligne tronqué ne retiendrait
     # qu'un seul côté de la carte (ex. un secteur d'anneau) ; repli en spirale dorée si besoin.
-    from .geometry import inside_board
+    from .geometry import inside_board, npth_circle_obstacles
     step = max(grid_mm * 8, 4.0)
     lattice = []
     yy = step / 2
@@ -236,6 +236,8 @@ def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
     sizes = {r: _size_of(footprints, r) for r in refs}
     payload = {
         "width": w_board, "height": h_board, "grid": grid_mm, "clearance": clearance,
+        "npth_circles": [[cx, cy, r + clearance] for hole in board.get("npth") or []
+                         for cx, cy, r in npth_circle_obstacles(hole, step_mm=grid_mm)],
         "refs": refs, "fixed": sorted(fixed),
         "sizes": [sizes[r] for r in refs],
         "neighbors": [sorted(idx[o] for o in neighbors[r] if o in idx) for r in refs],
@@ -261,6 +263,9 @@ def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
         if ref in fixed and ref in state.data["placement"]:
             continue
         x, y = pos[ref]
+        # snap sur la grille commune (pads alignés, no-go DRC pad_grid_alignment)
+        _g = board_grid_mm(board) or grid_mm or 0.05
+        x, y = round(x / _g) * _g, round(y / _g) * _g
         fp = (footprints or {}).get(ref)
         state.place(ref, x, y, rot=init_rot.get(ref, 0), footprint=fp)
         placed[ref] = (x, y, init_rot.get(ref, 0))

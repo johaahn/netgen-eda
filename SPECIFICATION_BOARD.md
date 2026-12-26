@@ -171,6 +171,11 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
     amont, nets +BATT/+12V/+3V3/MotorA..C/GHA..GLC/CURR, **courants par net**
     (+BATT 20 A, phases 10 A -> largeur de piste IPC-2221 et vias DRC)) ;
     **routage en standby** ;
+  - Chaque exemple supporte deux placements via `LAYOUT=upstream|auto`
+    (variable d'environnement) : `upstream` = positions/empreintes réelles du
+    projet KiCad amont, `auto` = connecteurs en `preplace_edge` + `auto_place`
+    (qui snappe sur la grille, respecte les NPTH et la marge de bord). Les
+    tests e2e exécutent les deux modes ;
   - `TestExampleUsbArm` : `examples/usb_arm.py` (équivalent fonctionnel Tomu :
     EFM32GG990 + micro-USB + LDO 3,3 V + quartz 32,768 kHz + bouton + LED,
     2 couches, plan GND bottom) — schéma/netlist/placement vérifiés en subprocess ;

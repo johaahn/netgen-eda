@@ -654,6 +654,7 @@ struct PlacePayload {
     #[serde(default)] rots: Vec<f64>,      // rotation initiale (degrés) par ref
     #[serde(default)] outline: Vec<(f64, f64)>,   // contour aplati ; vide = rectangle width×height
     #[serde(default)] cutouts: Vec<Vec<(f64, f64)>>, // découpes internes (polygones absolus)
+    #[serde(default)] npth_circles: Vec<(f64, f64, f64)>, // trous NPTH (x,y,rayon+clearance) : interdits au placement
     iterations: usize,
 }
 
@@ -788,7 +789,9 @@ fn auto_place(payload: &str) -> PyResult<String> {
     let rect_contains = |i: usize, x: f64, y: f64, rot: f64| {
         let (hw, hh) = aabb_half(i, rot);
         if p.outline.is_empty() {
-            return x >= hw && x <= p.width - hw && y >= hh && y <= p.height - hh;
+            // marge de clearance au bord (cohérent avec le DRC board_outline grille)
+            return x >= hw + p.clearance && x <= p.width - hw - p.clearance
+                && y >= hh + p.clearance && y <= p.height - hh - p.clearance;
         }
         // les 8 points remarquables de la AABB (4 coins + 4 milieux d'arêtes) doivent
         // être dans le contour, et hors des découpes avec au moins `clearance` de marge
@@ -800,6 +803,9 @@ fn auto_place(payload: &str) -> PyResult<String> {
                 point_in_poly(cx, cy, &p.outline)
                     && p.cutouts.iter().all(|cut| {
                         !point_in_poly(cx, cy, cut) && dist_point_poly(cx, cy, cut) >= p.clearance
+                    })
+                    && p.npth_circles.iter().all(|&(nx, ny, nr)| {
+                        ((cx - nx).powi(2) + (cy - ny).powi(2)).sqrt() >= nr
                     })
             })
     };
