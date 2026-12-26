@@ -755,3 +755,83 @@ class TestLibWriteE2E(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestObjectAttributesE2E(unittest.TestCase):
+    """E2E : attributs posés sur les OBJETS (net.current_a, comp.max_current_a)
+    -> synchronisés dans l'état -> vérifiés par le DRC via check()."""
+
+    def test_net_and_component_current_attrs(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board.project import BoardProject
+        from netgen_eda.board import width_for_current_amps
+        from userlib.parts import Resistor0603_10k
+        sch = new_schematic("attr_test")
+        R1 = Resistor0603_10k(value="10k")
+        R2 = Resistor0603_10k(value="10k")
+        sig = sch.net("SIG")
+        gnd = sch.net("GND")
+        R1.pin1 = sig
+        R1.pin2 = gnd
+        R2.pin1 = sig
+        R2.pin2 = gnd
+
+        # attributs sur les objets, pas de strings côté carte
+        sig.current_a = 5.0
+        R1.max_current_a = 2.0  # somme des courants des nets des broches > 2 A -> violation
+
+        p = BoardProject(sch)
+        p.state.set_board(40, 20, layers=2, ipc_class="2")
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": R1.pin1, "x": -2, "y": 0, "size_mm": 1.0},
+            {"net": R1.pin2, "x": 2, "y": 0, "size_mm": 1.0}]}
+        p.place("R1", 10, 10, footprint=fp)
+        p.place("R2", 30, 10, footprint=fp)
+        w_req = width_for_current_amps(5.0)
+        p.route_net("SIG", segments=[{"from": [8, 10], "to": [28, 10], "layer": "top",
+                                      "width_mm": w_req / 2}])  # trop étroit pour 5 A
+        v = p.check()  # check() synchronise les attributs objets -> état -> DRC
+        rules = {x.rule for x in v}
+        self.assertIn("trace_ampacity", rules)       # net.current_a = 5 A
+        self.assertIn("component_current", rules)      # R1.max_current_a = 2 A
+        # l'attribut est bien sur l'objet
+        self.assertEqual(sig.current_a, 5.0)
+        # net_options(net_obj, current_a=...) pose aussi l'attribut
+        gnd2 = sch.net("GND2")
+        p.net_options(gnd2, current_a=1.0)
+        self.assertEqual(gnd2.current_a, 1.0)
+        self.assertEqual(p.state.data["rules"]["net_options"]["GND2"]["current_a"], 1.0)
+
+    def test_net_current_attr_clean(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board.project import BoardProject
+        from netgen_eda.board import width_for_current_amps
+        from userlib.parts import Resistor0603_10k
+        sch = new_schematic("attr_ok")
+        R1 = Resistor0603_10k(value="10k")
+        R2 = Resistor0603_10k(value="10k")
+        sig = sch.net("SIG")
+        gnd = sch.net("GND")
+        R1.pin1 = sig
+        R1.pin2 = gnd
+        R2.pin1 = sig
+        R2.pin2 = gnd
+        sig.current_a = 1.0
+        p = BoardProject(sch)
+        p.state.set_board(40, 20, layers=2, ipc_class="2")
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": R1.pin1, "x": -2, "y": 0, "size_mm": 1.0},
+            {"net": R1.pin2, "x": 2, "y": 0, "size_mm": 1.0}]}
+        p.place("R1", 10, 10, footprint=fp)
+        p.place("R2", 30, 10, footprint=fp)
+        p.route_net("SIG", segments=[{"from": [8, 10], "to": [28, 10], "layer": "top",
+                                      "width_mm": width_for_current_amps(1.0) + 0.2}])
+        v = p.check()
+        self.assertFalse(any(x.rule in ("trace_ampacity", "component_current") for x in v),
+                         [str(x) for x in v])
+
+
+if __name__ == "__main__":
+    unittest.main()

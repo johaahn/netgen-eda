@@ -366,3 +366,16 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
 - `ng.width_for_current_amps(i, delta_t_c=10, internal=False, t_mm=0.035)` :
   largeur minimale (mm) pour un courant donné.
 - Tests : `TestTraceCurrent` (formule, DRC, undo, couche interne).
+
+## 26. Attributs sur les objets (pas de strings côté carte)
+
+- `net.current_a = 5.0` (objet `Net`) : courant max du net -> DRC `trace_ampacity`.
+- `comp.max_current_a = 2.0` (objet `Component`) : somme des `current_a` des nets de
+  ses broches -> DRC `component_current`.
+- `brd.net_options(net_obj, current_a=...)` accepte l'objet (Net/PinRef) et pose
+  aussi l'attribut sur l'objet.
+- `BoardProject.check()`/`gerber()` synchronisent les attributs objets dans l'état
+  (`_sync_object_attrs`) avant le DRC — aucun string nécessaire côté carte.
+- Côté `BoardState` (JSON), les méthodes gardent les noms de nets (source de
+  vérité sérialisable) ; la couche `BoardProject`/DSL résout les objets.
+- E2E : `tests/test_e2e.py::TestObjectAttributesE2E`.

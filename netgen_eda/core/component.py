@@ -17,6 +17,7 @@ class Component:
         object.__setattr__(self, "mounted", mounted)
         object.__setattr__(self, "current_ma", current_ma)
         object.__setattr__(self, "current_ma_max", current_ma_max)
+        object.__setattr__(self, "max_current_a", None)  # somme des courants des nets des broches -> DRC component_current
         object.__setattr__(self, "designator", None)
         from .schematic import current_schematic
         current_schematic().add(self)
