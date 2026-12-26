@@ -323,3 +323,12 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
 - `tests/validate_with_kicad.sh <lib.kicad_sym> [lib.pretty]` : validation par
   le vrai KiCad headless (`kicad-cli sym export svg` / `fp export svg`) quand
   kicad-cli est installé (CI), sinon sortie 0 avec avertissement.
+
+## 23. Rapport piste par piste (`trace_report`)
+
+- `ng.trace_report()` / `trace_report(state)` : liste d'un dict par segment routé,
+  triée par net : `net`, `layer`, `from`, `to`, `width_mm`, `length_mm`,
+  `clearance_min_mm` (distance min vers le cuivre d'un autre net sur la même
+  couche, largeurs déduites ; `None` si aucun voisin étranger sur la couche).
+- Usage : audit rapide d'une carte (longueurs, largeurs, marges) depuis le JSON
+  d'état, sans re-parzer les Gerber.

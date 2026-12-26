@@ -301,6 +301,10 @@ class BoardProject:
         from .ipc2581 import write_ipc2581
         return write_ipc2581(self.state, path)
 
+    def trace_report(self):
+        from .drc import trace_report
+        return trace_report(self.state)
+
 
 def project(schematic, path="board_state.json", **board_kwargs):
     return BoardProject(schematic, path=path, **board_kwargs)
