@@ -22,9 +22,9 @@ class Footprint:
         self.pads = []
 
     def pad(self, number, net=None, x=0.0, y=0.0, size_mm=None,
-            shape="circle", w_mm=None, h_mm=None):
+            shape="circle", w_mm=None, h_mm=None, drill_mm=None):
         """Ajoute un pad (chaînable). Rond : `size_mm` ; rectangulaire :
-        `shape="rect", w_mm=..., h_mm=...`."""
+        `shape="rect", w_mm=..., h_mm=...`. `drill_mm` = pad traversant (THT)."""
         if shape == "circle":
             if size_mm is None:
                 size_mm = 1.0
@@ -40,6 +40,10 @@ class Footprint:
                    "w_mm": float(w_mm), "h_mm": float(h_mm)}
         else:
             raise ValueError(f"Footprint.pad: shape inconnu {shape!r} (circle|rect)")
+        if drill_mm is not None:
+            if float(drill_mm) <= 0 or float(drill_mm) >= pad.get("size_mm", pad.get("w_mm", 1.0)):
+                raise ValueError("Footprint.pad: 0 < drill_mm < diamètre du pad requis")
+            pad["drill_mm"] = float(drill_mm)
         self.pads.append(pad)
         return self
 

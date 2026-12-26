@@ -290,3 +290,36 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
   en aperture `R` (flash), IPC-2581 en pad avec `w_mm`/`h_mm` implicites.
 - E2E : `tests/test_e2e.py::TestFootprintDSLE2E` (footprints DSL -> routage ->
   DRC clean -> Gerber re-parsé : flashs ronds/rect + drill.drl).
+
+## 22. Librairies utilisateur en Python, exportables KiCad (ouvrables dans KiCad 8)
+
+- `lib = ng.lib("mylib")` ; `lib.add("Resistor0603", ref="R", value="Resistor",
+  footprint="Resistor_SMD:R_0603_1608Metric", pins=[("1", "~", "passive"), ...])`
+  ; `fp=ng.footprint(...)` (builder §21) pour embarquer l'empreinte ;
+  `lib.save("mylib.kicad_sym", pretty_dir="mylib.pretty")`.
+- Le `.kicad_sym` écrit est un **KiCad 8 complet** (version 20231120, generator,
+  unité graphique `*_0_1` avec rectangle, propriétés Reference/Value/Footprint/
+  Datasheet/Description, broches `pin <type> line (at …) (length …) (name …)
+  (number …)`) : ouvrable dans KiCad ET relisable par `kcadlib(...).get(...)`
+  (round-trip testé). Types électriques mappés (passive/input/output/power_in/
+  no_connect…).
+- Le `.kicad_mod` (version 20221018, `attr smd|through_hole`, pads circle/rect,
+  `(drill …)` pour les pads THT, courtyard `fp_rect`) est lisible par KiCad et
+  par `load_kicad_mod()`.
+- `Footprint.pad(..., drill_mm=...)` : pad traversant ; les perçages THT des
+  composants sont ajoutés aux outils `PLATED` de `drill.drl`.
+- E2E : `tests/test_e2e.py::TestLibWriteE2E` (lib Python -> fichiers KiCad ->
+  relecture -> placement/routage -> Gerber re-parsé).
+
+### 22.1 Validation de compatibilité avec les outils KiCad existants
+
+- `tests/test_kicad_compat.py` : valide les fichiers écrits par `ng.lib().save()`
+  avec, au premier disponible : **kicad-library-tools** (officiel,
+  gitlab.com/kicad/libraries/kicad-library-tools, chemin via `KICAD_LIBRARY_TOOLS`),
+  **KiCadFiles** (`pip install kicadfiles`, `KicadSymbolLib.from_file(...)` +
+  round-trip `save_to_file`), **kiutils** (`pip install kiutils`,
+  `SymbolLib().from_file(...)`). Chaque backend est skippé proprement s'il
+  n'est pas installé.
+- `tests/validate_with_kicad.sh <lib.kicad_sym> [lib.pretty]` : validation par
+  le vrai KiCad headless (`kicad-cli sym export svg` / `fp export svg`) quand
+  kicad-cli est installé (CI), sinon sortie 0 avec avertissement.

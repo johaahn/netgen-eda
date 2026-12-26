@@ -1280,3 +1280,94 @@ class TestFootprintDSL(unittest.TestCase):
         self.assertIn("R,1.600000X0.800000", top)  # aperture rect
         self.assertIn("C,1.000000", top)          # aperture ronde
         self.assertEqual(top.count("D03*"), 2)     # 2 flashs de pads
+
+
+class TestKicadWrite(unittest.TestCase):
+    def _lib(self):
+        from netgen_eda.board import lib, footprint
+        l = lib("mylib")
+        l.add("Resistor0603", ref="R", value="Resistor",
+              footprint="Resistor_SMD:R_0603_1608Metric",
+              pins=[("1", "~", "passive"), ("2", "~", "passive")])
+        l.add("MyConn", ref="J",
+              pins=[("1", "SIG", "passive"), ("2", "GND", "power_in"), ("3", "NC", "nc")],
+              fp=footprint(8, 8).pad("1", x=0, y=-3, size_mm=1.6, drill_mm=1.0)
+                            .pad("2", x=0, y=0, shape="rect", w_mm=2.0, h_mm=1.0)
+                            .pad("3", x=0, y=3, size_mm=1.6, drill_mm=1.0))
+        return l
+
+    def test_sym_structure_kicad8(self):
+        from netgen_eda.board.kicad_write import write_kicad_sym
+        from netgen_eda.board.kicad_lib import parse_sexpr, _find_all, _find
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "mylib.kicad_sym")
+            write_kicad_sym(self._lib().symbols, path)
+            tree = parse_sexpr(open(path, encoding="utf-8").read())
+        self.assertEqual(str(_find(tree, "version")[1]), "20231120")
+        self.assertIsNotNone(_find(tree, "generator"))
+        syms = _find_all(tree, "symbol")
+        names = [str(s[1]).strip('"') for s in syms if isinstance(s[1], str)]
+        self.assertIn("Resistor0603", names)
+        self.assertIn("MyConn", names)
+        conn = next(s for s in syms if str(s[1]).strip('"') == "MyConn")
+        props = {str(p[1]).strip('"'): str(p[2]).strip('"') for p in _find_all(conn, "property")}
+        self.assertEqual(props["Reference"], "J")
+        self.assertEqual(props["Footprint"], "mylib:MyConn")
+        pins = _find_all(conn, "pin")
+        self.assertEqual(len(pins), 3)
+        elec = [str(p[1]) for p in pins]
+        self.assertEqual(elec, ["passive", "power_in", "no_connect"])
+        self.assertIsNotNone(_find(pins[0], "name"))
+        self.assertIsNotNone(_find(pins[0], "number"))
+        self.assertIsNotNone(_find(pins[0], "at"))
+        self.assertIsNotNone(_find(pins[0], "length"))
+        unit = next(u for u in _find_all(conn, "symbol")
+                    if str(u[1]).strip('"').endswith("_0_1"))
+        self.assertIsNotNone(_find(unit, "rectangle"))  # unité graphique
+
+    def test_roundtrip_with_kcadlib(self):
+        from netgen_eda.board import kcadlib
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "mylib.kicad_sym")
+            self._lib().save(path)
+            lib2 = kcadlib(path)
+            self.assertIn("Resistor0603", lib2.symbols())
+            R = lib2.get("Resistor0603", value="10k")
+            self.assertEqual(R.ref_prefix, "R")
+            self.assertEqual(R.footprint, "Resistor_SMD:R_0603_1608Metric")
+            self.assertEqual(sorted(io.number for io in R._ios.values()), ["1", "2"])
+            J = lib2.get("MyConn")
+            self.assertEqual(J.footprint, "mylib:MyConn")
+
+    def test_kicad_mod_structure_and_roundtrip(self):
+        from netgen_eda.board.kicad_write import write_kicad_mod
+        from netgen_eda.board.kicad_lib import parse_sexpr, load_kicad_mod, _find_all, _find
+        from netgen_eda.board import footprint
+        fp = footprint(8, 8).pad("1", x=0, y=-3, size_mm=1.6, drill_mm=1.0) \
+                          .pad("2", x=0, y=0, shape="rect", w_mm=2.0, h_mm=1.0)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "MyConn.kicad_mod")
+            write_kicad_mod(fp, "MyConn", path)
+            tree = parse_sexpr(open(path, encoding="utf-8").read())
+            self.assertEqual(str(_find(tree, "version")[1]), "20221018")
+            pads = _find_all(tree, "pad")
+            self.assertEqual(len(pads), 2)
+            self.assertEqual(str(pads[0][2]).strip('"'), "thru_hole")
+            self.assertIsNotNone(_find(pads[0], "drill"))
+            self.assertEqual(str(pads[1][3]).strip('"'), "rect")
+            self.assertIsNotNone(_find_all(tree, "fp_rect"))  # courtyard
+            loaded = load_kicad_mod(path)
+        self.assertAlmostEqual(loaded["w_mm"], 8.5)  # encombrement lu depuis le courtyard
+        self.assertEqual(len(loaded["pads"]), 2)
+
+    def test_tht_pad_drill_in_drill_file(self):
+        from netgen_eda.board import lib, footprint, write_gerber
+        state = make_state(width_mm=30, height_mm=20)
+        fp = footprint(8, 4).pad("1", x=-2, size_mm=1.6, drill_mm=1.0).pad("2", x=2, size_mm=1.6, drill_mm=1.0)
+        state.place("J1", 15, 10, footprint=fp)
+        with tempfile.TemporaryDirectory() as d:
+            write_gerber(state, d, check=False)
+            drill = open(os.path.join(d, "drill.drl"), encoding="utf-8").read()
+        self.assertIn(";TYPE=PLATED", drill)
+        self.assertIn("C1.000", drill)
+        self.assertIn("X13.0000Y10.0000", drill)
