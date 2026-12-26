@@ -2,6 +2,22 @@
 
 Règles de travail pour toute conception de schéma avec cette librairie (spec : `SPECIFICATION.md`).
 
+
+╔══════════════════════════════════════════════════════════════╗
+║  RÈGLE D'OR — LA GRILLE S'ALIGNE SUR LE PAS MIN DES PADS    ║
+║                                                              ║
+║  grid_routage = diviseur de la grille des pads               ║
+║                 ET ≤ pitch_min(composants) / 2                 ║
+║  pitch = distance centre-à-centre min entre pads d'une       ║
+║  même empreinte.                                              ║
+║                                                              ║
+║  • rotations = multiples de 90° uniquement                   ║
+║  • pads sur la grille (check DRC `pad_grid_alignment`)     ║
+║  • composant au pas incompatible → REMPLACÉ, pads jamais     ║
+║    modifiés (fixés par l'empreinte)                           ║
+║  • on ne change JAMAIS la grille à la main                    ║
+╚══════════════════════════════════════════════════════════════╝
+
 ## 0. RÈGLE D'OR — Grille = pas minimum des composants
 
 > **La grille de routage s'aligne sur le pas (pitch) minimum des pads des composants
