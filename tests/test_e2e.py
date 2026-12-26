@@ -1333,3 +1333,54 @@ class TestSvgLogoE2E(unittest.TestCase):
             self.assertIn("G37*", silk)
             self.assertTrue(os.path.exists(os.path.join(d, "bom.csv")))
             self.assertTrue(os.path.exists(os.path.join(d, "F.Mask.gbr")))
+
+
+class TestExampleUsbArm(unittest.TestCase):
+    """Exemple usb_arm.py (équivalent fonctionnel Tomu) : schéma + netlist + placement.
+
+    Le routage est en standby (autre PR sur le routeur) : on vérifie que le
+    script tourne et génère la netlist.
+    """
+
+    def test_usb_arm_script(self):
+        import subprocess
+        repo = os.path.join(os.path.dirname(__file__), "..")
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join([repo, os.path.join(repo, "examples")]))
+            r = subprocess.run(
+                [sys.executable, os.path.join(repo, "examples", "usb_arm.py")],
+                cwd=d, env=env, capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+            self.assertIn("OK: netlist généré (routage en standby)", r.stdout)
+            self.assertTrue(os.path.exists(os.path.join(d, "usb_arm.net")))
+            with open(os.path.join(d, "usb_arm.net")) as f:
+                self.assertIn("U1", f.read())
+
+
+class TestExampleJetsonNano(unittest.TestCase):
+    """Exemple jetson_nano_baseboard.py (équivalent antmicro/jetson-nano-baseboard).
+
+    Routage en standby : on vérifie schéma + netlist + placement en subprocess.
+    """
+
+    def test_jetson_nano_baseboard_script(self):
+        import subprocess
+        repo = os.path.join(os.path.dirname(__file__), "..")
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, PYTHONPATH=os.pathsep.join([repo, os.path.join(repo, "examples")]))
+            r = subprocess.run(
+                [sys.executable, os.path.join(repo, "examples", "jetson_nano_baseboard.py")],
+                cwd=d, env=env, capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+            self.assertIn("OK: netlist généré (routage en standby)", r.stdout)
+            net = os.path.join(d, "jetson_nano_baseboard.net")
+            self.assertTrue(os.path.exists(net))
+            with open(net) as f:
+                content = f.read()
+            self.assertIn("J1", content)   # SO-DIMM SoM (TE 2309413-1)
+            self.assertIn("U1", content)   # EEPROM AT24CS01
+            for net in ("ENET_TRD0_P", "PCIE0_TX0_P", "TMDS_D0_P", "CSI_A_D0_P",
+                        "CSI_B_D1_N", "OTG_USB_D_P", "UART1_TX", "CANH", "5V0_SYS"):
+                self.assertIn(f"'/{net}'", content)
