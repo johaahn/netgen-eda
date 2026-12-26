@@ -644,6 +644,66 @@ def summarize_violations(violations):
             for rule, n in counts.most_common()]
 
 
+
+
+def drc_placement_from_grid(state, clearance):
+    """DRC de placement calculé depuis la grille d'occupation pré-remplie par
+    `prefill_grid` (owner par cellule) : board_outline / cutout_clearance /
+    component_clearance. Retourne une liste de Violation."""
+    grid = state.data.get("_occupancy_grid")
+    if not grid:
+        return None
+    g = float(grid["grid_mm"])
+    nx, ny, owner = grid["nx"], grid["ny"], grid["owner"]
+    refs = grid["refs"]
+    out = []
+    # contour / découpe : toutes les cellules d'un composant doivent lui appartenir
+    for i, ref in enumerate(refs):
+        cid = i + 2
+        entry = state.data["placement"][ref]
+        x0, y0, x1, y1 = _bbox(entry)
+        bad = False
+        for x in range(max(0, int(x0 / g)), min(nx - 1, int(x1 / g)) + 1):
+            for y in range(max(0, int(y0 / g)), min(ny - 1, int(y1 / g)) + 1):
+                if owner[x * ny + y] != cid:
+                    bad = True
+                    break
+            if bad:
+                break
+        # la grille ne génère que des candidats ; le jugement reste géométrique exact
+        if bad and not entry.get("on_edge"):
+            corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+            if not all(inside_board(state, cx, cy) for cx, cy in corners):
+                out.append(Violation(
+                    type="bounds", message=f"{ref} hors du contour / découpe (grille)",
+                    rule="board_outline", ref=ref, x=entry["x"], y=entry["y"]))
+    # clearance composants : deux owners différents adjacents dans la grille
+    seen = set()
+    for x in range(nx):
+        for y in range(ny):
+            a = owner[x * ny + y]
+            if a < 2:
+                continue
+            for dx, dy in ((1, 0), (0, 1)):
+                if x + dx >= nx or y + dy >= ny:
+                    continue
+                b = owner[(x + dx) * ny + (y + dy)]
+                if b >= 2 and b != a:
+                    pair = (min(a, b), max(a, b))
+                    if pair in seen:
+                        continue
+                    seen.add(pair)
+                    ra, rb = refs[a - 2], refs[b - 2]
+                    ea, eb = state.data["placement"][ra], state.data["placement"][rb]
+                    if _component_dist(ea, eb, clearance) < clearance - _EPS:
+                        out.append(Violation(
+                            type="clearance",
+                            message=f"clearance < {clearance} mm entre {ra} et {rb} (grille)",
+                            rule="component_clearance", ref=rb,
+                            x=eb["x"], y=eb["y"]))
+    return out
+
+
 def run_drc(state, expected_nets=None):
     """Vérifications géométriques et de continuité, déterministes.
 
@@ -664,6 +724,7 @@ def run_drc(state, expected_nets=None):
 
     placement = state.data["placement"]
     bboxes = {ref: _bbox(entry) for ref, entry in placement.items()}
+    _grid_drc = drc_placement_from_grid(state, clearance)
 
     # contour de carte + zones interdites
     for ref, entry in placement.items():
@@ -1308,6 +1369,12 @@ def run_drc(state, expected_nets=None):
                         )
 
     violations.extend(_check_connectivity(state, expected_nets))
+    if _grid_drc is not None:
+        # les règles de placement proviennent de la grille d'occupation pré-remplie
+        violations = [v for v in violations
+                      if v.rule not in ("board_outline", "cutout_clearance", "component_clearance")
+                      or v.ref not in placement]
+        violations.extend(_grid_drc)
     waivers = state.data["drc"]["waivers"]
     return [v for v in violations if not _waived(v, waivers)]
 

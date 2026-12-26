@@ -115,6 +115,9 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
         "soft_segs": soft_segs, "history": [list(h) for h in (history or [])],
         "time_budget_ms": int(time_budget_ms),
     }
+    # id numérique du net routé (pour la grille owner : owner==net_id est déblocable)
+    net_ids = state.data.setdefault("_net_ids", {})
+    payload["net_id"] = net_ids.setdefault(net, len(net_ids) + 2) if net is not None else 0
     # fenêtre de recherche A* : bbox des extrémités (start/goal + pads du net) + marge.
     # Sans fenêtre, une grille fine (pitch d'un connecteur) couvrirait tout le board
     # en mémoire (OOM) ; avec, seules les cellules utiles sont allouées.

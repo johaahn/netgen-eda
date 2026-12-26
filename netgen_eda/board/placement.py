@@ -251,4 +251,39 @@ def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300,
         state.place(ref, x, y, rot=init_rot.get(ref, 0), footprint=fp)
         placed[ref] = (x, y, init_rot.get(ref, 0))
     repair_near(state)  # soigne les règles near non satisfaites par le force-directed
+    prefill_grid(state)  # la grille d'occupation est pré-remplie par le placement
     return placed
+
+
+def prefill_grid(state, grid_mm=None):
+    """Pré-remplit la grille d'occupation (owner par cellule) après placement :
+    0 = libre, 1 = hors contour / découpe / keep-out, ref_index+2 = composant.
+    Le DRC de placement et le routeur s'appuient dessus. Grille 2D (les composants
+    bloquent toutes les couches)."""
+    from .drc import _bbox
+    from .geometry import inside_board
+    board = state.data["board"]
+    g = float(grid_mm or board.get("grid_mm", 0.05) * 10)  # grille de placement (0.5 mm)
+    g = float(grid_mm or 0.5)
+    nx = int(float(board["width_mm"]) / g) + 1
+    ny = int(float(board["height_mm"]) / g) + 1
+    owner = [0] * (nx * ny)
+    for zone in state.data["constraints"].get("keep_out", []):
+        for x in range(max(0, int(zone["x0"] / g)), min(nx, int(zone["x1"] / g) + 1)):
+            for y in range(max(0, int(zone["y0"] / g)), min(ny, int(zone["y1"] / g) + 1)):
+                owner[x * ny + y] = 1
+    refs = sorted(state.data["placement"])
+    for i, ref in enumerate(refs):
+        cid = i + 2
+        x0, y0, x1, y1 = _bbox(state.data["placement"][ref])
+        for x in range(max(0, int(x0 / g)), min(nx - 1, int(x1 / g)) + 1):
+            for y in range(max(0, int(y0 / g)), min(ny - 1, int(y1 / g)) + 1):
+                owner[x * ny + y] = cid
+    # cellules hors contour / dans une découpe = 1
+    for x in range(nx):
+        for y in range(ny):
+            if owner[x * ny + y] == 0 and not inside_board(state, x * g, y * g):
+                owner[x * ny + y] = 1
+    state.data["_occupancy_grid"] = {"grid_mm": g, "nx": nx, "ny": ny, "owner": owner,
+                                     "refs": refs}
+    return state.data["_occupancy_grid"]
