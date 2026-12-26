@@ -105,6 +105,10 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
     IPC-2581) du routage aux livrables vérifiés ;
   - `TestExampleScript` / `TestExoticE2E::test_exotic_board_script` : exemples
     exécutés en subprocess, livrables contrôlés ;
+  - `TestExampleUsbArm` : `examples/usb_arm.py` (équivalent fonctionnel Tomu :
+    EFM32GG990 + micro-USB + LDO 3,3 V + quartz 32,768 kHz + bouton + LED,
+    2 couches, plan GND bottom) — schéma/netlist/placement vérifiés en subprocess ;
+    **routage en standby** (autre PR sur le routeur) ;
   - `TestFeaturesE2E` : options avancées §11/§19 en e2e — paire différentielle
     90 Ω (longueurs appairées, DRC clean, nets relus connectés dans le Gerber,
     vias PTH dans drill.drl), keep-out de routage + preplace verrouillé
