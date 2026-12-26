@@ -259,8 +259,10 @@ def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
     return placed
 
 
-def _gcd_of_pad_offsets(footprints):
-    """PGCD des offsets de pads (x/y, arrondi au 1/100 mm) d'une liste d'empreintes."""
+def _gcd_of_pad_offsets(footprints, extra=()):
+    """PGCD des offsets de pads (x/y, arrondi au 1/100 mm) d'une liste d'empreintes,
+    plus d'éventuelles valeurs additionnelles (ex. largeurs de piste) : la grille
+    se met au commun multiple des composants ET des tailles de piste."""
     from math import gcd
     g = 0
     for fp in footprints:
@@ -269,6 +271,10 @@ def _gcd_of_pad_offsets(footprints):
                 v = int(round(abs(float(c)) * 100))
                 if v:
                     g = gcd(g, v)
+    for v in extra:
+        iv = int(round(abs(float(v)) * 100))
+        if iv:
+            g = gcd(g, iv)
     return g / 100.0 if g else None
 
 

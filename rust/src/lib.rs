@@ -8,13 +8,14 @@ use std::collections::BinaryHeap;
 #[derive(Default)]
 struct Reuse {
     owner: Vec<u32>, // 0 = libre, 1 = obstacle statique, >=2 = net routé (id)
+    diag: Vec<u8>,   // masque diagonal : bit0 = moitié NE/SO, bit1 = moitié NO/SE (case moitié pleine)
     pen: Vec<f64>,
     gscore: Vec<f64>,
     came: Vec<i64>,
     heap: BinaryHeap<Node>,
 }
 static REUSE: std::sync::Mutex<Reuse> = std::sync::Mutex::new(Reuse {
-    owner: Vec::new(), pen: Vec::new(),
+    owner: Vec::new(), diag: Vec::new(), pen: Vec::new(),
     gscore: Vec::new(), came: Vec::new(), heap: BinaryHeap::new(),
 });
 
@@ -96,15 +97,17 @@ fn astar_route(payload: &str) -> PyResult<String> {
     let cells = (nx * ny) as usize * nl;
     let mut r = REUSE.lock().unwrap();
     r.owner.resize(cells, 0);
+    r.diag.resize(cells, 0);
     r.pen.resize(cells, 0.0);
     r.gscore.resize(cells, f64::INFINITY);
     r.came.resize(cells, -1);
     r.owner[..cells].fill(0);
+    r.diag[..cells].fill(0);
     r.pen[..cells].fill(0.0);
     r.gscore[..cells].fill(f64::INFINITY);
     r.came[..cells].fill(-1);
     r.heap.clear();
-    let Reuse { owner, pen, gscore, came, heap } = &mut *r;
+    let Reuse { owner, diag, pen, gscore, came, heap } = &mut *r;
     // cellules bloquées par la géométrie d'un AUTRE net (segments/vias routés) :
     // le déblocage des pads du net courant ne doit pas les effacer
     let idx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
@@ -156,7 +159,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
             let iy1 = ((cy + r) / p.grid).ceil().min((ny - 1) as f64) as i64;
             for x in ix0..=ix1 { for y in iy0..=iy1 {
                 let px = x as f64 * p.grid; let py = y as f64 * p.grid;
-                if (px - cx).hypot(py - cy) <= r + p.grid / 2.0 {
+                if (px - cx).hypot(py - cy) <= r + p.grid {
                     owner[idx(x, y, l as usize)] = 1;
                 }
             }}
@@ -169,8 +172,8 @@ fn astar_route(payload: &str) -> PyResult<String> {
         let iy1 = ((cy + r) / p.grid).ceil().min((ny - 1) as f64) as i64;
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             let px = x as f64 * p.grid; let py = y as f64 * p.grid;
-            if (px - cx).hypot(py - cy) <= r + p.grid / 2.0 {
-                for l in 0..nl { if mask & (1u32 << l) != 0 { owner[idx(x, y, l)] = 2; } }
+            if (px - cx).hypot(py - cy) <= r + p.grid {
+                for l in 0..nl { if mask & (1u32 << l) != 0 { owner[idx(x, y, l)] = 1; } }
             }
         }}
     }
@@ -188,7 +191,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
             let iy1 = ((cy + r) / p.grid).ceil().min((ny - 1) as f64) as i64;
             for x in ix0..=ix1 { for y in iy0..=iy1 {
                 let px = x as f64 * p.grid; let py = y as f64 * p.grid;
-                if (px - cx).hypot(py - cy) <= r + p.grid / 2.0 {
+                if (px - cx).hypot(py - cy) <= r + p.grid {
                     pen[idx(x, y, l as usize)] += pen0;
                 }
             }}
@@ -247,8 +250,20 @@ fn astar_route(payload: &str) -> PyResult<String> {
                 for &(dx, dy, cost) in &dirs {
                     let (jx, jy) = (n.x + dx, n.y + dy);
                     if jx < 0 || jy < 0 || jx >= nx || jy >= ny { continue; }
-                    if owner[idx(jx, jy, n.l as usize)] != 0 { continue; }
-                    if dx != 0 && dy != 0 && (owner[idx(n.x + dx, n.y, n.l as usize)] != 0 || owner[idx(n.x, n.y + dy, n.l as usize)] != 0) { continue; }
+                    let oj = owner[idx(jx, jy, n.l as usize)];
+                    if oj != 0 && oj != p.net_id { continue; } // case pleine d'un autre net
+                    if dx != 0 && dy != 0 {
+                        // DIAGONALE : les deux côtés doivent être vides ou au même net,
+                        // sinon la case ne peut pas être moitié pleine
+                        let s1 = owner[idx(n.x + dx, n.y, n.l as usize)];
+                        let s2 = owner[idx(n.x, n.y + dy, n.l as usize)];
+                        let ok_side = |o: u32| o == 0 || o == p.net_id;
+                        if !(ok_side(s1) && ok_side(s2)) { continue; }
+                        // marque la case d'angle moitié pleine pour ce net (bit selon la diagonale)
+                        let bit = if (dx > 0) == (dy > 0) { 1u8 } else { 2u8 };
+                        diag[idx(jx, jy, n.l as usize)] |= bit;
+                    }
+
                     let ng = n.g + cost * p.grid * (1.0 + pen[idx(jx, jy, n.l as usize)]);
                     let k2 = idx(jx, jy, n.l as usize);
                     if ng < gscore[k2] {

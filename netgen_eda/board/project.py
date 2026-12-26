@@ -294,9 +294,24 @@ class BoardProject:
                 fps[ref] = self._footprint_for(c, f)
         if self.state.data["board"].get("grid_mm") is None and fps:
             from .placement import _gcd_of_pad_offsets
-            g = _gcd_of_pad_offsets([f for f in fps.values() if f])
+            from .drc import ipc_rules
+            tw = ipc_rules(self.state.data["board"].get("ipc_class", "2"))["trace_width_mm"]
+            # log détaillé : quelle empreinte / quelle largeur force la grille fine
+            from math import gcd as _gcd
+            g = 0
+            for c in self.schematic.components:
+                f = fps.get(c.designator) or {}
+                offs = sorted({round(abs(float(p.get(k, 0.0))), 2) for p in f.get("pads", []) for k in ("x", "y") if abs(float(p.get(k, 0.0))) > 1e-9})
+                if offs:
+                    print(f"GRILLE composant {c.designator}: offsets pads min={offs[0]:.2f} mm, tous={offs}")
+                    for o in offs:
+                        g = _gcd(g, int(round(o * 100)))
+            print(f"GRILLE largeur de piste (classe IPC): {tw} mm")
+            g = _gcd(g, int(round(tw * 100)))
+            g = g / 100.0 if g else None
             if g:
-                self.state.data["board"]["grid_mm"] = g  # grille = PGCD des composants, avant placement
+                print(f"GRILLE finale = PGCD = {g} mm (posée sur board.grid_mm avant placement)")
+                self.state.data["board"]["grid_mm"] = g
                 # re-snap des composants déjà posés (preplace_edge) sur cette grille
                 for ref, e in self.state.data["placement"].items():
                     e["x"] = round(e["x"] / g) * g
