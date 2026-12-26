@@ -50,8 +50,10 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
                     pad_pts.append([pad["x"], pad["y"], pad["size_mm"] / 2 + clearance + 2 * grid_mm,
                                     L(pad["layer"])])
     boxes = []
+    unblock_boxes = []
     for ref, entry in state.data["placement"].items():
         if ref in target_pads:
+            unblock_boxes.append(list(_bbox(entry)))  # débloquées côté Rust (dans la base)
             continue
         boxes.append(list(_bbox(entry)))
     for zone in state.data["constraints"]["keep_out"] + state.data["constraints"].get("routing_keep_out", []):
@@ -94,35 +96,27 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
     # (le marquage cumulatif ROUTED est conservé côté Rust entre les appels)
     sent = state.data.setdefault("_routed_sent", {"segs": 0, "vias": 0})
     segs = segs_all[sent["segs"]:]
-    circles = vias_all[sent["vias"]:]
+    vias = vias_all[sent["vias"]:]  # delta : écrits dans la grille ROUTED côté Rust
     sent["segs"] = len(segs_all)
     sent["vias"] = len(vias_all)
-    # trous non métallisés (NPTH) et découpes internes : obstacles statiques, toutes couches
-    from .geometry import cutout_polygons, npth_circle_obstacles, outline_polygon, polygon_circle_obstacles
-    full_mask = (1 << nl) - 1
-    for hole in board.get("npth") or []:
-        for cx, cy, r in npth_circle_obstacles(hole, step_mm=grid_mm):
-            circles.append([cx, cy, r + clearance + rules["trace_width_mm"] / 2, full_mask])
-    for cut in cutout_polygons(board):
-        for cx, cy, r in polygon_circle_obstacles(cut, step_mm=grid_mm):
-            circles.append([cx, cy, r + clearance + rules["trace_width_mm"] / 2, full_mask])
-    outline = outline_polygon(board) if board.get("outline") else []
+    # la grille d'occupation (prefill) est la SEULE représentation des points interdits :
+    # contour, cutouts, NPTH, composants -> écrits dans la grille, lus en base côté Rust
     import uuid as _uuid
+    uid = str(state.data.get("_board_uid") or state.data.setdefault("_board_uid", _uuid.uuid4()))
+    if state.data.get("_grid_uid") != uid or "_occupancy_grid" not in state.data:
+        from .placement import prefill_grid
+        prefill_grid(state, grid_mm=grid_mm)
     payload = {
-        "board_uid": str(state.data.get("_board_uid") or state.data.setdefault("_board_uid", _uuid.uuid4())),
+        "board_uid": uid,
         "width": board["width_mm"], "height": board["height_mm"],
-        "circles": circles,
-        "outline": [list(pt) for pt in outline],
-        "cutout_polys": [[list(pt) for pt in cut] for cut in cutout_polygons(board)],
         "grid": grid_mm, "clearance": clearance,
-        "boxes": boxes, "layer_boxes": layer_boxes, "segs": segs,
+        "boxes": boxes, "layer_boxes": layer_boxes, "segs": segs, "unblock_boxes": unblock_boxes,
+        "vias": vias,
         "start": list(start), "goal": list(goal),
         "start_layer": L(layer),
         "n_layers": nl, "layer_names": list(order),
         "pad_pts": pad_pts, "via_cost": via_cost, "allow_via": allow_via,
-        "max_expansions": max_expansions,
         "soft_segs": soft_segs, "history": [list(h) for h in (history or [])],
-        "time_budget_ms": int(time_budget_ms),
     }
     # id numérique du net routé (pour la grille owner : owner==net_id est déblocable)
     net_ids = state.data.setdefault("_net_ids", {})

@@ -36,16 +36,15 @@ struct Payload {
     segs: Vec<(f64, f64, f64, f64, u8, f64)>,    // x1,y1,x2,y2,layer(0/1),width
     start: (f64, f64), goal: (f64, f64), start_layer: u8,
     pad_pts: Vec<(f64, f64, f64, u8)>,         // x,y,pad_radius,layer (à débloquer)
-    circles: Vec<(f64, f64, f64, u32)>,          // x,y,rayon,masque de couches (vias autres nets)
+    #[serde(default)] vias: Vec<(f64, f64, f64, u32)>, // x,y,rayon pad,masque couches (delta, écrits dans ROUTED)
     soft_segs: Vec<(f64, f64, f64, f64, u8, f64, f64)>, // x1,y1,x2,y2,layer,width,penalty (PathFinder)
     history: Vec<(f64, f64, u8, f64)>,          // x,y,layer,cost supp. (congestion accumulee)
     via_cost: f64, allow_via: bool,
     #[serde(default = "default_nl")] n_layers: usize,
     #[serde(default)] layer_names: Vec<String>,
-    #[serde(default)] outline: Vec<(f64, f64)>,          // contour aplati ; vide = rectangle width×height
-    #[serde(default)] cutout_polys: Vec<Vec<(f64, f64)>>, // découpes internes
     #[serde(default)] net_id: u32, // id numérique du net routé (0 = aucun) : owner==net_id est déblocable
     #[serde(default)] board_uid: String, // carte courante : invalide BASE/ROUTED si changé
+    #[serde(default)] unblock_boxes: Vec<(f64, f64, f64, f64)>, // bboxes des composants du net courant (débloquées)
 }
 fn default_nl() -> usize { 2 }
 
@@ -96,85 +95,28 @@ fn astar_route(payload: &str) -> PyResult<String> {
     let idx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
     // base contour/cutouts : calculée une fois pour toutes (static BASE), key = cells
     let clr_cells = (p.clearance / p.grid).ceil().max(0.0) as i64;
-    let mut xs: Vec<f64> = Vec::new(); // buffer réutilisé (calcul base une fois)
-    let mut use_grid_base = false;
+    // base statique = grille prefill (GRID) : contour, cutouts, NPTH, keep-out (owner==1)
+    // et composants (owner>=2, décalés de 1_000_000). Calculée UNE FOIS par carte (uid).
     {
         let mut b = BASE.lock().unwrap();
         if b.as_ref().map(|(u, c, _)| (u.as_str(), *c)) != Some((p.board_uid.as_str(), cells)) {
             let mut base = vec![0u32; cells];
             let bidx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
             let g = GRID.lock().unwrap();
-            let from_grid = g.as_ref().filter(|(gnx, gny, _, _)| *gnx == nx as usize && *gny == ny as usize);
-            if let Some((_, gny, gowner, _)) = from_grid {
-                // base depuis la grille pré-remplie (prefill_grid) : owner==1 =
-                // obstacle statique (hors contour / découpe / keep-out), owner>=2 =
-                // composant (décalé pour distinguer des ids de nets routés)
-                use_grid_base = true;
+            if let Some((uid, gnx, gny, gowner, _)) = g.as_ref().filter(|(u, gnx, gny, _, _)| *u == p.board_uid && *gnx == nx as usize && *gny == ny as usize) {
                 for x in 0..nx {
                     for y in 0..ny {
-                        if gowner[x as usize * gny + y as usize] == 1 {
-                            for l in 0..nl { base[bidx(x, y, l)] = 1; } // hors contour / découpe / keep-out
+                        let o = gowner[x as usize * gny + y as usize];
+                        if o == 1 {
+                            for l in 0..nl { base[bidx(x, y, l)] = 1; }
+                        } else if o >= 2 {
+                            for l in 0..nl { base[bidx(x, y, l)] = o + 1_000_000; }
                         }
-                        // composants (owner>=2) : PAS dans la base, marquage dynamique ci-dessous
                     }
                 }
-            } else {
-                drop(g);
-                // fallback : scanline + parcours d'arêtes (prefill absent)
-                let mut mark_base = |poly: &[(f64, f64)], inside: bool| {
-                    if poly.len() < 3 { return; }
-                    let (mut ymin, mut ymax) = (f64::INFINITY, f64::NEG_INFINITY);
-                    for pt in poly { ymin = ymin.min(pt.1); ymax = ymax.max(pt.1); }
-                    let cy0 = ((ymin / p.grid).floor() as i64 - clr_cells).max(0);
-                    let cy1 = ((ymax / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
-                    let n = poly.len();
-                    for i in 0..n {
-                        let (ax, ay) = poly[i];
-                        let (bx, by) = poly[(i + 1) % n];
-                        let len = ((bx - ax).hypot(by - ay)).max(p.grid);
-                        let steps = (len / (p.grid / 2.0)).ceil() as i64;
-                        for st in 0..=steps {
-                            let t = st as f64 / steps as f64;
-                            let cx = ((ax + t * (bx - ax)) / p.grid).round() as i64;
-                            let cy = ((ay + t * (by - ay)) / p.grid).round() as i64;
-                            for dx in -clr_cells..=clr_cells {
-                                for dy in -clr_cells..=clr_cells {
-                                    if dx * dx + dy * dy > clr_cells * clr_cells { continue; }
-                                    let (xx, yy) = (cx + dx, cy + dy);
-                                    if xx >= 0 && xx < nx && yy >= 0 && yy < ny {
-                                        for l in 0..nl { base[bidx(xx, yy, l)] = 1; }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    for y in cy0..=cy1 {
-                        let py = (y as f64 + 0.5) * p.grid;
-                        xs.clear();
-                        for i in 0..n {
-                            let (ax, ay) = poly[i];
-                            let (bx, by) = poly[(i + 1) % n];
-                            if (ay <= py && by > py) || (by <= py && ay > py) {
-                                xs.push(ax + (py - ay) / (by - ay) * (bx - ax));
-                            }
-                        }
-                        xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
-                        for pair in xs.chunks_exact(2) {
-                            let x0 = ((pair[0] / p.grid).ceil() as i64).max(0);
-                            let x1 = ((pair[1] / p.grid).floor() as i64).min(nx - 1);
-                            if inside {
-                                for x in x0..=x1 { for l in 0..nl { base[bidx(x, y, l)] = 1; } }
-                            } else {
-                                for x in 0..x0 { for l in 0..nl { base[bidx(x, y, l)] = 1; } }
-                                for x in (x1 + 1)..nx { for l in 0..nl { base[bidx(x, y, l)] = 1; } }
-                            }
-                        }
-                    }
-                };
-                if !p.outline.is_empty() { mark_base(&p.outline, false); }
-                for cut in &p.cutout_polys { mark_base(cut, true); }
             }
-            // plans (layer_boxes) : statiques pendant tout le routage -> dans la base
+            drop(g);
+            // plans (layer_boxes) : statiques -> dans la base
             for &(x0, y0, x1, y1, l) in &p.layer_boxes {
                 let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
                 let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
@@ -197,7 +139,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
     macro_rules! wr_routed { ($i:expr) => { if routed[$i] == 0 { routed[$i] = 1; } } }
     // (ancien bloc scanline supprimé ci-dessous)
     let _ = (clr_cells,);
-    // boîtes (composants/keepout) : élargies du clearance, en cellules ENTIÈRES
+    // boîtes (keepout hors prefill) : élargies du clearance, en cellules ENTIÈRES
     for &(x0, y0, x1, y1) in &p.boxes {
         let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
         let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
@@ -229,7 +171,8 @@ fn astar_route(payload: &str) -> PyResult<String> {
             }}
         }
     }
-    for &(cx, cy, r, mask) in &p.circles {
+    // vias des autres nets (delta) : écrits directement dans la grille ROUTED
+    for &(cx, cy, r, mask) in &p.vias {
         let r_cells = (r / p.grid).ceil().max(1.0) as i64;
         let ccx = (cx / p.grid).round() as i64;
         let ccy = (cy / p.grid).round() as i64;
@@ -283,6 +226,16 @@ fn astar_route(payload: &str) -> PyResult<String> {
     let (sx, sy) = cell(p.start.0, p.start.1);
     let (gx, gy) = cell(p.goal.0, p.goal.1);
     for l in 0..nl { wr!(s_own, owner, idx(sx, sy, l), 0); wr!(s_own, owner, idx(gx, gy, l), 0); }
+    // composants du net courant : on débloque leur bbox (ils sont dans la base)
+    for &(x0, y0, x1, y1) in &p.unblock_boxes {
+        let ix0 = ((x0 / p.grid).floor() as i64).max(0);
+        let ix1 = ((x1 / p.grid).ceil() as i64).min(nx - 1);
+        let iy0 = ((y0 / p.grid).floor() as i64).max(0);
+        let iy1 = ((y1 / p.grid).ceil() as i64).min(ny - 1);
+        for x in ix0..=ix1 { for y in iy0..=iy1 {
+            for l in 0..nl { wr!(s_own, owner, idx(x, y, l), 0); }
+        }}
+    }
     for &(px, py, pr, pl) in &p.pad_pts {
         let (cx, cy) = cell(px, py);
         let r_cells = (pr / p.grid).ceil().max(1.0) as i64; // rayon du pad en cellules entières
@@ -396,8 +349,11 @@ struct GridPayload {
     #[serde(default)] keep_out: Vec<(f64, f64, f64, f64)>,
     #[serde(default)] refs: Vec<String>,
     #[serde(default)] boxes: Vec<(f64, f64, f64, f64)>, // x0,y0,x1,y1 par composant, même ordre que refs
+    #[serde(default)] npth_circles: Vec<(f64, f64, f64)>, // x,y,rayon : écrits dans la grille (owner=1)
+    #[serde(default)] board_uid: String,
+    #[serde(default)] clearance: f64, // marge de clearance autour contour/découpe/NPTH
 }
-static GRID: std::sync::Mutex<Option<(usize, usize, Vec<u32>, Vec<String>)>> = std::sync::Mutex::new(None);
+static GRID: std::sync::Mutex<Option<(String, usize, usize, Vec<u32>, Vec<String>)>> = std::sync::Mutex::new(None);
 
 #[pyfunction]
 fn prefill_grid(payload: &str) -> PyResult<String> {
@@ -406,13 +362,38 @@ fn prefill_grid(payload: &str) -> PyResult<String> {
     let ny = (p.height / p.grid).round() as usize + 1;
     let mut owner = vec![0u32; nx * ny];
     // obstacles d'abord (pré-filtre permissif) : hors contour / découpe / keep-out
+    // marge en NOMBRE ENTIER de cellules : clr_cells = ceil(clearance / grid)
+    let clr_cells = (p.clearance / p.grid).ceil().max(0.0) as i64;
+    let clr_mm = clr_cells as f64 * p.grid;
     for x in 0..nx {
         for y in 0..ny {
             let (px, py) = (x as f64 * p.grid, y as f64 * p.grid);
-            let inside = p.outline.is_empty()
-                || (point_in_poly(px, py, &p.outline) && p.cutouts.iter().all(|c| !point_in_poly(px, py, c)));
-            if !inside {
+            let mut blocked = false;
+            if !p.outline.is_empty() {
+                if !point_in_poly(px, py, &p.outline) || dist_point_poly(px, py, &p.outline) < clr_mm {
+                    blocked = true;
+                }
+            }
+            for c in &p.cutouts {
+                if point_in_poly(px, py, c) || dist_point_poly(px, py, c) < clr_mm {
+                    blocked = true;
+                }
+            }
+            if blocked {
                 owner[x * ny + y] = 1;
+            }
+        }
+    }
+    for &(cx, cy, r) in &p.npth_circles {
+        let r_cells = (r / p.grid).ceil().max(1.0) as i64; // r inclut déjà la marge, arrondi en cellules
+        let ccx = (cx / p.grid).round() as i64;
+        let ccy = (cy / p.grid).round() as i64;
+        for x in (ccx - r_cells).max(0)..=(ccx + r_cells).min(nx as i64 - 1) {
+            for y in (ccy - r_cells).max(0)..=(ccy + r_cells).min(ny as i64 - 1) {
+                let dx = x - ccx; let dy = y - ccy;
+                if dx * dx + dy * dy <= r_cells * r_cells {
+                    owner[x as usize * ny + y as usize] = 1;
+                }
             }
         }
     }
@@ -442,7 +423,7 @@ fn prefill_grid(payload: &str) -> PyResult<String> {
             }
         }
     }
-    *GRID.lock().unwrap() = Some((nx, ny, owner, p.refs));
+    *GRID.lock().unwrap() = Some((p.board_uid.clone(), nx, ny, owner, p.refs));
     Ok(format!("{{\"nx\": {}, \"ny\": {}}}", nx, ny))
 }
 
@@ -451,7 +432,7 @@ fn prefill_grid(payload: &str) -> PyResult<String> {
 #[pyfunction]
 fn grid_candidates() -> PyResult<String> {
     let g = GRID.lock().unwrap();
-    let Some((nx, ny, owner, refs)) = g.as_ref() else { return Ok("[]".to_string()); };
+    let Some((_uid, nx, ny, owner, refs)) = g.as_ref() else { return Ok("[]".to_string()); };
     let (nx, ny) = (*nx, *ny);
     let mut out: Vec<serde_json::Value> = Vec::new();
     // paires adjacentes d'owners distincts >= 2

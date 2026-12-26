@@ -296,7 +296,7 @@ def prefill_grid(state, grid_mm=None):
     uniquement les métadonnées (la grille owner reste côté Rust).
     0 = libre, 1 = hors contour/découpe/keep-out, i+2 = composant i."""
     from .drc import _bbox
-    from .geometry import outline_polygon, cutout_polygons
+    from .geometry import outline_polygon, cutout_polygons, npth_circle_obstacles
     from .router_rust import netgen_rust, HAS_RUST
     board = state.data["board"]
     pgcd = compute_grid_from_pitches(state)
@@ -312,17 +312,27 @@ def prefill_grid(state, grid_mm=None):
         board["grid_mm"] = g
     refs = sorted(state.data["placement"])
     boxes = [_bbox(state.data["placement"][r]) for r in refs]
+    from .drc import ipc_rules
+    _rules = ipc_rules(board.get("ipc_class", "2"))
+    _clr = _rules["clearance_mm"] + _rules["trace_width_mm"] / 2  # marge piste autour des interdits
     payload = {
         "width": float(board["width_mm"]), "height": float(board["height_mm"]),
         "grid": g,
+        "clearance": _clr,
         "outline": [list(pt) for pt in outline_polygon(board)] if board.get("outline") else [],
         "cutouts": [[list(pt) for pt in cut] for cut in cutout_polygons(board)],
         "keep_out": [[z["x0"], z["y0"], z["x1"], z["y1"]]
                      for z in state.data["constraints"].get("keep_out", [])],
         "refs": refs,
         "boxes": [list(b) for b in boxes],
+        # NPTH écrits directement dans la grille (owner=1), comme tout point interdit
+        "npth_circles": [[cx, cy, r + _clr] for hole in board.get("npth") or []
+                         for cx, cy, r in npth_circle_obstacles(hole, step_mm=g)],
     }
+    import uuid as _uuid
+    payload["board_uid"] = str(state.data.get("_board_uid") or state.data.setdefault("_board_uid", _uuid.uuid4()))
     if HAS_RUST:
         netgen_rust.prefill_grid(json.dumps(payload))
     state.data["_occupancy_grid"] = {"grid_mm": g, "refs": refs}
+    state.data["_grid_uid"] = payload["board_uid"]
     return state.data["_occupancy_grid"]
