@@ -9,7 +9,8 @@ Amphenol MDT580M01001 (PCIe x4), 2x micro-USB Molex 473460001, USB-C Würth
 alim 6-36 V (buck 5 V LM62440, buck 3,3 V LM3671 x2, LDO 1,8 V TPS7A0518, load
 switch SIC477, séquenceur NCP380), EEPROM AT24CS01, pile RTC MS621FE, fusibles
 1,25 A, ESD USB (TPD8S009/PESD2USB5UV), perles BLM18SG, Tag-Connect TC2030,
-entretoise 3,7 mm. Contour 100x55 mm, 4 couches, plan GND bottom.
+entretoise 3,7 mm. Contour 100x55 mm, 8 couches cuivre (F.Cu, In1-In6.Cu, B.Cu,
+FR4 0,186 mm, cuivre 35 um — stackup identique au .kicad_pcb amont).
 
 Nets modélisés : rails VIN/5V0_SYS/3V3_SYS/1V8_SYS, USB (OTG/USB1/USBSS + CC),
 UART1, CAN, ENET (4 paires), PCIe x4 + refclk + control, CSI A..G (clk + 2 lanes),
@@ -757,8 +758,9 @@ C3.pin2 = gnd
 
 write_netlist("jetson_nano_baseboard.net")
 
-# ---------- 2. Carte : contour 100x55 mm, 4 couches, plan GND bottom ----------
-board("jetson_nano_baseboard.json", width_mm=100, height_mm=55, layers=4)
+# ---------- 2. Carte : contour 100x55 mm, 8 couches comme l'amont ----------
+board("jetson_nano_baseboard.json", width_mm=100.226, height_mm=55, layers=8)
+ng.plane_strategy("8L")
 ng.net_options(gnd, plane="GND", layer="bottom")
 for _x, _y in ((4, 4), (96, 4), (4, 51), (96, 51)):
     ng.add_npth(_x, _y, diameter_mm=3.7)   # entretoises SP7 (3,7 mm upstream)
@@ -785,6 +787,8 @@ ng.auto_place()
 # (0 erreur de placement DRC). Le routage A* actuel route ~40 nets mais bloque
 # sur ~76 (SODIMM 260 broches, carte 100x55 dense) : standby tant que le routeur
 # n'aura pas de gestion de paires différentielles / escape routing sous le SoM.
+# Test effectue avec le placement identique au .kicad_pcb amont (8 couches) :
+# 65/122 nets routes, 57 en echec (fanout dense du SODIMM 260 broches).
 # ng.route_all(grid_mm=0.25, use_pathfinder=True)
 print("Routage en standby (voir commentaire dans le script)")
 
