@@ -109,6 +109,8 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
         for pad in _pad_positions(ref, entry):
             if pad["net"] == net:
                 pads.append(pad)
+    # ordre canonique (indépendant du hash seed / de l'ordre d'insertion du dict)
+    pads.sort(key=lambda p: (p["ref"], p["x"], p["y"]))
     if len(pads) < 2:
         return True
 
@@ -118,7 +120,7 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
     while len(set(components())) > 1 and attempts < max_attempts:
         attempts += 1
         roots = components()
-        main_root = max(set(roots), key=roots.count)
+        main_root = min(sorted(set(roots)), key=lambda r: (-roots.count(r), r))  # déterministe (hash-seed)
         a = next(p for k, p in enumerate(pads) if roots[k] == main_root)
         others = [(math.hypot(p["x"] - a["x"], p["y"] - a["y"]), p)
                   for k, p in enumerate(pads) if roots[k] != main_root]
@@ -316,6 +318,7 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
     for net in nets:
         pads = [p for ref, e in state.data["placement"].items()
                 for p in _pad_positions(ref, e) if p["net"] == net]
+        pads.sort(key=lambda p: (p["ref"], p["x"], p["y"]))  # ordre canonique
         if len(pads) < 2:
             continue
         if len(set(_pad_components(state, net, pads))) == 1:

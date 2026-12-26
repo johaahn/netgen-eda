@@ -276,7 +276,9 @@ fn astar_core(p: Payload) -> Option<Out> {
             for l in 0..nl {
                 let k = idx(x, y, l);
                 let bo = base[k];
-                if bo >= 1_000_000 && bo - 1_000_000 != p.net_id { continue; }
+                // obstacles statiques (contour/découpe/NPTH, base==1) et pads des
+                // autres nets restent des interdits, même dans le bbox du composant courant
+                if bo == 1 || (bo >= 1_000_000 && bo - 1_000_000 != p.net_id) { continue; }
                 wr!(s_own, owner, k, 0);
             }
         }}
