@@ -14,10 +14,11 @@ from .geometry import (
 
 
 def layer_order(state):
-    """Ordre des couches : 2L -> [top, bottom] ; 4L -> [L1, L2, L3, L4]."""
+    """Ordre des couches : 2L -> [top, bottom] ; 4L/6L/8L... -> [L1..Ln]."""
     board = state.data["board"]
-    if board.get("signal_layers") == ["L1", "L4"] or board.get("layers") == 4:
-        return ["L1", "L2", "L3", "L4"]
+    n = int(board.get("layers", 2))
+    if n >= 4:
+        return [f"L{i}" for i in range(1, n + 1)]
     return ["top", "bottom"]
 
 

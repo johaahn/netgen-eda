@@ -223,10 +223,16 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
 
 ## 19. Stratégies de plans (stackup) et types de via
 
-- `ng.plane_strategy("4L")` / `apply_plane_strategy(state, sch, stackup=...)` :
+- `ng.plane_strategy("2L"|"4L"|"6L"|"8L")` / `apply_plane_strategy(state, sch, stackup=...)` :
   **2L** = bottom GND pleine carte + régions d'alim en top (gap 1 mm) ;
-  **4L** = L1/L4 signaux, L2 = plan GND, L3 = un plan par rail d'alim
-  (`signal_layers` dans `board`). Les plans internes ne bloquent pas le routage.
+  **4L** = L1/L4 signaux, L2 = plan GND, L3 = un plan par rail d'alim ;
+  **6L** = L1/L3/L6 signaux, **L2 et L5 = plans GND pleine carte**, L4 = alim ;
+  **8L** = L1/L3/L6/L8 signaux, **L2 et L7 = plans GND**, L4/L5 = rails d'alim
+  répartis (stackup symétrique).
+  Règle suivie : chaque couche de signal est adjacente à un plan de référence ;
+  `signal_layers` dans `board` ; `layer_order` généralisé à N couches (L1..Ln).
+  Les plans internes ne bloquent pas le routage. Export `.kicad_pcb`/Gerber
+  multi-couches : L2..L(n-1) -> In1.Cu..In(n-2).Cu.
 - Types de via : `{"x","y","drill_mm","pad_mm","type": "through"|"blind"|"buried"|"micro",
   "from_layer","to_layer"}` ; `via_span()`/`layer_order()` ; DRC `via_type` (microvia
   portée ≤ 1 couche, blind/buried non pleine carte).
