@@ -197,11 +197,15 @@ fn astar_route(payload: &str) -> PyResult<String> {
         }
     }
     let h = |x: i64, y: i64| ((gx - x) as f64 * p.grid).hypot((gy - y) as f64 * p.grid);
-    let mut gscore = std::collections::HashMap::<(i64, i64, u8), f64>::new();
-    let mut came: std::collections::HashMap<(i64, i64, u8), (i64, i64, u8)> = std::collections::HashMap::new();
-    let mut heap = BinaryHeap::new();
+    // tableaux plats préalloués (zéro allocation dynamique dans la boucle A*) :
+    // gscore[c] et came[c] indexés par idx(x,y,l) ; came[c] = indice de la cellule
+    // prédécesseur (-1 = aucune)
+    let mut gscore = vec![f64::INFINITY; cells];
+    let mut came = vec![-1i64; cells];
+    let mut heap = BinaryHeap::with_capacity(cells.min(p.max_expansions.max(1024)));
     let s = (sx, sy, p.start_layer);
-    gscore.insert(s, 0.0);
+    let sidx = idx(sx, sy, p.start_layer as usize);
+    gscore[sidx] = 0.0;
     heap.push(Node { f: h(sx, sy), g: 0.0, x: sx, y: sy, l: p.start_layer });
     let dirs: [(i64, i64, f64); 8] = [(1,0,1.0),(-1,0,1.0),(0,1,1.0),(0,-1,1.0),
         (1,1,std::f64::consts::SQRT_2),(-1,1,std::f64::consts::SQRT_2),(1,-1,std::f64::consts::SQRT_2),(-1,-1,std::f64::consts::SQRT_2)];
@@ -212,8 +216,8 @@ fn astar_route(payload: &str) -> PyResult<String> {
             None => return Ok("null".to_string()),
             Some(n) => {
                 if (n.x, n.y) == (gx, gy) { break (n.x, n.y, n.l); }
-                let key = (n.x, n.y, n.l);
-                if n.g > *gscore.get(&key).unwrap_or(&f64::INFINITY) { continue; }
+                let key = idx(n.x, n.y, n.l as usize);
+                if n.g > gscore[key] { continue; }
                 expansions += 1;
                 if expansions > p.max_expansions { return Ok("null".to_string()); }
                 if expansions % 4096 == 0 && t0.elapsed().as_millis() as u64 > p.time_budget_ms {
@@ -225,10 +229,10 @@ fn astar_route(payload: &str) -> PyResult<String> {
                     if blocked[idx(jx, jy, n.l as usize)] { continue; }
                     if dx != 0 && dy != 0 && (blocked[idx(n.x + dx, n.y, n.l as usize)] || blocked[idx(n.x, n.y + dy, n.l as usize)]) { continue; }
                     let ng = n.g + cost * p.grid * (1.0 + pen[idx(jx, jy, n.l as usize)]);
-                    let k2 = (jx, jy, n.l);
-                    if ng < *gscore.get(&k2).unwrap_or(&f64::INFINITY) {
-                        gscore.insert(k2, ng);
-                        came.insert(k2, key);
+                    let k2 = idx(jx, jy, n.l as usize);
+                    if ng < gscore[k2] {
+                        gscore[k2] = ng;
+                        came[k2] = key as i64;
                         heap.push(Node { f: ng + h(jx, jy), g: ng, x: jx, y: jy, l: n.l });
                     }
                 }
@@ -238,10 +242,10 @@ fn astar_route(payload: &str) -> PyResult<String> {
                         if blocked[idx(n.x, n.y, ol as usize)] { continue; }
                         let span = (ol as i64 - n.l as i64).abs() as f64;
                         let ng = n.g + p.via_cost * span;
-                        let k2 = (n.x, n.y, ol);
-                        if ng < *gscore.get(&k2).unwrap_or(&f64::INFINITY) {
-                            gscore.insert(k2, ng);
-                            came.insert(k2, key);
+                        let k2 = idx(n.x, n.y, ol as usize);
+                        if ng < gscore[k2] {
+                            gscore[k2] = ng;
+                            came[k2] = key as i64;
                             heap.push(Node { f: ng + h(n.x, n.y), g: ng, x: n.x, y: n.y, l: ol });
                         }
                     }
@@ -249,10 +253,11 @@ fn astar_route(payload: &str) -> PyResult<String> {
             }
         }
     };
-    // reconstruction
+    // reconstruction (came aplati : on remonte les indices de cellules)
+    let decode = |c: i64| { let l = (c as usize % nl) as u8; let cell = c as usize / nl; ((cell as i64 / ny), (cell as i64 % ny), l) };
     let mut path: Vec<(i64, i64, u8)> = vec![goal_node];
-    let mut cur = goal_node;
-    while let Some(&prev) = came.get(&cur) { path.push(prev); cur = prev; }
+    let mut cur = idx(goal_node.0, goal_node.1, goal_node.2 as usize) as i64;
+    while came[cur as usize] >= 0 { let prev = came[cur as usize]; path.push(decode(prev)); cur = prev; }
     path.reverse();
     let mut segments = Vec::new();
     let mut vias = Vec::new();
