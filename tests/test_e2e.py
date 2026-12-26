@@ -954,3 +954,40 @@ class TestIPCComplianceE2E(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMaskSilkE2E(unittest.TestCase):
+    """E2E : options langage masque/sérigraphie -> package fab vérifié."""
+
+    def test_fab_with_silk_and_mask_options(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board.project import BoardProject
+        from userlib.parts import Resistor0603_10k
+        sch = new_schematic("silk_e2e")
+        R1 = Resistor0603_10k(value="10k")
+        R1.silk_text = "R1 10k"          # sérigraphie au niveau composant
+        sig = sch.net("SIG")
+        gnd = sch.net("GND")
+        R1.pin1 = sig
+        R1.pin2 = gnd
+        p = BoardProject(sch, width_mm=40, height_mm=20, mask_swell_mm=0.15)
+        p.add_silk_text("DEMO", 2, 2, size=2.0)
+        p.add_mask_opening(30, 15, 35, 19)
+        p.place("R1", 10, 10, footprint={"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": "SIG", "x": -2, "y": 0, "size_mm": 1.0},
+            {"net": "GND", "x": 2, "y": 0, "size_mm": 1.0}]})
+        with tempfile.TemporaryDirectory() as d:
+            p.fab(d)   # synchronise comp.silk_text -> board.silk
+            silk = open(os.path.join(d, "F.SilkS.gbr"), encoding="utf-8").read()
+            self.assertIn("G04 DEMO*", silk)
+            self.assertIn("G04 R1 10k*", silk)   # comp.silk_text synchronisé
+            mask = open(os.path.join(d, "F.Mask.gbr"), encoding="utf-8").read()
+            self.assertIn("C,1.300000", mask)    # pad 1.0 + 2*0.15
+            self.assertIn("G36*", mask)           # mask_opening
+            self.assertTrue(os.path.exists(os.path.join(d, "bom.csv")))
+            self.assertTrue(os.path.exists(os.path.join(d, "pnp.csv")))
+
+
+if __name__ == "__main__":
+    unittest.main()

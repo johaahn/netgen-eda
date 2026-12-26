@@ -19,8 +19,25 @@ def _pad_layer_side(state, entry):
     return entry.get("layer", "top")
 
 
+def _region(body, zone, apertures, clear=False):
+    """Ajoute une région rectangulaire (G36/G37), en polarité clear si demandé."""
+    body.append("%LPC*%" if clear else "%LPD*%")
+    body.append("G36*")
+    x0, y0, x1, y1 = zone["x0"], zone["y0"], zone["x1"], zone["y1"]
+    body.append(f"X{_coord(x0)}Y{_coord(y0)}D02*")
+    body.append(f"X{_coord(x1)}Y{_coord(y0)}D01*")
+    body.append(f"X{_coord(x1)}Y{_coord(y1)}D01*")
+    body.append(f"X{_coord(x0)}Y{_coord(y1)}D01*")
+    body.append(f"X{_coord(x0)}Y{_coord(y0)}D01*")
+    body.append("G37*")
+    body.append("%LPD*%")
+
+
 def _paste_gerber(state, layer):
-    """Couche pâte (F.Paste/B.Paste) : pads SMD (sans perçage) uniquement."""
+    """Couche pâte (F.Paste/B.Paste) : pads SMD (sans perçage), rétrécis de
+    board.paste_shrink_pct, hors zones paste_keep_out."""
+    board = state.data["board"]
+    shrink = 1.0 - float(board.get("paste_shrink_pct", 0.0)) / 100.0
     apertures = {}
     body = []
     front = layer == "top"
@@ -31,17 +48,23 @@ def _paste_gerber(state, layer):
             if "drill_mm" in pad:
                 continue  # THT : pas de pâte
             if pad.get("shape") == "rect":
-                num = _aperture_number(apertures, "R", pad["w_mm"], pad["h_mm"])
+                num = _aperture_number(apertures, "R", pad["w_mm"] * shrink, pad["h_mm"] * shrink)
             else:
-                num = _aperture_number(apertures, "C", pad["size_mm"])
+                num = _aperture_number(apertures, "C", pad["size_mm"] * shrink)
             body.append(f"D{num}*")
             body.append(f"X{_coord(pad['x'])}Y{_coord(pad['y'])}D03*")
+    for zone in state.data["constraints"].get("paste_keep_out", []):
+        _region(body, zone, apertures, clear=True)
     header = _gerber_header(apertures, "paste", "Paste,Top" if front else "Paste,Bot")
     return "\n".join(header + body + ["M02*", ""])
 
 
 def _mask_gerber(state, layer):
-    """Masque de soudure (F.Mask/B.Mask) : ouvertures = pads + vias (pad + 0.1 mm)."""
+    """Masque de soudure (F.Mask/B.Mask) : ouvertures = pads + vias, pad + 2*mask_swell_mm
+    (pad exposé mask=False : +0.2 mm de plus ; mask_opening_mm explicite sinon),
+    zones mask_openings (ouvertures forcées), zones mask_keep_out (pas de masque)."""
+    board = state.data["board"]
+    swell = float(board.get("mask_swell_mm", 0.1))
     apertures = {}
     body = []
     front = layer == "top"
@@ -49,15 +72,24 @@ def _mask_gerber(state, layer):
         if (entry.get("layer", "top") == "top") != front:
             continue
         for pad in _pad_positions(ref, entry):
-            d = (pad.get("w_mm", pad["size_mm"]) if pad.get("shape") == "rect" else pad["size_mm"]) + 0.1
+            raw = pad.get("mask_opening_mm")
+            if raw is not None:
+                d = float(raw)
+            else:
+                base = pad.get("w_mm", pad["size_mm"]) if pad.get("shape") == "rect" else pad["size_mm"]
+                d = base + 2 * swell + (0.2 if pad.get("mask") is False else 0.0)
             num = _aperture_number(apertures, "C", d)
             body.append(f"D{num}*")
             body.append(f"X{_coord(pad['x'])}Y{_coord(pad['y'])}D03*")
     for name in sorted(state.data["routing"]["nets"]):
         for via in state.data["routing"]["nets"][name].get("vias", []):
-            num = _aperture_number(apertures, "C", float(via.get("pad_mm", 0.6)) + 0.1)
+            num = _aperture_number(apertures, "C", float(via.get("pad_mm", 0.6)) + 2 * swell)
             body.append(f"D{num}*")
             body.append(f"X{_coord(via['x'])}Y{_coord(via['y'])}D03*")
+    for zone in state.data["constraints"].get("mask_openings", []):
+        _region(body, zone, apertures, clear=False)
+    for zone in state.data["constraints"].get("mask_keep_out", []):
+        _region(body, zone, apertures, clear=True)
     header = _gerber_header(apertures, "mask", "SolderMask,Top" if front else "SolderMask,Bot")
     return "\n".join(header + body + ["M02*", ""])
 
@@ -84,6 +116,32 @@ def _silkscreen_gerber(state, layer):
         body.append(f"X{_coord(x1)}Y{_coord(y1)}D01*")
         body.append(f"X{_coord(x0)}Y{_coord(y1)}D01*")
         body.append(f"X{_coord(x0)}Y{_coord(y0)}D01*")
+    # primitives sérigraphie libres (board.silk)
+    for el in state.data["board"].get("silk") or []:
+        elayer = el.get("layer", "top")
+        if (elayer == "top") != front and elayer in ("top", "bottom"):
+            continue
+        if el["kind"] == "text":
+            # texte exact en commentaire G04 + boîte englobante dessinée
+            body.append(f"G04 {el['text']}*")
+            tw = len(el["text"]) * el["size"] * 0.6
+            th = el["size"]
+            x0, y0 = el["x"], el["y"] - th
+            body.append(f"X{_coord(x0)}Y{_coord(y0)}D02*")
+            body.append(f"X{_coord(x0 + tw)}Y{_coord(y0)}D01*")
+            body.append(f"X{_coord(x0 + tw)}Y{_coord(y0 + th)}D01*")
+            body.append(f"X{_coord(x0)}Y{_coord(y0 + th)}D01*")
+            body.append(f"X{_coord(x0)}Y{_coord(y0)}D01*")
+        elif el["kind"] == "line":
+            body.append(f"X{_coord(el['x0'])}Y{_coord(el['y0'])}D02*")
+            body.append(f"X{_coord(el['x1'])}Y{_coord(el['y1'])}D01*")
+        elif el["kind"] == "rect":
+            x0, y0, x1, y1 = el["x0"], el["y0"], el["x1"], el["y1"]
+            body.append(f"X{_coord(x0)}Y{_coord(y0)}D02*")
+            body.append(f"X{_coord(x1)}Y{_coord(y0)}D01*")
+            body.append(f"X{_coord(x1)}Y{_coord(y1)}D01*")
+            body.append(f"X{_coord(x0)}Y{_coord(y1)}D01*")
+            body.append(f"X{_coord(x0)}Y{_coord(y0)}D01*")
     return "\n".join(header + body + ["M02*", ""])
 
 

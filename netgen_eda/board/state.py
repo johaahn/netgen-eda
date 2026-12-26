@@ -30,8 +30,12 @@ class BoardState:
                 "outline": None,
                 "cutouts": [],
                 "npth": [],
+                "silk": [],
+                "mask_swell_mm": 0.1,
+                "paste_shrink_pct": 0.0,
             },
-            "constraints": {"fixed_components": {}, "keep_out": [], "routing_keep_out": []},
+            "constraints": {"fixed_components": {}, "keep_out": [], "routing_keep_out": [],
+                            "mask_openings": [], "mask_keep_out": [], "paste_keep_out": []},
             "placement": {},
             "routing": {"nets": {}},
             "drc": {"violations": [], "waivers": []},
@@ -98,6 +102,10 @@ class BoardState:
             elif kind == "cutout":
                 cuts = self.data["board"].setdefault("cutouts", [])
                 cuts.insert(min(op["index"], len(cuts)), op["cutout"])
+            elif kind == "clist_remove":
+                lst = self.data["constraints"].setdefault(op["list"], [])
+                if op["index"] < len(lst):
+                    lst.pop(op["index"])
             elif kind == "cutout_remove":
                 cuts = self.data["board"].setdefault("cutouts", [])
                 if op["index"] < len(cuts):
@@ -194,7 +202,7 @@ class BoardState:
     # ------------------------------------------------------------------
 
     def set_board(self, width_mm, height_mm, layers=2, ipc_class="2", outline=None,
-                  ambient_pressure_hpa=1013.25):
+                  ambient_pressure_hpa=1013.25, mask_swell_mm=0.1, paste_shrink_pct=0.0):
         old = copy.deepcopy(self.data["board"])
         self.data["board"].update(
             {
@@ -203,6 +211,8 @@ class BoardState:
                 "layers": int(layers),
                 "ipc_class": str(ipc_class),
                 "ambient_pressure_hpa": float(ambient_pressure_hpa),
+                "mask_swell_mm": float(mask_swell_mm),
+                "paste_shrink_pct": float(paste_shrink_pct),
             }
         )
         if outline is not None:
@@ -334,6 +344,50 @@ class BoardState:
             [{"op": "npth", "index": index, "hole": hole}],
         )
         return hole
+
+    def _add_silk(self, entry):
+        old = copy.deepcopy(self.data["board"]["silk"])
+        self.data["board"].setdefault("silk", []).append(entry)
+        self._log("add_silk", "board", {"entry": entry},
+                  [{"op": "board", "value": {**self.data["board"], "silk": old}}])
+        return entry
+
+    def add_silk_text(self, text, x, y, size=1.5, layer="top", rot=0.0):
+        """Texte en sérigraphie (F.SilkS/B.SilkS). Dans les Gerber : commentaire
+        G04 + boîte englobante (les polices Gerber sont lourdes) ; le texte exact
+        est dans le SVG (render_svg) et le JSON."""
+        return self._add_silk({"kind": "text", "text": str(text), "x": float(x), "y": float(y),
+                               "size": float(size), "layer": layer, "rot": float(rot)})
+
+    def add_silk_line(self, x0, y0, x1, y1, layer="top", width=0.15):
+        return self._add_silk({"kind": "line", "x0": float(x0), "y0": float(y0),
+                               "x1": float(x1), "y1": float(y1), "layer": layer, "width": float(width)})
+
+    def add_silk_rect(self, x0, y0, x1, y1, layer="top", width=0.15):
+        return self._add_silk({"kind": "rect", "x0": float(x0), "y0": float(y0),
+                               "x1": float(x1), "y1": float(y1), "layer": layer, "width": float(width)})
+
+    def _add_zone(self, list_name, zone):
+        cl = self.data["constraints"].setdefault(list_name, [])
+        cl.append(zone)
+        self._log("add_" + list_name, "constraints", {"zone": zone},
+                  [{"op": "clist_remove", "list": list_name, "index": len(cl) - 1}])
+        return zone
+
+    def add_mask_opening(self, x0, y0, x1, y1):
+        """Zone d'ouverture forcée du masque (pad exposé, test point)."""
+        return self._add_zone("mask_openings", {"x0": float(x0), "y0": float(y0),
+                                                "x1": float(x1), "y1": float(y1)})
+
+    def add_mask_keepout(self, x0, y0, x1, y1):
+        """Zone SANS masque (protégée, ex. zone RF)."""
+        return self._add_zone("mask_keep_out", {"x0": float(x0), "y0": float(y0),
+                                                "x1": float(x1), "y1": float(y1)})
+
+    def add_paste_keepout(self, x0, y0, x1, y1):
+        """Zone de pâte réduite/annulée (ex. thermal pad QFN en fenêtre)."""
+        return self._add_zone("paste_keep_out", {"x0": float(x0), "y0": float(y0),
+                                                 "x1": float(x1), "y1": float(y1)})
 
     def add_keep_out(self, x0, y0, x1, y1, reason=None):
         zone = {"x0": x0, "y0": y0, "x1": x1, "y1": y1}
