@@ -445,3 +445,17 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
   (drill/pad/type/annular ring/aspect ratio), plans, NPTH, cutouts, length
   matching, impédance, paires diff, routage/continuité.
 - Tests : `TestIPCIsolationFull`, e2e `TestIPCComplianceE2E`.
+
+## 30. Package fabrication EMS complet (`ng.fab(...)` / `fab_package`)
+
+Dossier prêt à donner à un EMS (fabrication + assemblage + approvisionnement) :
+
+- **Gerber toutes couches** : F.Cu/B.Cu/In*.Cu, Edge.Cuts, **F.Paste/B.Paste**
+  (pads SMD uniquement, THT exclus), **F.Mask/B.Mask** (ouvertures pads+vias,
+  pad+0,1 mm), **F.SilkS/B.SilkS** (courtyard des composants) ;
+- **drill.drl** (Excellon : vias PTH + NPTH + perçages THT des pads) ;
+- **pnp.csv** (pick-and-place : ref, value, footprint, x, y, rot, side, MPNs) ;
+- **bom.csv** (depuis le schéma, `write_bom`) — approvisionnement ;
+- **board.xml** (IPC-2581) + **board.kicad_pcb** (KiCad 8) + README.txt.
+- `ng.fab("fab/")` sur le projet courant ; `fab_package(state, outdir, schematic)`.
+- Tests : `TestFabPackage`.

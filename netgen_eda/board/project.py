@@ -386,6 +386,11 @@ class BoardProject:
         from .view import view as _view
         return _view(outdir, wait=wait)
 
+    def fab(self, outdir="fab"):
+        from .fab import fab_package
+        self._sync_object_attrs()
+        return fab_package(self.state, outdir, schematic=self.schematic)
+
 
 def project(schematic, path="board_state.json", **board_kwargs):
     return BoardProject(schematic, path=path, **board_kwargs)

@@ -1759,3 +1759,43 @@ class TestIPCIsolationFull(unittest.TestCase):
         self.assertFalse(rep2["compliant"])
         self.assertIn("voltage_clearance", rep2["violations_by_rule"])
         self.assertGreater(rep2["n_errors"], 0)
+
+
+class TestFabPackage(unittest.TestCase):
+    def _state(self):
+        from netgen_eda.board import footprint
+        state = make_state(width_mm=40, height_mm=20)
+        fp = footprint(4, 2).pad("1", net="SIG", x=-2, size_mm=1.0) \
+                             .pad("2", net="GND", x=2, size_mm=1.6, drill_mm=1.0)
+        state.place("R1", 10, 10, footprint=fp)
+        state.route_net("SIG", segments=[{"from": [8, 10], "to": [20, 10], "layer": "top", "width_mm": 0.3}],
+                        vias=[{"x": 20, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6}])
+        return state
+
+    def test_fab_package_files(self):
+        from netgen_eda.board import fab_package
+        state = self._state()
+        with tempfile.TemporaryDirectory() as d:
+            files = fab_package(state, d)
+            names = {os.path.basename(f) for f in files}
+            for n in ("F.Cu.gbr", "B.Cu.gbr", "Edge.Cuts.gbr", "drill.drl",
+                      "F.Paste.gbr", "B.Paste.gbr", "F.Mask.gbr", "B.Mask.gbr",
+                      "F.SilkS.gbr", "B.SilkS.gbr", "pnp.csv", "board.xml",
+                      "board.kicad_pcb", "README.txt"):
+                self.assertIn(n, names)
+            paste = open(os.path.join(d, "F.Paste.gbr"), encoding="utf-8").read()
+            self.assertEqual(paste.count("D03*"), 1)   # seul le pad SMD (pas le THT)
+            mask = open(os.path.join(d, "F.Mask.gbr"), encoding="utf-8").read()
+            self.assertEqual(mask.count("D03*"), 3)   # 2 pads R1 + 1 via
+            silk = open(os.path.join(d, "F.SilkS.gbr"), encoding="utf-8").read()
+            self.assertIn("D01*", silk)
+            pnp = open(os.path.join(d, "pnp.csv"), encoding="utf-8").read()
+            self.assertIn("R1;", pnp)
+            self.assertIn("top", pnp)
+
+    def test_pnp_csv(self):
+        from netgen_eda.board import write_pnp_csv
+        state = self._state()
+        content = write_pnp_csv(state, None)
+        self.assertIn("Ref;Value;Footprint;X_mm;Y_mm;Rot;Side", content)
+        self.assertIn("R1;", content)
