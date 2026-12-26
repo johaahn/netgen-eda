@@ -48,15 +48,18 @@ def via_span(state, via):
     return min(i, j), max(i, j)
 
 
-# Table IPC-2221 (approximation, conducteurs externes non revêtus, niveau de la mer,
-# pollution degree 2) : tension de fonctionnement (V) -> espacement min (mm)
+# Valeurs usuelles PUBLIQUES inspirées de l'IPC-2221 (approximation, conducteurs
+# externes non revêtus, niveau de la mer, pollution degree 2) : tension (V) ->
+# espacement min (mm). Ce n'est PAS une reproduction de la norme copyrightée ni une
+# certification IPC.
 _VOLTAGE_TABLE = [
     (15, 0.13), (30, 0.25), (50, 0.40), (100, 0.50), (170, 0.60),
     (250, 0.80), (500, 1.50),
 ]
 
 
-# Conducteurs INTERNES (noyés dans le substrat FR4, IPC-2221 table interne) :
+# Conducteurs INTERNES (noyés dans le substrat FR4, valeurs usuelles inspirées de la
+# table interne IPC-2221) :
 # rigidité du FR4 ~20-40 kV/mm >> air, donc espacements ~2x plus faibles, et PAS de
 # déclassement en altitude (le substrat n'est pas de l'air).
 _VOLTAGE_TABLE_INTERNAL = [
@@ -96,7 +99,7 @@ def clearance_for_voltage(voltage_v, pressure_hpa=1013.25, internal=False):
     if p <= 0:
         raise ValueError("pressure_hpa doit être > 0")
     if v > 500:
-        # IPC-9592 (haute tension) : 2,5 mm/kV en air au niveau de la mer,
+        # Règle usuelle inspirée de l'IPC-9592 (haute tension) : 2,5 mm/kV en air au niveau de la mer,
         # déclassement fort en altitude (rigidité de l'air ~ pression) : exposant 1.0
         return 0.0025 * v * (1013.25 / p) ** 1.0
     return base * (1013.25 / p) ** 0.8
@@ -153,7 +156,7 @@ IPC_CLASSES = {
         "trace_width_mm": 0.20,
         "via_drill_mm": 0.40,
         "via_pad_mm": 0.80,
-        "min_annular_ring_mm": 0.15,   # IPC-6012 classe 1
+        "min_annular_ring_mm": 0.15,   # valeur usuelle inspirée de l'IPC-6012 classe 1
         "max_aspect_ratio": 6.0,       # épaisseur / perçage
     },
     "2": {
@@ -161,7 +164,7 @@ IPC_CLASSES = {
         "trace_width_mm": 0.15,
         "via_drill_mm": 0.30,
         "via_pad_mm": 0.60,
-        "min_annular_ring_mm": 0.10,   # IPC-6012 classe 2
+        "min_annular_ring_mm": 0.10,   # valeur usuelle inspirée de l'IPC-6012 classe 2
         "max_aspect_ratio": 8.0,
     },
     "3": {
@@ -169,7 +172,7 @@ IPC_CLASSES = {
         "trace_width_mm": 0.10,
         "via_drill_mm": 0.20,
         "via_pad_mm": 0.40,
-        "min_annular_ring_mm": 0.05,   # IPC-6012 classe 3
+        "min_annular_ring_mm": 0.05,   # valeur usuelle inspirée de l'IPC-6012 classe 3
         "max_aspect_ratio": 10.0,
     },
 }
@@ -574,7 +577,7 @@ def run_drc(state, expected_nets=None):
                     )
                 )
 
-    # IPC-6012 : annular ring des pads traversants des composants
+    # Règle usuelle inspirée de l'IPC-6012 : annular ring des pads traversants des composants
     min_ar = rules.get("min_annular_ring_mm", 0.10)
     for ref, entry in placement.items():
         for pad in _pad_positions(ref, entry):
@@ -674,7 +677,7 @@ def run_drc(state, expected_nets=None):
                     violations.append(Violation(type="via_type", message=f"microvia de {name} : portée > 1 couche", rule="via_type", net=name))
             drill = float(via.get("drill_mm", 0.0))
             pad = float(via.get("pad_mm", 0.0))
-            # IPC-6012 : annular ring mini et aspect ratio (épaisseur / perçage)
+            # Règle usuelle inspirée de l'IPC-6012 : annular ring mini et aspect ratio
             ar = (pad - drill) / 2.0
             if ar < net_rules.get("min_annular_ring_mm", 0.10) - _EPS:
                 violations.append(
@@ -1105,9 +1108,11 @@ IPC_RULES = [
 
 
 def ipc_compliance_report(state, expected_nets=None):
-    """Rapport de conformité IPC : toutes les règles DRC, violations groupées par
-    règle. `compliant` = aucune violation de severity 'error' -> carte 100% IPC
-    conforme pour les règles implémentées."""
+    """Rapport de conformité : toutes les règles DRC, violations groupées par règle.
+    `compliant` = aucune violation de severity 'error' -> carte conforme selon NOTRE
+    implémentation des règles usuelles inspirées des normes IPC (PAS une
+    certification IPC officielle ; aucun droit à payer pour dire « conforme »,
+    mais ne pas utiliser le logo/marque IPC)."""
     violations = run_drc(state, expected_nets=expected_nets)
     by_rule = {}
     for v in violations:

@@ -1,4 +1,4 @@
-"""Land patterns IPC-7351 (valeurs nominales approchées) : empreintes standard
+"""Land patterns inspirés de l'IPC-7351 (valeurs nominales approchées, publiques) : empreintes standard
 par boîtier, générées directement au niveau langage.
 
     fp = ng.land_pattern("0603")                    # 2 pads, pitch nominal
@@ -26,14 +26,14 @@ LAND_PATTERNS = {
                    "npins": 16, "thermal": (1.60, 1.60)},
 }
 
-# Filets de soudure IPC-7351 (nominal, mm) : toe = extérieur, heel = intérieur,
+# Filets de soudure usuels inspirés de l'IPC-7351 (nominal, mm) : toe = extérieur, heel = intérieur,
 # side = latéral. Utilisés pour dériver la taille des pads.
 FILLETS_2PIN = {"toe": 0.35, "heel": 0.15, "side": 0.10}
 FILLETS_IC = {"toe": 0.60, "heel": 0.25, "side": 0.05}
 
 
 def land_pattern_2pin(body_w, body_h, pitch, nets=None, fillets=None):
-    """Land pattern 2 broches dérivé des cotes (méthode IPC-7351) :
+    """Land pattern 2 broches dérivé des cotes (méthode usuelle inspirée de l'IPC-7351) :
     - pad en x (longueur) = body_w/2 + toe + heel  (le pad dépasse du boîtier
       côté extérieur (toe) et remonte sous la terminaison côté intérieur (heel)) ;
     - pad en y (largeur) = body_h + 2 * side ;
@@ -53,7 +53,7 @@ def land_pattern_2pin(body_w, body_h, pitch, nets=None, fillets=None):
 
 def land_pattern_ic(body_w, body_h, pitch, npins, row_span, nets=None,
                      thermal=None, fillets=None):
-    """Land pattern CI 2 rangées (SOIC/QFN) dérivé des cotes :
+    """Land pattern CI 2 rangées (SOIC/QFN) dérivé des cotes (méthode usuelle inspirée IPC-7351) :
     - pad en x (largeur) = pitch * 0.5 ; pad en y (longueur) = body_h/2 - row_span/2
       + toe + heel... ici : (body_h - row_span)/2 + toe + heel côté rangée ;
     - rangées écartées de row_span ; thermal pad optionnel (QFN)."""
