@@ -1686,3 +1686,76 @@ class TestIPCStandards(unittest.TestCase):
             write_gerber(state, d, check=False)
             top = open(os.path.join(d, "F.Cu.gbr"), encoding="utf-8").read()
         self.assertEqual(top.count("D03*"), 2)
+
+
+class TestIPCIsolationFull(unittest.TestCase):
+    def test_internal_clearance_no_pressure_derating(self):
+        from netgen_eda.board import clearance_for_voltage
+        # interne : ~2x plus faible que externe
+        self.assertLess(clearance_for_voltage(230, internal=True),
+                        clearance_for_voltage(230, internal=False))
+        # interne : PAS de déclassement en altitude (substrat, pas de l'air)
+        self.assertAlmostEqual(clearance_for_voltage(230, pressure_hpa=500, internal=True),
+                               clearance_for_voltage(230, pressure_hpa=1013.25, internal=True))
+        # externe : déclassé en altitude
+        self.assertGreater(clearance_for_voltage(230, pressure_hpa=500, internal=False),
+                           clearance_for_voltage(230, pressure_hpa=1013.25, internal=False))
+
+    def test_voltage_clearance_internal_layer(self):
+        from netgen_eda.board import clearance_for_voltage
+        state = make_state(width_mm=60, height_mm=30)
+        state.data["board"]["layers"] = 4
+        state.net_options("HV", voltage_v=230.0)
+        state.net_options("LV", voltage_v=5.0)
+        req_int = clearance_for_voltage(225.0, internal=True)
+        # sur L2 (interne) : espacement = req_int - 0.05 -> violation
+        state.route_net("HV", segments=[{"from": [0, 10], "to": [20, 10], "layer": "L2", "width_mm": 0.3}])
+        state.route_net("LV", segments=[{"from": [0, 10 + req_int - 0.05], "to": [20, 10 + req_int - 0.05], "layer": "L2", "width_mm": 0.3}])
+        v = run_drc(state)
+        self.assertTrue(any(x.rule == "voltage_clearance" for x in v))
+        # assez écarté -> OK
+        state2 = make_state(width_mm=60, height_mm=40)
+        state2.data["board"]["layers"] = 4
+        state2.net_options("HV", voltage_v=230.0)
+        state2.net_options("LV", voltage_v=5.0)
+        state2.route_net("HV", segments=[{"from": [0, 10], "to": [20, 10], "layer": "L2", "width_mm": 0.3}])
+        state2.route_net("LV", segments=[{"from": [0, 30], "to": [20, 30], "layer": "L2", "width_mm": 0.3}])
+        v2 = run_drc(state2)
+        self.assertFalse(any(x.rule == "voltage_clearance" for x in v2))
+
+    def test_dielectric_withstand_between_layers(self):
+        # stackup h=0.1 mm ; 3000 V entre couches différentes -> h_req = 3/10 = 0.3 mm -> violation
+        state = make_state(width_mm=60, height_mm=30)
+        state.data["board"]["layers"] = 4
+        state.data["board"]["stackup"] = {"er": 4.5, "h_mm": 0.1, "t_mm": 0.035}
+        state.net_options("HV", voltage_v=3000.0)
+        state.net_options("LV", voltage_v=0.0)
+        state.route_net("HV", segments=[{"from": [0, 10], "to": [20, 10], "layer": "L1", "width_mm": 0.3}])
+        state.route_net("LV", segments=[{"from": [0, 10], "to": [20, 10], "layer": "L2", "width_mm": 0.3}])
+        v = run_drc(state)
+        self.assertTrue(any(x.rule == "dielectric_withstand" for x in v), [str(x) for x in v])
+        # prepreg suffisant -> OK
+        state2 = make_state(width_mm=60, height_mm=30)
+        state2.data["board"]["layers"] = 4
+        state2.data["board"]["stackup"] = {"er": 4.5, "h_mm": 0.5, "t_mm": 0.035}
+        state2.net_options("HV", voltage_v=3000.0)
+        state2.net_options("LV", voltage_v=0.0)
+        state2.route_net("HV", segments=[{"from": [0, 10], "to": [20, 10], "layer": "L1", "width_mm": 0.3}])
+        state2.route_net("LV", segments=[{"from": [0, 10], "to": [20, 10], "layer": "L2", "width_mm": 0.3}])
+        v2 = run_drc(state2)
+        self.assertFalse(any(x.rule == "dielectric_withstand" for x in v2))
+
+    def test_ipc_compliance_report(self):
+        from netgen_eda.board import ipc_compliance_report
+        state = make_state(width_mm=40, height_mm=20)
+        rep = ipc_compliance_report(state)
+        self.assertTrue(rep["compliant"])
+        self.assertIn("voltage_clearance", rep["rules_checked"])
+        state.net_options("HV", voltage_v=230.0)
+        state.net_options("LV", voltage_v=5.0)
+        state.route_net("HV", segments=[{"from": [0, 5], "to": [20, 5], "layer": "top", "width_mm": 0.3}])
+        state.route_net("LV", segments=[{"from": [0, 5.2], "to": [20, 5.2], "layer": "top", "width_mm": 0.3}])
+        rep2 = ipc_compliance_report(state)
+        self.assertFalse(rep2["compliant"])
+        self.assertIn("voltage_clearance", rep2["violations_by_rule"])
+        self.assertGreater(rep2["n_errors"], 0)

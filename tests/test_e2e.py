@@ -904,3 +904,53 @@ class TestVoltageAttrE2E(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestIPCComplianceE2E(unittest.TestCase):
+    """E2E : conformité IPC 100% — rapport ipc_report sur une carte complète."""
+
+    def test_ipc_report_e2e(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board.project import BoardProject
+        from userlib.parts import Resistor0603_10k
+        sch = new_schematic("ipc_e2e")
+        R1 = Resistor0603_10k(value="10k")
+        R2 = Resistor0603_10k(value="10k")
+        sig = sch.net("SIG")
+        gnd = sch.net("GND")
+        R1.pin1 = sig
+        R1.pin2 = gnd
+        R2.pin1 = sig
+        R2.pin2 = gnd
+        sig.current_a = 1.0
+        sig.voltage_v = 12.0
+        p = BoardProject(sch, width_mm=40, height_mm=20)
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": R1.pin1, "x": -2, "y": 0, "size_mm": 1.0},
+            {"net": R1.pin2, "x": 2, "y": 0, "size_mm": 1.0}]}
+        p.place("R1", 10, 10, footprint=fp)
+        p.place("R2", 30, 10, footprint=fp)
+        from netgen_eda.board import width_for_current_amps, clearance_for_voltage
+        p.route_net("SIG", segments=[{"from": [8, 10], "to": [28, 10], "layer": "top",
+                                      "width_mm": max(0.3, width_for_current_amps(1.0))}])
+        p.route_net("GND", segments=[{"from": [12, 10], "to": [32, 10], "layer": "bottom",
+                                      "width_mm": 0.3}],
+                    vias=[{"x": 12, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6},
+                          {"x": 32, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6}])
+        rep = p.ipc_report()
+        # 12 V vs GND(0) -> isolement requis faible ; pistes à 4 mm -> conforme
+        self.assertTrue(rep["compliant"], rep["violations_by_rule"])
+        self.assertGreater(len(rep["rules_checked"]), 20)
+        # carte non conforme si pistes trop proches en HT
+        hv = sch.net("HV")
+        hv.voltage_v = 230.0
+        p.net_options(hv, voltage_v=230.0)
+        p.route_net("HV", segments=[{"from": [8, 10], "to": [28, 10], "layer": "top", "width_mm": 0.3}])
+        rep2 = p.ipc_report()
+        self.assertFalse(rep2["compliant"])
+        self.assertIn("voltage_clearance", rep2["violations_by_rule"])
+
+
+if __name__ == "__main__":
+    unittest.main()
