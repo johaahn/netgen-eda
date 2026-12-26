@@ -48,6 +48,38 @@ def via_span(state, via):
     return min(i, j), max(i, j)
 
 
+# Table IPC-2221 (approximation, conducteurs externes non revêtus, niveau de la mer,
+# pollution degree 2) : tension de fonctionnement (V) -> espacement min (mm)
+_VOLTAGE_TABLE = [
+    (15, 0.13), (30, 0.25), (50, 0.40), (100, 0.50), (170, 0.60),
+    (250, 0.80), (500, 1.50),
+]
+
+
+def clearance_for_voltage(voltage_v, pressure_hpa=1013.25):
+    """Espacement mini (mm) entre deux conducteurs pour une différence de potentiel
+    `voltage_v` (V), à la pression ambiante `pressure_hpa` (hPa). Table IPC-2221
+    (niveau de la mer) majorée par le déclassement en altitude :
+    facteur (1013.25 / p) ^ 0.8 (Paschen approché)."""
+    v = abs(float(voltage_v))
+    base = _VOLTAGE_TABLE[-1][1]
+    for limit, mm in _VOLTAGE_TABLE:
+        if v <= limit:
+            base = mm
+            break
+    else:
+        base = 0.0025 * v  # au-delà de 500 V : 2.5 mm/kV
+    p = float(pressure_hpa)
+    if p <= 0:
+        raise ValueError("pressure_hpa doit être > 0")
+    return base * (1013.25 / p) ** 0.8
+
+
+def _net_voltage(state, name):
+    opts = state.data["rules"]["net_options"].get(name) or {}
+    return opts.get("voltage_v")
+
+
 def width_for_current_amps(current_a, delta_t_c=10.0, internal=False, t_mm=0.035):
     """Largeur de piste (mm) nécessaire pour un courant `current_a` (A) avec une
     élévation de température `delta_t_c` (°C), cuivre d'épaisseur `t_mm`.
@@ -606,6 +638,11 @@ def run_drc(state, expected_nets=None):
     for i, na in enumerate(names):
         for nb in names[i + 1 :]:
             pair_clearance = clearance_between(state, na, nb)
+            va, vb = _net_voltage(state, na), _net_voltage(state, nb)
+            if va is not None and vb is not None:
+                p_hpa = float(board.get("ambient_pressure_hpa", 1013.25))
+                pair_clearance = max(pair_clearance,
+                                     clearance_for_voltage(abs(va - vb), p_hpa))
             for layer_a, a1, b1, w1 in segs_by_net[na]:
                 for layer_b, a2, b2, w2 in segs_by_net[nb]:
                     if layer_a != layer_b:
@@ -614,11 +651,17 @@ def run_drc(state, expected_nets=None):
                     if dist - (w1 + w2) / 2 < pair_clearance - _EPS:
                         mx = (a1[0] + b1[0] + a2[0] + b2[0]) / 4
                         my = (a1[1] + b1[1] + a2[1] + b2[1]) / 4
+                        va, vb = _net_voltage(state, na), _net_voltage(state, nb)
+                        rule = "net_clearance"
+                        if va is not None and vb is not None:
+                            p_hpa = float(board.get("ambient_pressure_hpa", 1013.25))
+                            if clearance_for_voltage(abs(va - vb), p_hpa) > clearance_between(state, na, nb):
+                                rule = "voltage_clearance"
                         violations.append(
                             Violation(
                                 type="clearance",
-                                message=f"clearance entre {na} et {nb} : {dist - (w1 + w2) / 2:.3f} mm < {pair_clearance} mm",
-                                rule="net_clearance",
+                                message=f"clearance entre {na} ({va} V) et {nb} ({vb} V) : {dist - (w1 + w2) / 2:.3f} mm < {pair_clearance} mm requis (tension/pression)",
+                                rule=rule,
                                 net=nb,
                                 x=mx,
                                 y=my,

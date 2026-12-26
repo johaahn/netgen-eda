@@ -384,3 +384,18 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
   `add_impedance_rule(name, z0, net_obj)`, `add_custom_rule(..., net_a=net_obj)`,
   `waive(rule, net=net_obj)`, `remove_net(pinref)`.
 - E2E : `tests/test_e2e.py::TestObjectAttributesE2E`, `TestObjectResolutionE2E`.
+
+## 27. Tension d'un net et isolation (DRC) + pression ambiante globale
+
+- `net.voltage_v = 230.0` (objet `Net`) ou `ng.net_options(net, voltage_v=...)` :
+  tension du net (V). Synchronisée dans l'état par `check()`/`gerber()` comme
+  `current_a` (ou déduite des broches `POWER` déclarées via `set_power`).
+- **Pression ambiante globale** : `ng.board(..., ambient_pressure_hpa=800)`
+  (défaut 1013.25 = niveau de la mer) — stockée dans `board.ambient_pressure_hpa`.
+- DRC règle **`voltage_clearance`** : entre deux pistes de nets différents sur la
+  même couche, l'isolement requis = max(clearance habituel,
+  `clearance_for_voltage(|Va - Vb|, p)`) — table IPC-2221 (niveau de la mer,
+  conducteurs externes non revêtus) avec déclassement en altitude
+  `(1013.25/p)^0.8` (Paschen approché) ; au-delà de 500 V : 2,5 mm/kV.
+- `ng.clearance_for_voltage(v, pressure_hpa=1013.25)` : espacement mini (mm).
+- Tests : `TestVoltageIsolation`, e2e `TestVoltageAttrE2E`.

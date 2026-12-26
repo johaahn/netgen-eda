@@ -50,12 +50,13 @@ def default_footprint_for(comp):
 
 class BoardProject:
     def __init__(self, schematic, path="board_state.json", width_mm=100, height_mm=80,
-                 layers=2, ipc_class="2", outline=None, auto_planes_from_schematic=True):
+                 layers=2, ipc_class="2", outline=None, ambient_pressure_hpa=1013.25,
+                 auto_planes_from_schematic=True):
         self.schematic = schematic
         self.state = BoardState(path)
         if not self.state.data["history"]:
             self.state.set_board(width_mm, height_mm, layers=layers, ipc_class=ipc_class,
-                                 outline=outline)
+                                 outline=outline, ambient_pressure_hpa=ambient_pressure_hpa)
         if auto_planes_from_schematic and not self.state.data["planes"]:
             auto_planes(self.state, schematic)
 
@@ -152,12 +153,13 @@ class BoardProject:
         name = self.resolve_net(net)
         r = self.state.net_options(name, **kw)
         # l'attribut est aussi posé sur l'objet Net (PinRef -> .net)
-        if kw.get("current_a") is not None:
-            obj = net
-            if isinstance(net, PinRef) and getattr(net, "net", None) is not None:
-                obj = net.net
-            if hasattr(obj, "current_a"):
-                obj.current_a = float(kw["current_a"])
+        obj = net
+        if isinstance(net, PinRef) and getattr(net, "net", None) is not None:
+            obj = net.net
+        if kw.get("current_a") is not None and hasattr(obj, "current_a"):
+            obj.current_a = float(kw["current_a"])
+        if kw.get("voltage_v") is not None and hasattr(obj, "voltage_v"):
+            obj.voltage_v = float(kw["voltage_v"])
         return r
 
     def _rn(self, x):
@@ -194,9 +196,18 @@ class BoardProject:
         opts = self.state.data["rules"]["net_options"]
         for n in self.schematic.nets:
             ca = getattr(n, "current_a", None)
-            if ca is not None:
+            vv = getattr(n, "voltage_v", None)
+            if vv is None:
+                for pin in getattr(n, "pins", []):
+                    io = getattr(pin, "io", None)
+                    if io is not None and getattr(io, "voltage", None) is not None:
+                        vv = max(vv or 0.0, float(io.voltage))
+            if ca is not None or vv is not None:
                 name = self.resolve_net(n)
-                opts.setdefault(name, {})["current_a"] = float(ca)
+                if ca is not None:
+                    opts.setdefault(name, {})["current_a"] = float(ca)
+                if vv is not None:
+                    opts.setdefault(name, {})["voltage_v"] = float(vv)
         comp_cur = {}
         for comp in getattr(self.schematic, "components", []) or []:
             mca = getattr(comp, "max_current_a", None)

@@ -1584,3 +1584,48 @@ class TestTraceCurrent(unittest.TestCase):
         v = run_drc(state)
         self.assertTrue(any(x.rule == "trace_ampacity" for x in v))
         self.assertGreater(w_int, w_ext)
+
+
+class TestVoltageIsolation(unittest.TestCase):
+    def test_clearance_for_voltage(self):
+        from netgen_eda.board import clearance_for_voltage
+        self.assertAlmostEqual(clearance_for_voltage(0), 0.13, places=6)
+        self.assertGreater(clearance_for_voltage(230), clearance_for_voltage(12))
+        self.assertGreater(clearance_for_voltage(500), clearance_for_voltage(100))
+        # altitude : moins de pression -> plus d'isolation requise
+        self.assertGreater(clearance_for_voltage(230, pressure_hpa=700),
+                           clearance_for_voltage(230, pressure_hpa=1013.25))
+        with self.assertRaises(ValueError):
+            clearance_for_voltage(100, pressure_hpa=0)
+
+    def test_voltage_clearance_drc(self):
+        # 230 V vs 5 V proches -> violation voltage_clearance ; loin -> OK
+        state = make_state(width_mm=60, height_mm=20)
+        state.net_options("HV", voltage_v=230.0)
+        state.net_options("LV", voltage_v=5.0)
+        req = __import__("netgen_eda.board", fromlist=["clearance_for_voltage"]).clearance_for_voltage(225.0)
+        state.route_net("HV", segments=[{"from": [0, 5], "to": [20, 5], "layer": "top", "width_mm": 0.3}])
+        state.route_net("LV", segments=[{"from": [0, 5 + req - 0.1], "to": [20, 5 + req - 0.1], "layer": "top", "width_mm": 0.3}])
+        v = run_drc(state)
+        self.assertTrue(any(x.rule == "voltage_clearance" and {x.net} for x in v))
+        state2 = make_state(width_mm=60, height_mm=40)
+        state2.net_options("HV", voltage_v=230.0)
+        state2.net_options("LV", voltage_v=5.0)
+        state2.route_net("HV", segments=[{"from": [0, 5], "to": [20, 5], "layer": "top", "width_mm": 0.3}])
+        state2.route_net("LV", segments=[{"from": [0, 30], "to": [20, 30], "layer": "top", "width_mm": 0.3}])
+        v2 = run_drc(state2)
+        self.assertFalse(any(x.rule == "voltage_clearance" for x in v2))
+
+    def test_ambient_pressure_option_worsens_isolation(self):
+        from netgen_eda.board import clearance_for_voltage
+        state = make_state(width_mm=60, height_mm=20, ambient_pressure_hpa=600) if False else make_state(width_mm=60, height_mm=20)
+        state.data["board"]["ambient_pressure_hpa"] = 600.0  # altitude ~4000 m
+        state.net_options("HV", voltage_v=230.0)
+        state.net_options("LV", voltage_v=5.0)
+        req = clearance_for_voltage(225.0, pressure_hpa=600.0)
+        self.assertGreater(req, clearance_for_voltage(225.0, pressure_hpa=1013.25))
+        gap = req - 0.05
+        state.route_net("HV", segments=[{"from": [0, 5], "to": [20, 5], "layer": "top", "width_mm": 0.3}])
+        state.route_net("LV", segments=[{"from": [0, 5 + gap], "to": [20, 5 + gap], "layer": "top", "width_mm": 0.3}])
+        v = run_drc(state)
+        self.assertTrue(any(x.rule == "voltage_clearance" for x in v))
