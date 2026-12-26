@@ -13,10 +13,13 @@ struct Reuse {
     gscore: Vec<f64>,
     came: Vec<i64>,
     heap: BinaryHeap<Node>,
+    s_own: Vec<u32>, s_pen: Vec<u32>, s_g: Vec<u32>, s_came: Vec<u32>, // tampons de génération PAR tableau
+    gen: u32,
 }
 static REUSE: std::sync::Mutex<Reuse> = std::sync::Mutex::new(Reuse {
     owner: Vec::new(), diag: Vec::new(), pen: Vec::new(),
     gscore: Vec::new(), came: Vec::new(), heap: BinaryHeap::new(),
+    s_own: Vec::new(), s_pen: Vec::new(), s_g: Vec::new(), s_came: Vec::new(), gen: 0,
 });
 
 #[derive(Deserialize)]
@@ -66,31 +69,32 @@ fn astar_route(payload: &str) -> PyResult<String> {
     let nx = (p.width / p.grid).round() as i64 + 1;
     let ny = (p.height / p.grid).round() as i64 + 1;
     let nl = p.n_layers.max(1);
-    // buffers plats pour TOUTES les couches, RÉUTILISÉS entre appels (thread_local) :
-    // idx(x,y,l) = (x*ny + y)*nl + l ; aucune allocation une fois la taille max atteinte
+    // buffers plats pour TOUTES les couches, RÉUTILISÉS entre appels : aucune
+    // allocation une fois la taille max atteinte. Le RESET ne fait aucun fill :
+    // on bump la génération `gen`, et une case n'est valide que si stamp[i]==gen.
     let cells = (nx * ny) as usize * nl;
     let mut r = REUSE.lock().unwrap();
     r.owner.resize(cells, 0);
     r.diag.resize(cells, 0);
     r.pen.resize(cells, 0.0);
-    r.gscore.resize(cells, f64::INFINITY);
-    r.came.resize(cells, -1);
-    r.owner[..cells].fill(0);
-    r.diag[..cells].fill(0);
-    r.pen[..cells].fill(0.0);
-    r.gscore[..cells].fill(f64::INFINITY);
-    r.came[..cells].fill(-1);
+    r.gscore.resize(cells, 0.0);
+    r.came.resize(cells, 0);
+    r.s_own.resize(cells, 0);
+    r.s_pen.resize(cells, 0);
+    r.s_g.resize(cells, 0);
+    r.s_came.resize(cells, 0);
+    r.gen = r.gen.wrapping_add(1);
+    let gen = r.gen;
     r.heap.clear();
-    let Reuse { owner, diag: _diag, pen, gscore, came, heap } = &mut *r;
-    // cellules bloquées par la géométrie d'un AUTRE net (segments/vias routés) :
-    // le déblocage des pads du net courant ne doit pas les effacer
+    let Reuse { owner, diag: _diag, pen, gscore, came, heap, s_own, s_pen, s_g, s_came, gen: _gen } = &mut *r;
+    macro_rules! rd { ($st:expr, $a:expr, $i:expr, $d:expr) => { if $st[$i] == gen { $a[$i] } else { $d } } }
+    macro_rules! wr { ($st:expr, $a:expr, $i:expr, $v:expr) => { $a[$i] = $v; $st[$i] = gen; } }
     let idx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
     // contour de carte : bloque les cellules hors du contour (marge clearance) et
-    // à l'intérieur des découpes internes. Remplissage par SCANLINE (pas de
-    // point_in_poly cellule par cellule) : pour chaque rangée y, intersections
-    // des arêtes avec la ligne horizontale -> intervalles intérieurs à remplir.
+    // à l'intérieur des découpes internes. Remplissage par SCANLINE + parcours
+    // d'arêtes (pas de point_in_poly cellule par cellule).
     let clr_cells = (p.clearance / p.grid).ceil().max(0.0) as i64;
-    let mut xs: Vec<f64> = Vec::new(); // buffer réutilisé (aucune allocation dans la boucle)
+    let mut xs: Vec<f64> = Vec::new(); // buffer réutilisé (pas d'allocation dans la boucle)
     let mut block_outside = |poly: &[(f64, f64)], inside: bool| {
         if poly.len() < 3 { return; }
         let (mut ymin, mut ymax) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -98,8 +102,6 @@ fn astar_route(payload: &str) -> PyResult<String> {
         let cy0 = ((ymin / p.grid).floor() as i64 - clr_cells).max(0);
         let cy1 = ((ymax / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
         let n = poly.len();
-        // bord du polygone : on marche le long des arêtes, on bloque les cellules
-        // dans un rayon de clr_cells (en cellules) autour de chaque point d'arête
         for i in 0..n {
             let (ax, ay) = poly[i];
             let (bx, by) = poly[(i + 1) % n];
@@ -114,13 +116,12 @@ fn astar_route(payload: &str) -> PyResult<String> {
                         if dx * dx + dy * dy > clr_cells * clr_cells { continue; }
                         let (xx, yy) = (cx + dx, cy + dy);
                         if xx >= 0 && xx < nx && yy >= 0 && yy < ny {
-                            for l in 0..nl { owner[idx(xx, yy, l)] = 1; }
+                            for l in 0..nl { wr!(s_own, owner, idx(xx, yy, l), 1); }
                         }
                     }
                 }
             }
         }
-        // remplissage scanline : intervalles intérieurs par rangée
         for y in cy0..=cy1 {
             let py = (y as f64 + 0.5) * p.grid;
             xs.clear();
@@ -135,11 +136,11 @@ fn astar_route(payload: &str) -> PyResult<String> {
             for pair in xs.chunks_exact(2) {
                 let x0 = ((pair[0] / p.grid).ceil() as i64).max(0);
                 let x1 = ((pair[1] / p.grid).floor() as i64).min(nx - 1);
-                if inside { // découpe : l'intérieur est bloqué
-                    for x in x0..=x1 { for l in 0..nl { owner[idx(x, y, l)] = 1; } }
-                } else { // contour : l'extérieur est bloqué -> bloquer [0..x0) et (x1..nx)
-                    for x in 0..x0 { for l in 0..nl { owner[idx(x, y, l)] = 1; } }
-                    for x in (x1 + 1)..nx { for l in 0..nl { owner[idx(x, y, l)] = 1; } }
+                if inside {
+                    for x in x0..=x1 { for l in 0..nl { wr!(s_own, owner, idx(x, y, l), 1); } }
+                } else {
+                    for x in 0..x0 { for l in 0..nl { wr!(s_own, owner, idx(x, y, l), 1); } }
+                    for x in (x1 + 1)..nx { for l in 0..nl { wr!(s_own, owner, idx(x, y, l), 1); } }
                 }
             }
         }
@@ -151,14 +152,13 @@ fn astar_route(payload: &str) -> PyResult<String> {
         block_outside(cut, true); // dans une découpe -> bloqué
     }
     // boîtes (composants/keepout) : élargies du clearance, en cellules ENTIÈRES
-    let clr_cells = (p.clearance / p.grid).ceil().max(0.0) as i64;
     for &(x0, y0, x1, y1) in &p.boxes {
         let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
         let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
         let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
         let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 {
-            for l in 0..nl { owner[idx(x, y, l)] = 1; }
+            for l in 0..nl { wr!(s_own, owner, idx(x, y, l), 1); }
         }}
     }
     for &(x0, y0, x1, y1, l) in &p.layer_boxes {
@@ -166,11 +166,9 @@ fn astar_route(payload: &str) -> PyResult<String> {
         let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
         let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
         let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
-        for x in ix0..=ix1 { for y in iy0..=iy1 { owner[idx(x, y, l as usize)] = 1; } }
+        for x in ix0..=ix1 { for y in iy0..=iy1 { wr!(s_own, owner, idx(x, y, l as usize), 1); } }
     }
-    // COULOIR en nombre ENTIER de cellules de grille : r_cells = ceil((w/2 + clearance)/grid),
-    // blocage si distance en cellules <= r_cells (pas de flottant, pas d'erreur d'arrondi)
-    // segments des autres nets : marquage le long du tracé
+    // COULOIR en nombre ENTIER de cellules de grille : r_cells = ceil((w/2+clearance)/grid)
     for &(x1, y1, x2, y2, l, w) in &p.segs {
         let r_cells = ((w / 2.0 + p.clearance) / p.grid).ceil().max(1.0) as i64;
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
@@ -187,7 +185,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
             for x in ix0..=ix1 { for y in iy0..=iy1 {
                 let dx = x - ccx; let dy = y - ccy;
                 if dx * dx + dy * dy <= r_cells * r_cells {
-                    owner[idx(x, y, l as usize)] = 1;
+                    wr!(s_own, owner, idx(x, y, l as usize), 1);
                 }
             }}
         }
@@ -203,7 +201,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             let dx = x - ccx; let dy = y - ccy;
             if dx * dx + dy * dy <= r_cells * r_cells {
-                for l in 0..nl { if mask & (1u32 << l) != 0 { owner[idx(x, y, l)] = 1; } }
+                for l in 0..nl { if mask & (1u32 << l) != 0 { wr!(s_own, owner, idx(x, y, l), 1); } }
             }
         }}
     }
@@ -224,7 +222,9 @@ fn astar_route(payload: &str) -> PyResult<String> {
             for x in ix0..=ix1 { for y in iy0..=iy1 {
                 let dx = x - ccx; let dy = y - ccy;
                 if dx * dx + dy * dy <= r_cells * r_cells {
-                    pen[idx(x, y, l as usize)] += pen0;
+                    let k = idx(x, y, l as usize);
+                    let p0 = rd!(s_pen, pen, k, 0.0);
+                    wr!(s_pen, pen, k, p0 + pen0);
                 }
             }}
         }
@@ -233,7 +233,9 @@ fn astar_route(payload: &str) -> PyResult<String> {
     for &(hx, hy, l, c) in &p.history {
         let (cx, cy) = (((hx / p.grid).round()).clamp(0.0, (nx - 1) as f64) as i64,
                         ((hy / p.grid).round()).clamp(0.0, (ny - 1) as f64) as i64);
-        pen[idx(cx, cy, l as usize)] += c;
+        let k = idx(cx, cy, l as usize);
+        let p0 = rd!(s_pen, pen, k, 0.0);
+        wr!(s_pen, pen, k, p0 + c);
     }
     let cell = |x: f64, y: f64| -> (i64, i64) {
         (((x / p.grid).round()).clamp(0.0, (nx - 1) as f64) as i64,
@@ -241,7 +243,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
     };
     let (sx, sy) = cell(p.start.0, p.start.1);
     let (gx, gy) = cell(p.goal.0, p.goal.1);
-    for l in 0..nl { owner[idx(sx, sy, l)] = 0; owner[idx(gx, gy, l)] = 0; }
+    for l in 0..nl { wr!(s_own, owner, idx(sx, sy, l), 0); wr!(s_own, owner, idx(gx, gy, l), 0); }
     for &(px, py, pr, pl) in &p.pad_pts {
         let (cx, cy) = cell(px, py);
         let r_cells = (pr / p.grid).ceil().max(1.0) as i64; // rayon du pad en cellules entières
@@ -250,19 +252,18 @@ fn astar_route(payload: &str) -> PyResult<String> {
                 let dx = x - cx; let dy = y - cy;
                 if dx * dx + dy * dy <= r_cells * r_cells {
                     // ne débloque pas la géométrie d'un autre net (segments/vias)
-                    let o = owner[idx(x, y, pl as usize)];
+                    let k = idx(x, y, pl as usize);
+                    let o = rd!(s_own, owner, k, 0);
                     if o == 0 || o == p.net_id {
-                        owner[idx(x, y, pl as usize)] = 0;
+                        wr!(s_own, owner, k, 0);
                     }
                 }
             }
         }
     }
     let h = |x: i64, y: i64| ((gx - x) as f64 * p.grid).hypot((gy - y) as f64 * p.grid);
-    // gscore/came/heap issus du même buffer réutilisé (déjà reset plus haut)
-    let s = (sx, sy, p.start_layer);
     let sidx = idx(sx, sy, p.start_layer as usize);
-    gscore[sidx] = 0.0;
+    wr!(s_g, gscore, sidx, 0.0);
     heap.push(Node { f: h(sx, sy), g: 0.0, x: sx, y: sy, l: p.start_layer });
     // 4 directions uniquement : PAS de diagonale pour l'instant
     let dirs: [(i64, i64, f64); 4] = [(1,0,1.0),(-1,0,1.0),(0,1,1.0),(0,-1,1.0)];
@@ -273,35 +274,34 @@ fn astar_route(payload: &str) -> PyResult<String> {
             Some(n) => {
                 if (n.x, n.y) == (gx, gy) { break (n.x, n.y, n.l); }
                 let key = idx(n.x, n.y, n.l as usize);
-                if n.g > gscore[key] { continue; }
+                if n.g > rd!(s_g, gscore, key, f64::INFINITY) { continue; }
                 expansions += 1;
-                // PAS de limite interne : l'A* va jusqu'au bout (goal atteint ou
-                // plus aucune case à explorer). Le seul arrêt est au niveau
-                // Python : max_attempts dans connect_net.
+                // PAS de limite interne : l'A* va jusqu'au bout (goal ou tas vide).
+                // Le seul arrêt est au niveau Python : max_attempts dans connect_net.
                 for &(dx, dy, cost) in &dirs {
                     let (jx, jy) = (n.x + dx, n.y + dy);
                     if jx < 0 || jy < 0 || jx >= nx || jy >= ny { continue; }
-                    let oj = owner[idx(jx, jy, n.l as usize)];
+                    let oj = rd!(s_own, owner, idx(jx, jy, n.l as usize), 0);
                     if oj != 0 && oj != p.net_id { continue; } // case pleine d'un autre net
 
-                    let ng = n.g + cost * p.grid * (1.0 + pen[idx(jx, jy, n.l as usize)]);
                     let k2 = idx(jx, jy, n.l as usize);
-                    if ng < gscore[k2] {
-                        gscore[k2] = ng;
-                        came[k2] = key as i64;
+                    let ng = n.g + cost * p.grid * (1.0 + rd!(s_pen, pen, k2, 0.0));
+                    if ng < rd!(s_g, gscore, k2, f64::INFINITY) {
+                        wr!(s_g, gscore, k2, ng);
+                        wr!(s_came, came, k2, key as i64);
                         heap.push(Node { f: ng + h(jx, jy), g: ng, x: jx, y: jy, l: n.l });
                     }
                 }
                 if p.allow_via {
                     for ol in 0..nl as u8 {
                         if ol == n.l { continue; }
-                        if owner[idx(n.x, n.y, ol as usize)] != 0 { continue; }
+                        if rd!(s_own, owner, idx(n.x, n.y, ol as usize), 0) != 0 { continue; }
                         let span = (ol as i64 - n.l as i64).abs() as f64;
                         let ng = n.g + p.via_cost * span;
                         let k2 = idx(n.x, n.y, ol as usize);
-                        if ng < gscore[k2] {
-                            gscore[k2] = ng;
-                            came[k2] = key as i64;
+                        if ng < rd!(s_g, gscore, k2, f64::INFINITY) {
+                            wr!(s_g, gscore, k2, ng);
+                            wr!(s_came, came, k2, key as i64);
                             heap.push(Node { f: ng + h(n.x, n.y), g: ng, x: n.x, y: n.y, l: ol });
                         }
                     }
@@ -309,11 +309,12 @@ fn astar_route(payload: &str) -> PyResult<String> {
             }
         }
     };
-    // reconstruction (came aplati : on remonte les indices de cellules)
+    // reconstruction (came aplati : on remonte les indices de cellules, valides
+    // seulement si stamp == gen)
     let decode = |c: i64| { let l = (c as usize % nl) as u8; let cell = c as usize / nl; ((cell as i64 / ny), (cell as i64 % ny), l) };
     let mut path: Vec<(i64, i64, u8)> = vec![goal_node];
     let mut cur = idx(goal_node.0, goal_node.1, goal_node.2 as usize) as i64;
-    while came[cur as usize] >= 0 { let prev = came[cur as usize]; path.push(decode(prev)); cur = prev; }
+    while rd!(s_came, came, cur as usize, -1) >= 0 { let prev = rd!(s_came, came, cur as usize, -1); path.push(decode(prev)); cur = prev; }
     path.reverse();
     let mut segments = Vec::new();
     let mut vias = Vec::new();
