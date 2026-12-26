@@ -1392,3 +1392,76 @@ class TestTraceReport(unittest.TestCase):
         self.assertIsNone(rc["clearance_min_mm"])
         # trié par net
         self.assertEqual([r["net"] for r in rep], ["A", "B", "C"])
+
+
+class TestKicadPcbAndView(unittest.TestCase):
+    def _state(self):
+        from netgen_eda.board import footprint
+        state = make_state(width_mm=50, height_mm=50)
+        state.set_outline([[10, 0], [50, 0], [50, 30], [30, 30], [30, 50], [0, 50], [0, 10],
+                           {"arc": {"to": [10, 0], "center": [0, 0], "clockwise": True}}])
+        state.add_cutout([[38, 42], [46, 42], [46, 48], [38, 48]])
+        state.add_npth(5, 45, diameter_mm=3.2)
+        fp = footprint(4, 2).pad("1", net="SIG", x=-2, size_mm=1.0).pad("2", net="GND", x=2, size_mm=1.0)
+        state.place("R1", 10, 10, footprint=fp)
+        state.place("R2", 30, 20, footprint=fp)
+        state.add_plane("GND", "GND", layer="bottom")
+        state.route_net("SIG", segments=[{"from": [8, 10], "to": [28, 20], "layer": "top", "width_mm": 0.3}])
+        state.route_net("GND", vias=[{"x": 12, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6}])
+        return state
+
+    def test_kicad_pcb_structure(self):
+        from netgen_eda.board import write_kicad_pcb
+        from netgen_eda.board.kicad_lib import parse_sexpr, _find_all, _find
+        state = self._state()
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "board.kicad_pcb")
+            write_kicad_pcb(state, path)
+            tree = parse_sexpr(open(path, encoding="utf-8").read())
+        self.assertEqual(str(_find(tree, "version")[1]), "20241229")
+        layers = [str(l[1]) for l in _find_all(_find(tree, "layers"), None) if False] or \
+                 [str(x[1]).strip('"') for x in _find_all(_find(tree, "layers"), "") if isinstance(x, list)]
+        layernames = [str(c[1]).strip('"') for c in _find(tree, "layers")[1:] if isinstance(c, list)]
+        self.assertIn("F.Cu", layernames)
+        self.assertIn("B.Cu", layernames)
+        self.assertIn("Edge.Cuts", layernames)
+        nets = _find_all(tree, "net")
+        netnames = {str(n[2]).strip('"') for n in nets if len(n) > 2}
+        self.assertIn("SIG", netnames)
+        self.assertIn("GND", netnames)
+        fps = _find_all(tree, "footprint")
+        self.assertEqual(len(fps), 2)
+        pads = _find_all(fps[0], "pad")
+        self.assertEqual(len(pads), 2)
+        self.assertIsNotNone(_find(pads[0], "net"))
+        segs = _find_all(tree, "segment")
+        self.assertEqual(len(segs), 1)
+        self.assertIsNotNone(_find(segs[0], "width"))
+        self.assertIsNotNone(_find(segs[0], "layer"))
+        vias = _find_all(tree, "via")
+        self.assertEqual(len(vias), 1)
+        self.assertIsNotNone(_find(vias[0], "drill"))
+        zones = _find_all(tree, "zone")
+        self.assertEqual(len(zones), 1)
+        self.assertIsNotNone(_find(zones[0], "polygon"))
+        self.assertIsNotNone(_find_all(tree, "gr_line"))   # contour en lignes
+        self.assertIsNotNone(_find_all(tree, "gr_arc"))    # arc du contour
+        self.assertIsNotNone(_find_all(tree, "gr_poly"))    # cutout
+        self.assertIsNotNone(_find_all(tree, "gr_circle"))  # NPTH
+
+    def test_gerbview_command(self):
+        from netgen_eda.board import gerbview_command, view, write_gerber
+        state = make_state(width_mm=20, height_mm=10)
+        with tempfile.TemporaryDirectory() as d:
+            write_gerber(state, d, check=False)
+            cmd = gerbview_command(d)
+            self.assertEqual(cmd[0], "gerbview")
+            names = [os.path.basename(c) for c in cmd[1:]]
+            self.assertEqual(names, ["F.Cu.gbr", "B.Cu.gbr", "Edge.Cuts.gbr", "drill.drl"])
+            # sans gerbview installé -> None (fallback)
+            import shutil
+            if shutil.which("gerbview") is None:
+                self.assertIsNone(view(d))
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(FileNotFoundError):
+                gerbview_command(d)

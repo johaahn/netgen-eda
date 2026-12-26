@@ -305,6 +305,14 @@ class BoardProject:
         from .drc import trace_report
         return trace_report(self.state)
 
+    def kicad_pcb(self, path):
+        from .kicad_pcb import write_kicad_pcb
+        return write_kicad_pcb(self.state, path)
+
+    def view(self, outdir="gerber", wait=False):
+        from .view import view as _view
+        return _view(outdir, wait=wait)
+
 
 def project(schematic, path="board_state.json", **board_kwargs):
     return BoardProject(schematic, path=path, **board_kwargs)
