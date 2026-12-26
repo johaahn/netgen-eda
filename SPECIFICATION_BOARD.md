@@ -378,4 +378,9 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
   (`_sync_object_attrs`) avant le DRC — aucun string nécessaire côté carte.
 - Côté `BoardState` (JSON), les méthodes gardent les noms de nets (source de
   vérité sérialisable) ; la couche `BoardProject`/DSL résout les objets.
-- E2E : `tests/test_e2e.py::TestObjectAttributesE2E`.
+- Toutes les méthodes "règles" de `BoardProject` acceptent les objets Net/PinRef
+  (résolution via `resolve_net`, les strings restent des patterns fnmatch) :
+  `assign_net_class(net_obj, cls)`, `add_length_group(name, [net_obj, ...])`,
+  `add_impedance_rule(name, z0, net_obj)`, `add_custom_rule(..., net_a=net_obj)`,
+  `waive(rule, net=net_obj)`, `remove_net(pinref)`.
+- E2E : `tests/test_e2e.py::TestObjectAttributesE2E`, `TestObjectResolutionE2E`.

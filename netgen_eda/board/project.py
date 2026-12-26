@@ -160,6 +160,34 @@ class BoardProject:
                 obj.current_a = float(kw["current_a"])
         return r
 
+    def _rn(self, x):
+        """Nom de net : objet Net/PinRef -> nom ; string (pattern) -> tel quel."""
+        return x if isinstance(x, str) else self.resolve_net(x)
+
+    def assign_net_class(self, net, class_name):
+        return self.state.assign_net_class(self.resolve_net(net), class_name)
+
+    def remove_net(self, net):
+        return self.state.remove_net(self.resolve_net(net))
+
+    def add_length_group(self, name, nets, tolerance_mm=0.5):
+        return self.state.add_length_group(name, [self._rn(n) for n in nets], tolerance_mm)
+
+    def add_impedance_rule(self, name, z0_ohm, net_pattern, tolerance_pct=10.0):
+        return self.state.add_impedance_rule(name, z0_ohm, self._rn(net_pattern), tolerance_pct)
+
+    def add_custom_rule(self, name, kind, min_mm, net_a=None, net_b=None):
+        return self.state.add_custom_rule(
+            name, kind, min_mm,
+            net_a=None if net_a is None else self._rn(net_a),
+            net_b=None if net_b is None else self._rn(net_b))
+
+    def waive(self, rule, ref=None, net=None):
+        return self.state.waive(
+            rule,
+            ref=None if ref is None else self.resolve_ref(ref),
+            net=None if net is None else self.resolve_net(net))
+
     def _sync_object_attrs(self):
         """Recopie les attributs des objets du schéma (net.current_a,
         comp.max_current_a) dans l'état -> lus par le DRC (sans journal)."""

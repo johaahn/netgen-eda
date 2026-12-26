@@ -835,3 +835,38 @@ class TestObjectAttributesE2E(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestObjectResolutionE2E(unittest.TestCase):
+    """E2E : toutes les méthodes 'règles' acceptent les objets Net/Component/PinRef."""
+
+    def test_rules_accept_objects(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board.project import BoardProject
+        from userlib.parts import Resistor0603_10k
+        sch = new_schematic("obj_rules")
+        R1 = Resistor0603_10k(value="10k")
+        sig = sch.net("SIG")
+        gnd = sch.net("GND")
+        R1.pin1 = sig
+        R1.pin2 = gnd
+        p = BoardProject(sch)
+        p.state.set_board(40, 20, layers=2, ipc_class="2")
+        p.add_net_class("POWER", clearance_mm=0.5, trace_width_mm=0.5)
+        p.assign_net_class(sig, "POWER")                      # objet Net
+        self.assertEqual(p.state.data["rules"]["net_class_of"]["SIG"], "POWER")
+        p.add_length_group("BUS", [sig, gnd], tolerance_mm=0.5)  # objets Net
+        names = [g["nets"] for g in p.state.data["rules"]["length_groups"]]
+        self.assertIn(["SIG", "GND"], names)
+        p.add_impedance_rule("Z90", 90.0, sig)                # objet -> pattern
+        p.add_custom_rule("clr", "clearance", 0.4, net_a=sig, net_b="*")
+        p.waive("board_outline", net=sig)                     # objet
+        self.assertTrue(any(w.get("net") == "SIG" for w in p.state.data["drc"]["waivers"]))
+        p.route_net(sig, segments=[{"from": [0, 5], "to": [5, 5], "layer": "top"}])
+        p.remove_net(R1.pin1)                                 # PinRef -> net SIG
+        self.assertNotIn("SIG", p.state.data["routing"]["nets"])
+
+
+if __name__ == "__main__":
+    unittest.main()
