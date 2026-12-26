@@ -13,6 +13,7 @@ from .drc import (
     trace_report,
     width_for_current_amps,
     clearance_for_voltage,
+    creepage_for_voltage,
     same_net_clearance,
     via_span,
 )
@@ -21,6 +22,7 @@ from .router import add_trombone, astar_route, connect_net
 from .gerber_export import write_gerber
 from .ipc2581 import write_ipc2581
 from .footprint import Footprint, footprint
+from .landpattern import land_pattern, land_pattern_2pin, land_pattern_ic, LAND_PATTERNS
 from .kicad_write import ComponentLib, lib, write_kicad_sym, write_kicad_mod
 from .kicad_pcb import write_kicad_pcb
 from .view import gerber_files, gerbview_command, view

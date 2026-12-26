@@ -399,3 +399,19 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
   `(1013.25/p)^0.8` (Paschen approché) ; au-delà de 500 V : 2,5 mm/kV.
 - `ng.clearance_for_voltage(v, pressure_hpa=1013.25)` : espacement mini (mm).
 - Tests : `TestVoltageIsolation`, e2e `TestVoltageAttrE2E`.
+
+## 28. Normes IPC complémentaires
+
+- **IPC-9592 (haute tension)** : `clearance_for_voltage(v, p)` au-delà de 500 V =
+  2,5 mm/kV × (1013,25/p)^1,0 (rigidité de l'air, exposant 1.0) ; en dessous, table
+  IPC-2221 avec exposant 0,8. `creepage_for_voltage(v, pollution_degree, p)` :
+  ligne de fuite = clearance niveau de la mer × facteur pollution (1: 1.0,
+  2: 1.6, 3: 2.5 — IEC 60664/IPC-9592).
+- **IPC-6012 (qualité perçage)** : DRC `annular_ring` (min 0,15/0,10/0,05 mm selon
+  classe IPC 1/2/3) sur vias ET pads THT ; DRC `aspect_ratio` (épaisseur carte /
+  perçage > 6/8/10 selon classe). Épaisseur : `board.thickness_mm` (défaut 1,6).
+- **IPC-7351 (land patterns)** : `ng.land_pattern("0603"|"0805"|"SOIC-8"|"QFN-16_3x3", nets=[...])`
+  -> `Footprint` ; les pads sont CALCULÉS depuis les cotes du boîtier par les
+  filets toe/heel/side (`land_pattern_2pin(body_w, body_h, pitch)`,
+  `land_pattern_ic(...)`), pas tabulés.
+- Tests : `TestIPCStandards` (9592, 6012, 7351 + Gerber).
