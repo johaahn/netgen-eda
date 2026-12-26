@@ -2,6 +2,34 @@
 
 Règles de travail pour toute conception de schéma avec cette librairie (spec : `SPECIFICATION.md`).
 
+
+╔══════════════════════════════════════════════════════════════╗
+║  RÈGLE D'OR — LA GRILLE S'ALIGNE SUR LE PAS MIN DES PADS    ║
+║                                                              ║
+║  grid_routage = diviseur de la grille des pads               ║
+║                 ET ≤ pitch_min(composants) / 2                 ║
+║  pitch = distance centre-à-centre min entre pads d'une       ║
+║  même empreinte.                                              ║
+║                                                              ║
+║  • rotations = multiples de 90° uniquement                   ║
+║  • pads sur la grille : NO-GO si hors grille (DRC error)      ║
+║  • composant au pas incompatible → REMPLACÉ, pads jamais     ║
+║    modifiés (fixés par l'empreinte)                           ║
+║  • on ne change JAMAIS la grille à la main                    ║
+╚══════════════════════════════════════════════════════════════╝
+
+## 0. RÈGLE D'OR — Grille = pas minimum des composants
+
+> **La grille de routage s'aligne sur le pas (pitch) minimum des pads des composants
+> de la carte : `grid_mm <= pitch_min / 2` (idéalement un diviseur commun de tous les
+> pas). Les rotations sont des multiples de 90° uniquement, donc les pads tombent
+> exactement sur la grille (vérifié par le check DRC `pad_grid_alignment`).**
+>
+> Conséquence : un composant dont le pas n'est pas un multiple de la grille commune
+> est **remplacé par un boîtier au pas compatible** (on ne réduit jamais les pads :
+> ils sont fixés par l'empreinte). Ne jamais router à une grille plus fine que
+> nécessaire : la fenêtre A* est allouée à cette grille pour toutes les couches.
+
 ## 1. Analyse d'un composant (obligatoire avant de l'utiliser)
 
 1. **Chaque broche doit être analysée** : lister toutes les IO, leur type, et leur

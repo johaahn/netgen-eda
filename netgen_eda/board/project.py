@@ -16,6 +16,7 @@ Usage dans le script de conception (même fichier, contexte courant) :
 """
 
 import os
+from .geometry import board_grid_mm
 
 from ..core.net import PinRef
 from .drc import run_drc
@@ -51,13 +52,15 @@ def default_footprint_for(comp):
 class BoardProject:
     def __init__(self, schematic, path="board_state.json", width_mm=100, height_mm=80,
                  layers=2, ipc_class="2", outline=None, ambient_pressure_hpa=1013.25,
-                 mask_swell_mm=0.1, paste_shrink_pct=0.0, auto_planes_from_schematic=True):
+                 mask_swell_mm=0.1, paste_shrink_pct=0.0, auto_planes_from_schematic=True,
+                 grid_mm=None):
         self.schematic = schematic
         self.state = BoardState(path)
         if not self.state.data["history"]:
             self.state.set_board(width_mm, height_mm, layers=layers, ipc_class=ipc_class,
                                  outline=outline, ambient_pressure_hpa=ambient_pressure_hpa,
-                                 mask_swell_mm=mask_swell_mm, paste_shrink_pct=paste_shrink_pct)
+                                 mask_swell_mm=mask_swell_mm, paste_shrink_pct=paste_shrink_pct,
+                                 grid_mm=grid_mm)
         if auto_planes_from_schematic and not self.state.data["planes"]:
             auto_planes(self.state, schematic)
 
@@ -146,6 +149,16 @@ class BoardProject:
             rot = 0
         return self.state.preplace(self.resolve_ref(ref), x, y, rot=rot,
                                     footprint=self._footprint_for(ref, footprint), **kw)
+
+    def repair_near(self):
+        """Répare les règles `near` non satisfaites (déjà appelé par auto_place)."""
+        from .placement import repair_near
+        return repair_near(self.state)
+
+    def near(self, ref_a, ref_b, max_mm):
+        """Règle de placement `near` : maintient ref_a et ref_b à moins de `max_mm`.
+        Le placeur auto les attire fortement ; le DRC vérifie (max_component_distance)."""
+        return self.state.add_near(self.resolve_ref(ref_a), self.resolve_ref(ref_b), max_mm)
 
     def preplace_edge(self, ref, t=0.5, cutout=None, offset_mm=0.0, rot=None, angle=None,
                       footprint=None, **kw):
@@ -272,27 +285,87 @@ class BoardProject:
         for c in self.schematic.components:
             ref = c.designator
             if ref in placed or ref in fixed:
-                continue  # déjà placé (ex. preplace)
+                # déjà placé (ex. preplace) : sa VRAIE taille compte pour les
+                # collisions, même s'il est fixe (sinon le Rust le voit en 2x2)
+                fps[ref] = placed[ref].get("footprint") or self._footprint_for(c, None)
+                continue
             f = (footprints or {}).get(c, (footprints or {}).get(ref))
             if f or getattr(c, "footprint", None):
                 fps[ref] = self._footprint_for(c, f)
+        if self.state.data["board"].get("grid_mm") is None and fps:
+            from .placement import _gcd_of_pad_offsets
+            from .drc import ipc_rules
+            tw = ipc_rules(self.state.data["board"].get("ipc_class", "2"))["trace_width_mm"]
+            # log détaillé : quelle empreinte / quelle largeur force la grille fine
+            from math import gcd as _gcd
+            g = 0
+            for c in self.schematic.components:
+                f = fps.get(c.designator) or {}
+                offs = sorted({round(abs(float(p.get(k, 0.0))), 2) for p in f.get("pads", []) for k in ("x", "y") if abs(float(p.get(k, 0.0))) > 1e-9})
+                if offs:
+                    print(f"GRILLE composant {c.designator}: offsets pads min={offs[0]:.2f} mm, tous={offs}")
+                    for o in offs:
+                        g = _gcd(g, int(round(o * 100)))
+            print(f"GRILLE largeur de piste (classe IPC): {tw} mm")
+            g = _gcd(g, int(round(tw * 100)))
+            g = g / 100.0 if g else None
+            if g:
+                print(f"GRILLE finale = PGCD = {g} mm (posée sur board.grid_mm avant placement)")
+                self.state.data["board"]["grid_mm"] = g
+                # re-snap des composants déjà posés (preplace_edge) sur cette grille
+                for ref, e in self.state.data["placement"].items():
+                    e["x"] = round(e["x"] / g) * g
+                    e["y"] = round(e["y"] / g) * g
         return _ap(self.state, self.schematic, footprints=fps or None,
                    init_positions=init_positions, **kw)
 
-    def route(self, net, grid_mm=0.1, max_attempts=50, time_budget_ms=2000):
+    def route(self, net, grid_mm=None, max_attempts=50, time_budget_ms=2000):
         """Route un net (A* + vias), journalisé. `time_budget_ms` : budget par
         appel A* (timeout court côté Rust)."""
         return connect_net(self.state, net, grid_mm=grid_mm, max_attempts=max_attempts,
-                           time_budget_ms=time_budget_ms)
+                           time_budget_ms=time_budget_ms)  # grid_mm=None -> board.grid_mm
 
-    def route_all(self, grid_mm=0.1, skip_plane_nets=True, use_pathfinder=False,
+    PLACEMENT_RULES = ("board_outline", "cutout_clearance", "component_clearance",
+                       "keep_out", "npth_clearance", "max_component_distance",
+                       "pad_grid_alignment")  # NO-GO : pas de routage si un pad est hors grille
+
+    def check_placement(self):
+        """Passe DRC de placement uniquement (contour, cutouts, recouvrements,
+        keep-out, NPTH) — erreurs bloquantes pour le routage. Retourne les
+        violations de placement en erreur."""
+        violations = run_drc(self.state)
+        bad = [v for v in violations
+               if v.severity == "error" and v.rule in self.PLACEMENT_RULES]
+        for v in bad:
+            print("PLACEMENT[%s] %s (ref=%s) : %s" % (v.rule, v.type, v.ref, v.message[:100]))
+        return bad
+
+    def route_all(self, grid_mm=None, skip_plane_nets=True, use_pathfinder=False,
                   pathfinder_iter=12, time_budget_ms=500):
         """Route tous les nets de la netlist (sauf ceux servis par un plan).
 
         Les paires différentielles déclarées (diff_pair) sont routées via
         route_diff_pair (P puis M + length matching), les autres nets
-        individuellement."""
+        individuellement. **Refuse de router si le placement a des erreurs**
+        (passe DRC de placement en garde-fou)."""
+        if grid_mm is None:
+            grid_mm = board_grid_mm(self.state.data["board"])
+        bad = self.check_placement()
+        if bad:
+            raise ValueError(
+                f"route_all annulé : {len(bad)} erreur(s) de placement "
+                f"(voir ci-dessus) — corriger le placement d'abord "
+                f"(auto_place/preplace/move).")
         plane_nets = {p["net"] for p in self.state.data["planes"].values()}
+        # un net est aussi "servi par un plan" s'il contient une broche set_power :
+        # le nommage tardif des nets peut ne pas correspondre au nom stocké dans le
+        # plan (sinon un rail entier serait routé en pistes, grille affinée au pitch
+        # des pads du connecteur -> A* interminable)
+        from ..core.io import IOType as _IOT
+        for net in self.schematic.nets:
+            if net.name and any(pin.io.type in (_IOT.POWER, _IOT.GROUND) and pin.io.plan
+                                 for pin in net.pins):
+                plane_nets.add(net.name)
         pairs = [r for r in self.state.data["rules"]["custom_rules"]
                  if r.get("kind") == "diff_pair"]
         paired_nets = {n for r in pairs for n in r.get("nets", [])}
@@ -306,6 +379,12 @@ class BoardProject:
                     results[n] = self.route(n, grid_mm=grid_mm)
         singles = [net for net in self.expected_nets
                    if not (skip_plane_nets and net in plane_nets) and net not in paired_nets]
+        # rails d'alim/masse d'abord : sur une forme contrainte (anneau) leurs pistes
+        # peuvent fermer des couloirs et bloquer les signaux routés après
+        from ..core.io import IOType
+        power_nets = {net.name for net in self.schematic.nets
+                      if any(pin.io.type in (IOType.POWER, IOType.GROUND) for pin in net.pins)}
+        singles.sort(key=lambda n: (n not in power_nets, n))
         if use_pathfinder and singles:
             from .router import pathfinder_route_all
             ok = pathfinder_route_all(self.state, singles, grid_mm=grid_mm,
@@ -317,16 +396,16 @@ class BoardProject:
             for net in singles:
                 results[net] = self.route(net, grid_mm=grid_mm,
                                           time_budget_ms=time_budget_ms)
-        # retry des nets toujours non connectes en grille de plus en plus fine
+        # retry des nets toujours non connectes À LA MÊME GRILLE (elle ne change jamais)
         from .drc import run_drc
         from .router import length_match_groups
-        for factor in (4,):
+        for factor in (1,):
             failing = sorted({v.net for v in run_drc(self.state, expected_nets=self.expected_nets)
                               if v.rule == "net_connectivity" and v.severity == "error"})
             if not failing:
                 break
             for net in failing:
-                results[net] = self.route(net, grid_mm=grid_mm / factor,
+                results[net] = self.route(net, grid_mm=grid_mm,
                                           max_attempts=5, time_budget_ms=300)
         results["_length_matched"] = length_match_groups(self.state)
         return results

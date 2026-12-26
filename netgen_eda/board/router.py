@@ -5,6 +5,7 @@ puis copier libnetgen_rust.so en netgen_rust.so (voir rust/build.sh).
 """
 
 import math
+from .geometry import board_grid_mm
 
 from .drc import _seg_of, _union_touching_endpoints, _UnionFind, _pad_positions
 from .router_rust import HAS_RUST, rust_astar_route
@@ -58,12 +59,14 @@ def min_pad_pitch_mm(state):
     return best
 
 
-def connect_net(state, net, grid_mm=0.1, max_attempts=50, soft=False, penalty=3.0, history=None,
+def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3.0, history=None,
                 max_expansions=200000, time_budget_ms=2000):
     """Connecte entre eux tous les pads d'un net (A* Rust + vias), journalisé.
 
     La grille effective est plafonnée à la moitié du plus petit pitch de pads
     (la grille doit rester < pitch pour atteindre les pads)."""
+    if grid_mm is None:
+        grid_mm = board_grid_mm(state.data["board"])  # grille unique de la carte
     pads = []
     for ref, entry in state.data["placement"].items():
         for pad in _pad_positions(ref, entry):
@@ -71,10 +74,6 @@ def connect_net(state, net, grid_mm=0.1, max_attempts=50, soft=False, penalty=3.
                 pads.append(pad)
     if len(pads) < 2:
         return True
-    pitch = min_pad_pitch_mm(state)
-    if pitch is not None and grid_mm >= pitch:
-        print(f"route {net}: grille {grid_mm} mm >= pitch pads {pitch:.3f} mm -> affinée à {pitch / 2:.3f} mm")
-        grid_mm = pitch / 2
 
     def components():
         uf = _UnionFind()
@@ -118,7 +117,7 @@ def connect_net(state, net, grid_mm=0.1, max_attempts=50, soft=False, penalty=3.
         routed = False
         for _dist, b in others:
             result = None
-            for g in (grid_mm, grid_mm / 2):
+            for g in (grid_mm,):  # la grille ne change JAMAIS de taille
                 result = astar_route(state, (a["x"], a["y"]), (b["x"], b["y"]),
                                     net=net, layer=a["layer"], grid_mm=g,
                                     soft=soft, penalty=penalty, history=history,

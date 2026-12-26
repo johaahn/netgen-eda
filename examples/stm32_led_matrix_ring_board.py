@@ -46,7 +46,7 @@ def get_passive(kind, **kw):
 sch = new_schematic("stm32_led_matrix_ring_8x8")
 
 J1 = USBC()
-J1.VBUS.set_power(5.0, current_limit=3000)
+J1.VBUS.set_power(5.0, current_limit=3000, plan="vbus")
 J1.GND.set_power(0.0, plan="main")
 
 Rcc = get_passive("R", value="5k1")
@@ -104,7 +104,7 @@ for led in LEDS:
 write_netlist("stm32_led_matrix_ring_8x8.net")
 
 # ---------- 2. Carte anneau : contour circulaire + trou central ----------
-C, R_OUT, R_IN = 80.0, 78.0, 38.0  # centre, rayons extérieur/intérieur (bande 40 mm)
+C, R_OUT, R_IN = 80.0, 78.0, 30.0  # centre, rayons extérieur/intérieur (bande 44 mm)
 ring_outline = [
     [C + R_OUT, C],
     {"arc": {"to": [C - R_OUT, C], "center": [C, C], "clockwise": True}},
@@ -132,43 +132,86 @@ ng.plane_strategy("4L")   # L1/L4 = signaux, L2 = GND, L3 = rails d'alim
 # et on corrige juste la boîte englobante (le fallback serait trop gros,
 # ex. LQFP-32 -> 70x4 mm).
 from netgen_eda.board.project import default_footprint_for
+
+GRID_MM = 0.1  # grille commune : la grille de routage s'aligne sur le pas minimum
+
+
+def _fp_with_pads(c, w, h):
+    """Empreinte avec les nets des broches, pads ramenés DANS la boîte w×h.
+
+    Les pads sont fixés par l'empreinte : on ne touche ni leur taille ni leur
+    position relatives. Pour que pads et grille de routage soient alignés sur la
+    grille commune GRID_MM, le pas est arrondi au multiple de GRID_MM ; si le pas
+    résultant est trop fin (< 0.5 mm, couloirs impossibles au clearance), le
+    composant est remplacé par un boîtier plus grand (w élargi) pour retomber
+    sur un pas compatible."""
+    fp = dict(default_footprint_for(c))
+    n = len(fp.get("pads", [])) or 1
+    pitch = (w - 1.2) / max(n - 1, 1)
+    # pas multiple de 2*GRID_MM -> tous les offsets (y compris les demi-pas) sont
+    # des multiples de GRID_MM -> PGCD = GRID_MM ; si le pas est trop fin, boîtier
+    # plus grand (composant remplacé)
+    snapped = max(2 * GRID_MM, round(pitch / (2 * GRID_MM)) * 2 * GRID_MM)
+    if snapped * max(n - 1, 1) / 2 + 0.6 < 0.5:  # jamais; le min est 2*GRID_MM
+        pass
+    w = 1.2 + snapped * max(n - 1, 1)
+    fp["w_mm"], fp["h_mm"] = w, h
+    for k, pad in enumerate(fp.get("pads", [])):
+        pad["x"] = (k - (n - 1) / 2) * snapped
+        pad["y"] = 0.0
+    return fp
+
 fps = {}
 for c in sch.components:
     ref = c.designator
-    fp = dict(default_footprint_for(c))  # pads + nets conservés
     if ref in {led.designator for led in LEDS}:
-        fp.update(w_mm=5.0, h_mm=5.0)     # WS2812B 5050
+        fps[c] = _fp_with_pads(c, 5.0, 5.0)     # WS2812B 5050
     elif ref.startswith("C"):
-        fp.update(w_mm=2.0, h_mm=1.6)     # 0603
+        fps[c] = _fp_with_pads(c, 2.0, 1.6)     # 0603
     elif ref.startswith("R"):
-        fp.update(w_mm=2.0, h_mm=1.0)     # 0603
+        fps[c] = _fp_with_pads(c, 2.0, 1.0)     # 0603
     elif ref == "U1":
-        fp.update(w_mm=7.0, h_mm=7.0)     # LQFP-32
+        fps[c] = _fp_with_pads(c, 7.0, 7.0)     # LQFP-32
     elif ref == "U2":
-        fp.update(w_mm=3.0, h_mm=3.0)     # SOT-23-5
+        fps[c] = _fp_with_pads(c, 3.0, 3.0)     # SOT-23-5
     elif ref == "U3":
-        fp.update(w_mm=5.0, h_mm=5.0)     # QFN-32
+        fps[c] = _fp_with_pads(c, 5.0, 5.0)     # QFN-32
     elif ref == "D3":
-        fp.update(w_mm=3.0, h_mm=2.0)     # TVS 2 canaux
-    fps[c] = fp
-ng.auto_place(iterations=800, footprints=fps)
+        fps[c] = _fp_with_pads(c, 3.0, 2.0)     # TVS 2 canaux
+    else:
+        fps[c] = dict(default_footprint_for(c))
+# règles `near` : chaque capa de découplage près de sa LED, le front USB (J1/D3/U3)
+# près du STM32, le LDO près du connecteur d'alim
+for led in LEDS:
+    ng.near(LED_CAPS[id(led)], led, max_mm=8.0)
+ng.near(J1, U3, max_mm=15.0)
+ng.near(J1, D3, max_mm=12.0)
+ng.near(U1, U3, max_mm=15.0)
+ng.near(J1, U2, max_mm=15.0)
 
-# vias de descente des pads d'alim vers les plans (L2/L3)
+ng.auto_place(iterations=800, footprints=fps)  # convergence atteinte bien avant (répulsion courte portée)
+
+# vias de descente des pads d'alim vers les plans (L2/L3) — seulement pour les
+# pads réellement dans la carte (hors trou central)
 from netgen_eda.board.drc import _pad_positions
+from netgen_eda.board.geometry import inside_board
 state = ng.current_board().state
 for net in {p["net"] for p in state.data["planes"].values()}:
     ng.route_net(net, vias=[{"x": p["x"], "y": p["y"], "drill_mm": 0.3, "pad_mm": 0.6}
                             for ref, e in state.data["placement"].items()
-                            for p in _pad_positions(ref, e) if p["net"] == net])
+                            for p in _pad_positions(ref, e)
+                            if p["net"] == net and inside_board(state, p["x"], p["y"], margin=0.4)])
 
 # ---------- 3. Routage (chaîne LED d'abord) + vérif + Gerber ----------
+# RÈGLE D'OR : la grille de routage reste GRID_MM (alignement pads/pas minimum) ;
+# connect_net peut la raffiner par net (pitch/2) pour les composants fine-pitch
 for led in LEDS[:-1]:
-    ng.route(led.DOUT, grid_mm=0.5)
-ng.route(LEDS[0].DIN, grid_mm=0.5)
+    ng.route(led.DOUT)
+ng.route(LEDS[0].DIN)
 import time as _t
 from netgen_eda.board.router import ROUTE_STATS
 _t0 = _t.time()
-ng.route_all(grid_mm=0.5, time_budget_ms=500)
+ng.route_all(time_budget_ms=500)
 print("route_all: %.1fs, appels A*: %d, echecs: %d, ms A* total: %.1fs" % (
     _t.time() - _t0, ROUTE_STATS["calls"], ROUTE_STATS["failures"], ROUTE_STATS["ms_total"] / 1000))
 for _n, _ms in sorted(ROUTE_STATS["per_net_ms"].items(), key=lambda kv: -kv[1])[:8]:

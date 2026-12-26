@@ -1,6 +1,7 @@
 import copy
 import json
 import math
+from .geometry import board_grid_mm
 import os
 
 STATE_VERSION = 1
@@ -203,7 +204,10 @@ class BoardState:
     # ------------------------------------------------------------------
 
     def set_board(self, width_mm, height_mm, layers=2, ipc_class="2", outline=None,
-                  ambient_pressure_hpa=1013.25, mask_swell_mm=0.1, paste_shrink_pct=0.0):
+                  ambient_pressure_hpa=1013.25, mask_swell_mm=0.1, paste_shrink_pct=0.0,
+                  grid_mm=None):
+        """grid_mm : grille UNIQUE et fixe de la carte (placement, occupation, routage),
+        choisie comme diviseur commun des pas des composants (règle d'or)."""
         old = copy.deepcopy(self.data["board"])
         self.data["board"].update(
             {
@@ -214,6 +218,7 @@ class BoardState:
                 "ambient_pressure_hpa": float(ambient_pressure_hpa),
                 "mask_swell_mm": float(mask_swell_mm),
                 "paste_shrink_pct": float(paste_shrink_pct),
+                "grid_mm": float(grid_mm) if grid_mm is not None else None,
             }
         )
         if outline is not None:
@@ -497,8 +502,15 @@ class BoardState:
         (x, y), normal = outline_point_at(self.data["board"], t=t, cutout=cutout)
         if rot is None:
             rot = normal
+        # rotations en multiples de 90° uniquement : les pads restent alignés
+        # sur la grille commune (pas de rotation quelconque)
+        rot = round(float(rot) / 90.0) * 90.0
         r = math.radians(normal)
-        return self.preplace(ref, x + offset_mm * math.cos(r), y + offset_mm * math.sin(r),
+        g = board_grid_mm(self.data["board"])
+        px = x + offset_mm * math.cos(r)
+        py = y + offset_mm * math.sin(r)
+        px, py = round(px / g) * g, round(py / g) * g  # centre sur la grille, toujours
+        return self.preplace(ref, px, py,
                              rot=rot, layer=layer, footprint=footprint, on_edge=True)
 
     def place(self, ref, x, y, rot=0, layer="top", footprint=None, locked=False,
@@ -806,6 +818,22 @@ class BoardState:
             "add_custom_rule",
             "rules",
             rule,
+            [{"op": "custom_rule", "index": len(rules) - 1}],
+        )
+        return rule
+
+    def add_near(self, ref_a, ref_b, max_mm):
+        """Règle de placement `near` : ref_a et ref_b doivent être à moins de
+        `max_mm` (distance centre à centre). Le placeur auto les attire fortement
+        (poids dédié) et le DRC vérifie la règle (violation `max_component_distance`)."""
+        rule = {"name": f"near {ref_a} {ref_b}", "kind": "near",
+                "ref_a": str(ref_a), "ref_b": str(ref_b), "max_mm": float(max_mm)}
+        rules = self.data["rules"]["custom_rules"]
+        rules.append(rule)
+        self._log(
+            "add_near",
+            "rules",
+            {"ref_a": str(ref_a), "ref_b": str(ref_b), "max_mm": float(max_mm)},
             [{"op": "custom_rule", "index": len(rules) - 1}],
         )
         return rule

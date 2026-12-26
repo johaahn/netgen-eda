@@ -2038,3 +2038,64 @@ class TestSvgLogo(unittest.TestCase):
         state.add_logo(tri_hit, 7.0, 9.0)
         v = run_drc(state)
         self.assertTrue(any(x.rule == "silk_on_pad" and x.severity == "warning" for x in v))
+
+
+class TestPadGridAlignment(unittest.TestCase):
+    def test_pad_off_grid_warns_and_aligned_ok(self):
+        state = make_state(width_mm=100, height_mm=80)
+        state.data["board"]["grid_mm"] = 0.1
+        fp_ok = {"w_mm": 4, "h_mm": 2, "pads": [{"net": "A", "x": -0.5, "y": 0, "size_mm": 0.4},
+                                                 {"net": "B", "x": 0.5, "y": 0, "size_mm": 0.4}]}
+        state.place("R1", 10.0, 10.0, rot=0, footprint=fp_ok)
+        self.assertEqual([v for v in run_drc(state) if v.rule == "pad_grid_alignment"], [])
+        # pad décalé de 0.05 mm (pas un multiple de 0.1) -> warning
+        fp_off = {"w_mm": 4, "h_mm": 2, "pads": [{"net": "A", "x": -0.55, "y": 0, "size_mm": 0.4}]}
+        state.place("R2", 20.0, 10.0, rot=0, footprint=fp_off)
+        viol = [v for v in run_drc(state) if v.rule == "pad_grid_alignment"]
+        self.assertEqual(len(viol), 1)
+        self.assertEqual(viol[0].ref, "R2")
+        self.assertEqual(viol[0].severity, "error")  # no-go, pas un warning
+        # rotation 90° : les offsets restent sur la grille si le centre y est
+        state.place("R3", 30.5, 10.5, rot=90, footprint=fp_ok)
+        self.assertEqual([v for v in run_drc(state) if v.rule == "pad_grid_alignment" and v.ref == "R3"], [])
+
+
+
+class TestGridFromComponentGcd(unittest.TestCase):
+    def test_grid_is_gcd_of_pad_offsets_and_divisor_override(self):
+        from netgen_eda.board.placement import compute_grid_from_pitches, prefill_grid
+        state = make_state(width_mm=30, height_mm=20)
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": "A", "x": -0.5, "y": 0, "size_mm": 0.4},
+            {"net": "B", "x": 0.5, "y": 0, "size_mm": 0.4}]}
+        state.place("R1", 10, 10, footprint=fp)
+        fp2 = {"w_mm": 3.2, "h_mm": 1.6, "pads": [  # 0603 : offsets ±0.95
+            {"net": "A", "x": -0.95, "y": 0, "size_mm": 0.8},
+            {"net": "B", "x": 0.95, "y": 0, "size_mm": 0.8}]}
+        state.place("C1", 20, 10, footprint=fp2)
+        self.assertAlmostEqual(compute_grid_from_pitches(state), 0.05)  # pgcd(0.5, 0.95)
+        prefill_grid(state)
+        self.assertAlmostEqual(state.data["board"]["grid_mm"], 0.05)  # posé par prefill (pgcd)
+        # override plus fin (diviseur du pgcd) : accepté
+        prefill_grid(state, grid_mm=0.025)
+        self.assertAlmostEqual(state.data["board"]["grid_mm"], 0.05)  # board inchangé (0.025 = param, pas stocké)
+        # non-multiple (0.07) : les pads tombent hors grille -> no-go DRC error
+        state.data["board"]["grid_mm"] = 0.07
+        viol = [v for v in run_drc(state) if v.rule == "pad_grid_alignment"]
+        self.assertTrue(viol)
+        self.assertEqual(viol[0].severity, "error")
+
+
+
+class TestTraceWidthGrid(unittest.TestCase):
+    def test_trace_width_must_be_multiple_of_grid(self):
+        state = make_state(width_mm=30, height_mm=20)
+        state.data["board"]["grid_mm"] = 0.1
+        from netgen_eda.board.drc import run_drc, ipc_rules
+        # pas de net routé -> rien à vérifier
+        self.assertEqual([v for v in run_drc(state) if v.rule == "trace_width_grid"], [])
+        # largeur posée non multiple de la grille -> no-go
+        state.data["routing"]["nets"]["SIG"] = {"segments": [], "vias": [], "width_mm": 0.15}
+        viol = [v for v in run_drc(state) if v.rule == "trace_width_grid"]
+        self.assertEqual(len(viol), 1)
+        self.assertEqual(viol[0].severity, "error")

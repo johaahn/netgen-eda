@@ -2,6 +2,23 @@ use pyo3::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BinaryHeap;
 
+// Buffers de recherche A* réutilisés d'un appel à l'autre (thread_local) : aucune
+// allocation à l'exécution une fois la taille max atteinte (on ne fait que reset
+// la plage utilisée). Le routeur est appelé depuis le thread principal Python.
+#[derive(Default)]
+struct Reuse {
+    owner: Vec<u32>, // 0 = libre, 1 = obstacle statique, >=2 = net routé (id)
+    diag: Vec<u8>,   // masque diagonal : bit0 = moitié NE/SO, bit1 = moitié NO/SE (case moitié pleine)
+    pen: Vec<f64>,
+    gscore: Vec<f64>,
+    came: Vec<i64>,
+    heap: BinaryHeap<Node>,
+}
+static REUSE: std::sync::Mutex<Reuse> = std::sync::Mutex::new(Reuse {
+    owner: Vec::new(), diag: Vec::new(), pen: Vec::new(),
+    gscore: Vec::new(), came: Vec::new(), heap: BinaryHeap::new(),
+});
+
 #[derive(Deserialize)]
 struct Payload {
     width: f64, height: f64, grid: f64, clearance: f64,
@@ -19,6 +36,8 @@ struct Payload {
     #[serde(default = "default_budget")] time_budget_ms: u64,
     #[serde(default)] outline: Vec<(f64, f64)>,          // contour aplati ; vide = rectangle width×height
     #[serde(default)] cutout_polys: Vec<Vec<(f64, f64)>>, // découpes internes
+    #[serde(default)] window: Option<(f64, f64, f64, f64)>, // fenêtre de recherche A* (x0,y0,x1,y1) : réduit la grille
+    #[serde(default)] net_id: u32, // id numérique du net routé (0 = aucun) : owner==net_id est déblocable
 }
 fn default_budget() -> u64 { 2000 }
 fn default_nl() -> usize { 2 }
@@ -41,16 +60,57 @@ impl Ord for Node { fn cmp(&self, o: &Self) -> std::cmp::Ordering { o.f.to_bits(
 
 #[pyfunction]
 fn astar_route(payload: &str) -> PyResult<String> {
-    let p: Payload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let mut p: Payload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let (offx, offy) = (p.window.map(|w| w.0.clamp(0.0, p.width)).unwrap_or(0.0),
+                        p.window.map(|w| w.1.clamp(0.0, p.height)).unwrap_or(0.0));
+    // fenêtre de recherche : on translate toutes les coordonnées absolues pour que la
+    // fenêtre devienne [0..w]x[0..h] (la grille A* ne couvre que la fenêtre), et on
+    // ignore les obstacles entièrement hors fenêtre
+    if let Some((wx0, wy0, wx1, wy1)) = p.window {
+        let ox = wx0.clamp(0.0, p.width);
+        let oy = wy0.clamp(0.0, p.height);
+        p.width = (wx1 - ox).min(p.width - ox).max(p.grid);
+        p.height = (wy1 - oy).min(p.height - oy).max(p.grid);
+        for b in p.boxes.iter_mut() { b.0 -= ox; b.1 -= oy; b.2 -= ox; b.3 -= oy; }
+        for b in p.layer_boxes.iter_mut() { b.0 -= ox; b.1 -= oy; b.2 -= ox; b.3 -= oy; }
+        for s in p.segs.iter_mut() { s.0 -= ox; s.1 -= oy; s.2 -= ox; s.3 -= oy; }
+        for s in p.soft_segs.iter_mut() { s.0 -= ox; s.1 -= oy; s.2 -= ox; s.3 -= oy; }
+        p.start.0 -= ox; p.start.1 -= oy;
+        p.goal.0 -= ox; p.goal.1 -= oy;
+        for pp in p.pad_pts.iter_mut() { pp.0 -= ox; pp.1 -= oy; }
+        for c in p.circles.iter_mut() { c.0 -= ox; c.1 -= oy; }
+        for h in p.history.iter_mut() { h.0 -= ox; h.1 -= oy; }
+        for pt in p.outline.iter_mut() { pt.0 -= ox; pt.1 -= oy; }
+        for cut in p.cutout_polys.iter_mut() { for pt in cut.iter_mut() { pt.0 -= ox; pt.1 -= oy; } }
+        let (w, h) = (p.width, p.height);
+        p.boxes.retain(|b| b.2 >= 0.0 && b.0 <= w && b.3 >= 0.0 && b.1 <= h);
+        p.layer_boxes.retain(|b| b.2 >= 0.0 && b.0 <= w && b.3 >= 0.0 && b.1 <= h);
+        p.segs.retain(|s| s.2.max(s.0) >= 0.0 && s.0.min(s.2) <= w && s.3.max(s.1) >= 0.0 && s.1.min(s.3) <= h);
+        p.soft_segs.retain(|s| s.2.max(s.0) >= 0.0 && s.0.min(s.2) <= w && s.3.max(s.1) >= 0.0 && s.1.min(s.3) <= h);
+        p.circles.retain(|c| c.0 + c.2 >= 0.0 && c.0 - c.2 <= w && c.1 + c.2 >= 0.0 && c.1 - c.2 <= h);
+    }
     let nx = (p.width / p.grid).round() as i64 + 1;
     let ny = (p.height / p.grid).round() as i64 + 1;
     let nl = p.n_layers.max(1);
-    let mut blocked = vec![vec![false; nl]; (nx * ny) as usize];
+    // buffers plats pour TOUTES les couches, RÉUTILISÉS entre appels (thread_local) :
+    // idx(x,y,l) = (x*ny + y)*nl + l ; aucune allocation une fois la taille max atteinte
+    let cells = (nx * ny) as usize * nl;
+    let mut r = REUSE.lock().unwrap();
+    r.owner.resize(cells, 0);
+    r.diag.resize(cells, 0);
+    r.pen.resize(cells, 0.0);
+    r.gscore.resize(cells, f64::INFINITY);
+    r.came.resize(cells, -1);
+    r.owner[..cells].fill(0);
+    r.diag[..cells].fill(0);
+    r.pen[..cells].fill(0.0);
+    r.gscore[..cells].fill(f64::INFINITY);
+    r.came[..cells].fill(-1);
+    r.heap.clear();
+    let Reuse { owner, diag, pen, gscore, came, heap } = &mut *r;
     // cellules bloquées par la géométrie d'un AUTRE net (segments/vias routés) :
     // le déblocage des pads du net courant ne doit pas les effacer
-    let mut foreign = vec![vec![false; nl]; (nx * ny) as usize];
-    let mut pen = vec![vec![0.0f64; nl]; (nx * ny) as usize]; // penalites douces (congestion)
-    let idx = |x: i64, y: i64| (x * ny + y) as usize;
+    let idx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
     // contour de carte : bloque les cellules hors du contour (marge clearance) et
     // à l'intérieur des découpes internes ; sans outline, la carte est le rectangle
     let mut block_outside = |poly: &[(f64, f64)], inside: bool| {
@@ -58,7 +118,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
             let (px, py) = (x as f64 * p.grid, y as f64 * p.grid);
             let in_poly = point_in_poly(px, py, poly);
             if in_poly == inside || dist_point_poly(px, py, poly) < p.clearance {
-                for l in 0..nl { blocked[idx(x, y)][l] = true; }
+                for l in 0..nl { owner[idx(x, y, l)] = 1; }
             }
         }}
     };
@@ -75,7 +135,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
         let iy0 = ((y0 - p.clearance) / p.grid).floor().max(0.0) as i64;
         let iy1 = ((y1 + p.clearance) / p.grid).ceil().min((ny - 1) as f64) as i64;
         for x in ix0..=ix1 { for y in iy0..=iy1 {
-            for l in 0..nl { blocked[idx(x, y)][l] = true; }
+            for l in 0..nl { owner[idx(x, y, l)] = 1; }
         }}
     }
     for &(x0, y0, x1, y1, l) in &p.layer_boxes {
@@ -83,7 +143,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
         let ix1 = ((x1 + p.clearance) / p.grid).ceil().min((nx - 1) as f64) as i64;
         let iy0 = ((y0 - p.clearance) / p.grid).floor().max(0.0) as i64;
         let iy1 = ((y1 + p.clearance) / p.grid).ceil().min((ny - 1) as f64) as i64;
-        for x in ix0..=ix1 { for y in iy0..=iy1 { blocked[idx(x, y)][l as usize] = true; } }
+        for x in ix0..=ix1 { for y in iy0..=iy1 { owner[idx(x, y, l as usize)] = 1; } }
     }
     // segments des autres nets : marquage le long du tracé
     for &(x1, y1, x2, y2, l, w) in &p.segs {
@@ -99,9 +159,8 @@ fn astar_route(payload: &str) -> PyResult<String> {
             let iy1 = ((cy + r) / p.grid).ceil().min((ny - 1) as f64) as i64;
             for x in ix0..=ix1 { for y in iy0..=iy1 {
                 let px = x as f64 * p.grid; let py = y as f64 * p.grid;
-                if (px - cx).hypot(py - cy) <= r + p.grid / 2.0 {
-                    blocked[idx(x, y)][l as usize] = true;
-                    foreign[idx(x, y)][l as usize] = true;
+                if (px - cx).hypot(py - cy) <= r + p.grid {
+                    owner[idx(x, y, l as usize)] = 1;
                 }
             }}
         }
@@ -113,8 +172,8 @@ fn astar_route(payload: &str) -> PyResult<String> {
         let iy1 = ((cy + r) / p.grid).ceil().min((ny - 1) as f64) as i64;
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             let px = x as f64 * p.grid; let py = y as f64 * p.grid;
-            if (px - cx).hypot(py - cy) <= r + p.grid / 2.0 {
-                for l in 0..nl { if mask & (1u32 << l) != 0 { blocked[idx(x, y)][l] = true; foreign[idx(x, y)][l] = true; } }
+            if (px - cx).hypot(py - cy) <= r + p.grid {
+                for l in 0..nl { if mask & (1u32 << l) != 0 { owner[idx(x, y, l)] = 1; } }
             }
         }}
     }
@@ -132,8 +191,8 @@ fn astar_route(payload: &str) -> PyResult<String> {
             let iy1 = ((cy + r) / p.grid).ceil().min((ny - 1) as f64) as i64;
             for x in ix0..=ix1 { for y in iy0..=iy1 {
                 let px = x as f64 * p.grid; let py = y as f64 * p.grid;
-                if (px - cx).hypot(py - cy) <= r + p.grid / 2.0 {
-                    pen[idx(x, y)][l as usize] += pen0;
+                if (px - cx).hypot(py - cy) <= r + p.grid {
+                    pen[idx(x, y, l as usize)] += pen0;
                 }
             }}
         }
@@ -142,7 +201,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
     for &(hx, hy, l, c) in &p.history {
         let (cx, cy) = (((hx / p.grid).round()).clamp(0.0, (nx - 1) as f64) as i64,
                         ((hy / p.grid).round()).clamp(0.0, (ny - 1) as f64) as i64);
-        pen[idx(cx, cy)][l as usize] += c;
+        pen[idx(cx, cy, l as usize)] += c;
     }
     let cell = |x: f64, y: f64| -> (i64, i64) {
         (((x / p.grid).round()).clamp(0.0, (nx - 1) as f64) as i64,
@@ -150,7 +209,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
     };
     let (sx, sy) = cell(p.start.0, p.start.1);
     let (gx, gy) = cell(p.goal.0, p.goal.1);
-    for l in 0..nl { blocked[idx(sx, sy)][l] = false; blocked[idx(gx, gy)][l] = false; }
+    for l in 0..nl { owner[idx(sx, sy, l)] = 0; owner[idx(gx, gy, l)] = 0; }
     for &(px, py, pr, pl) in &p.pad_pts {
         let (cx, cy) = cell(px, py);
         let r_cells = (pr / p.grid).ceil() as i64 + 1;
@@ -158,19 +217,19 @@ fn astar_route(payload: &str) -> PyResult<String> {
             for y in (cy - r_cells).max(0)..=(cy + r_cells).min(ny - 1) {
                 if ((x as f64 * p.grid - px).hypot(y as f64 * p.grid - py)) <= pr {
                     // ne débloque pas la géométrie d'un autre net (segments/vias)
-                    if !foreign[idx(x, y)][pl as usize] {
-                        blocked[idx(x, y)][pl as usize] = false;
+                    let o = owner[idx(x, y, pl as usize)];
+                    if o == 0 || o == p.net_id {
+                        owner[idx(x, y, pl as usize)] = 0;
                     }
                 }
             }
         }
     }
     let h = |x: i64, y: i64| ((gx - x) as f64 * p.grid).hypot((gy - y) as f64 * p.grid);
-    let mut gscore = std::collections::HashMap::<(i64, i64, u8), f64>::new();
-    let mut came: std::collections::HashMap<(i64, i64, u8), (i64, i64, u8)> = std::collections::HashMap::new();
-    let mut heap = BinaryHeap::new();
+    // gscore/came/heap issus du même buffer réutilisé (déjà reset plus haut)
     let s = (sx, sy, p.start_layer);
-    gscore.insert(s, 0.0);
+    let sidx = idx(sx, sy, p.start_layer as usize);
+    gscore[sidx] = 0.0;
     heap.push(Node { f: h(sx, sy), g: 0.0, x: sx, y: sy, l: p.start_layer });
     let dirs: [(i64, i64, f64); 8] = [(1,0,1.0),(-1,0,1.0),(0,1,1.0),(0,-1,1.0),
         (1,1,std::f64::consts::SQRT_2),(-1,1,std::f64::consts::SQRT_2),(1,-1,std::f64::consts::SQRT_2),(-1,-1,std::f64::consts::SQRT_2)];
@@ -181,8 +240,8 @@ fn astar_route(payload: &str) -> PyResult<String> {
             None => return Ok("null".to_string()),
             Some(n) => {
                 if (n.x, n.y) == (gx, gy) { break (n.x, n.y, n.l); }
-                let key = (n.x, n.y, n.l);
-                if n.g > *gscore.get(&key).unwrap_or(&f64::INFINITY) { continue; }
+                let key = idx(n.x, n.y, n.l as usize);
+                if n.g > gscore[key] { continue; }
                 expansions += 1;
                 if expansions > p.max_expansions { return Ok("null".to_string()); }
                 if expansions % 4096 == 0 && t0.elapsed().as_millis() as u64 > p.time_budget_ms {
@@ -191,26 +250,38 @@ fn astar_route(payload: &str) -> PyResult<String> {
                 for &(dx, dy, cost) in &dirs {
                     let (jx, jy) = (n.x + dx, n.y + dy);
                     if jx < 0 || jy < 0 || jx >= nx || jy >= ny { continue; }
-                    if blocked[idx(jx, jy)][n.l as usize] { continue; }
-                    if dx != 0 && dy != 0 && (blocked[idx(n.x + dx, n.y)][n.l as usize] || blocked[idx(n.x, n.y + dy)][n.l as usize]) { continue; }
-                    let ng = n.g + cost * p.grid * (1.0 + pen[idx(jx, jy)][n.l as usize]);
-                    let k2 = (jx, jy, n.l);
-                    if ng < *gscore.get(&k2).unwrap_or(&f64::INFINITY) {
-                        gscore.insert(k2, ng);
-                        came.insert(k2, key);
+                    let oj = owner[idx(jx, jy, n.l as usize)];
+                    if oj != 0 && oj != p.net_id { continue; } // case pleine d'un autre net
+                    if dx != 0 && dy != 0 {
+                        // DIAGONALE : les deux côtés doivent être vides ou au même net,
+                        // sinon la case ne peut pas être moitié pleine
+                        let s1 = owner[idx(n.x + dx, n.y, n.l as usize)];
+                        let s2 = owner[idx(n.x, n.y + dy, n.l as usize)];
+                        let ok_side = |o: u32| o == 0 || o == p.net_id;
+                        if !(ok_side(s1) && ok_side(s2)) { continue; }
+                        // marque la case d'angle moitié pleine pour ce net (bit selon la diagonale)
+                        let bit = if (dx > 0) == (dy > 0) { 1u8 } else { 2u8 };
+                        diag[idx(jx, jy, n.l as usize)] |= bit;
+                    }
+
+                    let ng = n.g + cost * p.grid * (1.0 + pen[idx(jx, jy, n.l as usize)]);
+                    let k2 = idx(jx, jy, n.l as usize);
+                    if ng < gscore[k2] {
+                        gscore[k2] = ng;
+                        came[k2] = key as i64;
                         heap.push(Node { f: ng + h(jx, jy), g: ng, x: jx, y: jy, l: n.l });
                     }
                 }
                 if p.allow_via {
                     for ol in 0..nl as u8 {
                         if ol == n.l { continue; }
-                        if blocked[idx(n.x, n.y)][ol as usize] { continue; }
+                        if owner[idx(n.x, n.y, ol as usize)] != 0 { continue; }
                         let span = (ol as i64 - n.l as i64).abs() as f64;
                         let ng = n.g + p.via_cost * span;
-                        let k2 = (n.x, n.y, ol);
-                        if ng < *gscore.get(&k2).unwrap_or(&f64::INFINITY) {
-                            gscore.insert(k2, ng);
-                            came.insert(k2, key);
+                        let k2 = idx(n.x, n.y, ol as usize);
+                        if ng < gscore[k2] {
+                            gscore[k2] = ng;
+                            came[k2] = key as i64;
                             heap.push(Node { f: ng + h(n.x, n.y), g: ng, x: n.x, y: n.y, l: ol });
                         }
                     }
@@ -218,10 +289,11 @@ fn astar_route(payload: &str) -> PyResult<String> {
             }
         }
     };
-    // reconstruction
+    // reconstruction (came aplati : on remonte les indices de cellules)
+    let decode = |c: i64| { let l = (c as usize % nl) as u8; let cell = c as usize / nl; ((cell as i64 / ny), (cell as i64 % ny), l) };
     let mut path: Vec<(i64, i64, u8)> = vec![goal_node];
-    let mut cur = goal_node;
-    while let Some(&prev) = came.get(&cur) { path.push(prev); cur = prev; }
+    let mut cur = idx(goal_node.0, goal_node.1, goal_node.2 as usize) as i64;
+    while came[cur as usize] >= 0 { let prev = came[cur as usize]; path.push(decode(prev)); cur = prev; }
     path.reverse();
     let mut segments = Vec::new();
     let mut vias = Vec::new();
@@ -231,7 +303,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
         while j + 1 < path.len() && path[j + 1].2 == path[i].2 { j += 1; }
         let layer = lname(&p, path[i].2);
         // simplifie colinéaire
-        let pts: Vec<(f64, f64)> = (i..=j).map(|k| (path[k].0 as f64 * p.grid, path[k].1 as f64 * p.grid)).collect();
+        let pts: Vec<(f64, f64)> = (i..=j).map(|k| (offx + path[k].0 as f64 * p.grid, offy + path[k].1 as f64 * p.grid)).collect();
         let mut simp = vec![pts[0]];
         for k in 1..pts.len() - 1 {
             let (ax, ay) = *simp.last().unwrap();
@@ -244,7 +316,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
             segments.push(Seg { from: [simp[k].0, simp[k].1], to: [simp[k + 1].0, simp[k + 1].1], layer: layer.clone(), width_mm: 0.2 });
         }
         if j + 1 < path.len() && path[j + 1].2 != path[i].2 {
-            vias.push(Via { x: path[j].0 as f64 * p.grid, y: path[j].1 as f64 * p.grid,
+            vias.push(Via { x: offx + path[j].0 as f64 * p.grid, y: offy + path[j].1 as f64 * p.grid,
                            from_layer: lname(&p, path[j].2), to_layer: lname(&p, path[j + 1].2) });
         }
         i = if j + 1 < path.len() && path[j + 1].2 != path[i].2 { j + 1 } else { j };
@@ -253,10 +325,105 @@ fn astar_route(payload: &str) -> PyResult<String> {
     Ok(serde_json::to_string(&Out { segments, vias }).unwrap())
 }
 
+
+// ---------- Grille d'occupation pré-remplie par le placement ----------
+// owner par cellule à la grille commune (board.grid_mm) : 0 = libre, 1 = obstacle
+// statique (hors contour / découpe / keep-out), i+2 = composant i. Tamponnée en Rust
+// (une seule fois après placement), buffer statique réutilisé : aucune allocation ensuite.
+#[derive(Deserialize)]
+struct GridPayload {
+    width: f64, height: f64, grid: f64,
+    #[serde(default)] outline: Vec<(f64, f64)>,
+    #[serde(default)] cutouts: Vec<Vec<(f64, f64)>>,
+    #[serde(default)] keep_out: Vec<(f64, f64, f64, f64)>,
+    #[serde(default)] refs: Vec<String>,
+    #[serde(default)] boxes: Vec<(f64, f64, f64, f64)>, // x0,y0,x1,y1 par composant, même ordre que refs
+}
+static GRID: std::sync::Mutex<Option<(usize, usize, Vec<u32>, Vec<String>)>> = std::sync::Mutex::new(None);
+
+#[pyfunction]
+fn prefill_grid(payload: &str) -> PyResult<String> {
+    let p: GridPayload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let nx = (p.width / p.grid).round() as usize + 1;
+    let ny = (p.height / p.grid).round() as usize + 1;
+    let mut owner = vec![0u32; nx * ny];
+    // obstacles d'abord (pré-filtre permissif) : hors contour / découpe / keep-out
+    for x in 0..nx {
+        for y in 0..ny {
+            let (px, py) = (x as f64 * p.grid, y as f64 * p.grid);
+            let inside = p.outline.is_empty()
+                || (point_in_poly(px, py, &p.outline) && p.cutouts.iter().all(|c| !point_in_poly(px, py, c)));
+            if !inside {
+                owner[x * ny + y] = 1;
+            }
+        }
+    }
+    for &(x0, y0, x1, y1) in &p.keep_out {
+        let ix0 = (x0 / p.grid).floor().max(0.0) as usize;
+        let ix1 = ((x1 / p.grid).ceil() as usize).min(nx - 1);
+        let iy0 = (y0 / p.grid).floor().max(0.0) as usize;
+        let iy1 = ((y1 / p.grid).ceil() as usize).min(ny - 1);
+        for x in ix0..=ix1 {
+            for y in iy0..=iy1 {
+                owner[x * ny + y] = 1;
+            }
+        }
+    }
+    // composants ensuite, seulement sur cellules libres
+    for (i, &(x0, y0, x1, y1)) in p.boxes.iter().enumerate() {
+        let cid = (i + 2) as u32;
+        let ix0 = (x0 / p.grid).floor().max(0.0) as usize;
+        let ix1 = ((x1 / p.grid).ceil() as usize).min(nx - 1);
+        let iy0 = (y0 / p.grid).floor().max(0.0) as usize;
+        let iy1 = ((y1 / p.grid).ceil() as usize).min(ny - 1);
+        for x in ix0..=ix1 {
+            for y in iy0..=iy1 {
+                if owner[x * ny + y] == 0 {
+                    owner[x * ny + y] = cid;
+                }
+            }
+        }
+    }
+    *GRID.lock().unwrap() = Some((nx, ny, owner, p.refs));
+    Ok(format!("{{\"nx\": {}, \"ny\": {}}}", nx, ny))
+}
+
+// Candidats DRC depuis la grille : composants hors contour (cellule à 1 dans leur bbox)
+// et paires de composants adjacents. Le jugement final reste géométrique exact (Python).
+#[pyfunction]
+fn grid_candidates() -> PyResult<String> {
+    let g = GRID.lock().unwrap();
+    let Some((nx, ny, owner, refs)) = g.as_ref() else { return Ok("[]".to_string()); };
+    let (nx, ny) = (*nx, *ny);
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    // paires adjacentes d'owners distincts >= 2
+    let mut seen = std::collections::HashSet::new();
+    for x in 0..nx {
+        for y in 0..ny {
+            let a = owner[x * ny + y];
+            if a < 2 { continue; }
+            for (dx, dy) in [(1usize, 0usize), (0, 1)] {
+                let (x2, y2) = (x + dx, y + dy);
+                if x2 >= nx || y2 >= ny { continue; }
+                let b = owner[x2 * ny + y2];
+                if b >= 2 && b != a {
+                    let pair = if a < b { (a, b) } else { (b, a) };
+                    if seen.insert(pair) {
+                        out.push(serde_json::json!([refs[(pair.0 - 2) as usize], refs[(pair.1 - 2) as usize]]));
+                    }
+                }
+            }
+        }
+    }
+    Ok(serde_json::to_string(&out).unwrap())
+}
+
 #[pymodule]
 fn netgen_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(astar_route, m)?)?;
     m.add_function(wrap_pyfunction!(auto_place, m)?)?;
+    m.add_function(wrap_pyfunction!(prefill_grid, m)?)?;
+    m.add_function(wrap_pyfunction!(grid_candidates, m)?)?;
     Ok(())
 }
 
@@ -268,6 +435,7 @@ struct PlacePayload {
     sizes: Vec<(f64, f64)>,                 // w,h par ref (même ordre que refs)
     neighbors: Vec<Vec<usize>>,             // indices de refs voisins (signaux)
     #[serde(default)] power_neighbors: Vec<Vec<usize>>, // voisins de même rail d'alim (attraction renforcée)
+    #[serde(default)] near_neighbors: Vec<Vec<usize>>,  // paires `near` (attraction forte, poids 0.5)
     init: Vec<(f64, f64)>,                 // position initiale par ref
     #[serde(default)] rots: Vec<f64>,      // rotation initiale (degrés) par ref
     #[serde(default)] outline: Vec<(f64, f64)>,   // contour aplati ; vide = rectangle width×height
@@ -408,9 +576,12 @@ fn auto_place(payload: &str) -> PyResult<String> {
         if p.outline.is_empty() {
             return x >= hw && x <= p.width - hw && y >= hh && y <= p.height - hh;
         }
-        // les 4 coins de la AABB doivent être dans le contour, et hors des découpes
-        // avec au moins `clearance` de marge (cohérent avec le DRC cutout_clearance)
-        [(x - hw, y - hh), (x + hw, y - hh), (x + hw, y + hh), (x - hw, y + hh)]
+        // les 8 points remarquables de la AABB (4 coins + 4 milieux d'arêtes) doivent
+        // être dans le contour, et hors des découpes avec au moins `clearance` de marge
+        // (cohérent avec le DRC cutout_clearance ; les milieux couvrent le cas d'une
+        // découpe circulaire où le point le plus proche est au milieu d'une arête)
+        [(x - hw, y - hh), (x + hw, y - hh), (x + hw, y + hh), (x - hw, y + hh),
+         (x, y - hh), (x + hw, y), (x, y + hh), (x - hw, y)]
             .iter().all(|&(cx, cy)| {
                 point_in_poly(cx, cy, &p.outline)
                     && p.cutouts.iter().all(|cut| {
@@ -419,24 +590,33 @@ fn auto_place(payload: &str) -> PyResult<String> {
             })
     };
     // Point valide le plus proche du centre (anneaux croissants) ; None si aucun.
-    let find_valid_near = |i: usize, rot: f64| -> Option<(f64, f64)> {
-        if rect_contains(i, center.0, center.1, rot) { return Some(center); }
+    // Point valide le plus proche de (x, y) (anneaux croissants autour du centre,
+    // puis choix du candidat le plus proche de la requête à chaque rayon) ; None si aucun.
+    // Ne pas favoriser l'angle 0 : sur un anneau, rescaper systématiquement vers l'est
+    // collapsait tout le placement dans un seul secteur.
+    let find_valid_near = |i: usize, x: f64, y: f64, rot: f64| -> Option<(f64, f64)> {
+        if rect_contains(i, x, y, rot) { return Some((x, y)); }
         let max_r = p.width.hypot(p.height);
         let mut r = p.grid;
         while r < max_r {
+            let mut best: Option<(f64, f64, f64)> = None;
             for k in 0..16 {
                 let a = k as f64 * std::f64::consts::TAU / 16.0;
-                let (x, y) = (center.0 + r * a.cos(), center.1 + r * a.sin());
-                if rect_contains(i, x, y, rot) { return Some((x, y)); }
+                let (cx, cy) = (center.0 + r * a.cos(), center.1 + r * a.sin());
+                if rect_contains(i, cx, cy, rot) {
+                    let d2 = (cx - x) * (cx - x) + (cy - y) * (cy - y);
+                    if best.map_or(true, |(bd, _, _)| d2 < bd) { best = Some((d2, cx, cy)); }
+                }
             }
-            r += p.grid;
+            if let Some((_, bx, by)) = best { return Some((bx, by)); }
+            r = (r * 1.4).max(r + p.grid); // pas géométrique : ~15 anneaux au lieu de ~450
         }
         None
     };
     // Ramène (x, y) dans le contour valide par bissection vers un point valide (déterministe).
     let keep_inside = |i: usize, x: f64, y: f64, rot: f64| {
         if rect_contains(i, x, y, rot) { return (x, y); }
-        match find_valid_near(i, rot) {
+        match find_valid_near(i, x, y, rot) {
             Some((tx, ty)) => {
                 let (mut lo, mut hi) = (0.0, 1.0); // lo invalide, hi valide
                 for _ in 0..24 {
@@ -450,26 +630,50 @@ fn auto_place(payload: &str) -> PyResult<String> {
         }
     };
 
-    // Phase 2 : séparation exacte OBB (SAT), toutes paires par itération.
+    // Hash spatial uniforme : cell -> indices. Toute paire en interaction (recouvrement
+    // ou répulsion courte portée) est à moins de `cell` du centre de l'autre, donc dans
+    // les 9 cellules voisines : on passe de O(n²) à O(n·k) par itération.
+    let max_dim = p.sizes.iter().map(|(w, h)| w.hypot(*h)).fold(0.0, f64::max);
+    let build_hash = |pos: &Vec<(f64, f64)>, cell: f64| -> std::collections::HashMap<(i64, i64), Vec<usize>> {
+        let mut h = std::collections::HashMap::with_capacity(n * 2);
+        for (i, &(x, y)) in pos.iter().enumerate() {
+            h.entry(((x / cell).floor() as i64, (y / cell).floor() as i64))
+                .or_insert_with(Vec::new).push(i);
+        }
+        h
+    };
+
+    // Phase 2 : séparation exacte OBB (SAT), paires voisines seulement (hash spatial).
     // Boîtes inflées du clearance : un "overlap" SAT > 0 signifie gap < clearance.
+    let cell_sep = (max_dim + 2.0 * p.clearance + p.grid).max(4.0);
     let mut separation = |pos: &mut Vec<(f64, f64)>, rots: &Vec<f64>| {
-        for _ in 0..600 {
+        for _ in 0..1000 {
+            let hash = build_hash(pos, cell_sep);
             let mut delta = vec![(0.0, 0.0); n];
             let mut conflicts = 0usize;
             for i in 0..n {
-                for j in (i + 1)..n {
-                    if fixed.contains(&i) && fixed.contains(&j) { continue; }
-                    let (wa, ha) = p.sizes[i];
-                    let (wb, hb) = p.sizes[j];
-                    if let Some((mx, my)) = obb_mtv(pos[i].0, pos[i].1, wa + 2.0 * p.clearance, ha + 2.0 * p.clearance, rots[i],
-                                                   pos[j].0, pos[j].1, wb + 2.0 * p.clearance, hb + 2.0 * p.clearance, rots[j]) {
-                        conflicts += 1;
-                        let push = p.clearance * 0.5 + p.grid * 0.5;
-                        let l = (mx * mx + my * my).sqrt();
-                        let (ux, uy) = if l < 1e-9 { (1.0, 0.0) } else { (mx / l, my / l) };
-                        let m = (l + push) / 2.0;
-                        if !fixed.contains(&i) { delta[i].0 -= ux * m; delta[i].1 -= uy * m; }
-                        if !fixed.contains(&j) { delta[j].0 += ux * m; delta[j].1 += uy * m; }
+                let (x, y) = pos[i];
+                let (cx, cy) = ((x / cell_sep).floor() as i64, (y / cell_sep).floor() as i64);
+                for ddx in -1..=1i64 {
+                    for ddy in -1..=1i64 {
+                        if let Some(v) = hash.get(&(cx + ddx, cy + ddy)) {
+                            for &j in v {
+                                if j <= i { continue; }
+                                if fixed.contains(&i) && fixed.contains(&j) { continue; }
+                                let (wa, ha) = p.sizes[i];
+                                let (wb, hb) = p.sizes[j];
+                                if let Some((mx, my)) = obb_mtv(pos[i].0, pos[i].1, wa + 2.0 * p.clearance, ha + 2.0 * p.clearance, rots[i],
+                                                               pos[j].0, pos[j].1, wb + 2.0 * p.clearance, hb + 2.0 * p.clearance, rots[j]) {
+                                    conflicts += 1;
+                                    let push = p.clearance * 0.5 + p.grid * 0.5;
+                                    let l = (mx * mx + my * my).sqrt();
+                                    let (ux, uy) = if l < 1e-9 { (1.0, 0.0) } else { (mx / l, my / l) };
+                                    let m = (l + push) / 2.0;
+                                    if !fixed.contains(&i) { delta[i].0 -= ux * m; delta[i].1 -= uy * m; }
+                                    if !fixed.contains(&j) { delta[j].0 += ux * m; delta[j].1 += uy * m; }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -477,64 +681,233 @@ fn auto_place(payload: &str) -> PyResult<String> {
             for i in 0..n {
                 if fixed.contains(&i) { continue; }
                 let (nx, ny) = keep_inside(i, pos[i].0 + delta[i].0, pos[i].1 + delta[i].1, rots[i]);
-                pos[i] = (nx, ny);
+                // sur la grille, toujours (règle d'or : pads alignés)
+                pos[i] = ((nx / p.grid).round() * p.grid, (ny / p.grid).round() * p.grid);
             }
         }
     };
 
     // Phase 1 : force-directed (positions), avec séparation intercalée pour
-    // désenchevêtrer les amas formés par l'attraction.
+    // désenchetrer les amas formés par l'attraction. Les forces de chaque composant
+    // sont calculées en parallèle (std::thread::scope, sans dépendance externe) à
+    // partir d'un snapshot des positions (Jacobi), puis appliquées séquentiellement.
     let every = (p.iterations / 10).max(1);
+    let nthreads = std::thread::available_parallelism().map(|v| v.get()).unwrap_or(1).min(8);
+    let r_rep = 20.0;
+    let cell_rep = (r_rep + max_dim + 2.0 * p.clearance).max(8.0);
+    let chunk = (n + nthreads - 1) / nthreads;
     for it in 0..p.iterations {
         let temp = (1.0 - it as f64 / p.iterations as f64).max(0.05);
-        let mut moved = false;
-        for i in 0..n {
-            if fixed.contains(&i) { continue; }
-            let (x, y) = pos[i];
-            let (mut fx, mut fy) = (0.0, 0.0);
-            let nb = &p.neighbors[i];
-            if !nb.is_empty() {
-                let nx = nb.iter().map(|&j| pos[j].0).sum::<f64>() / nb.len() as f64;
-                let ny = nb.iter().map(|&j| pos[j].1).sum::<f64>() / nb.len() as f64;
-                fx += (nx - x) * 0.15;
-                fy += (ny - y) * 0.15;
+        let pos_snap = pos.clone();
+        let rots_snap = rots.clone();
+        let hash = build_hash(&pos_snap, cell_rep);
+        let deltas: Vec<(f64, f64)> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..nthreads).map(|t| {
+                let lo = (t * chunk).min(n);
+                let hi = ((t + 1) * chunk).min(n);
+                let fixed_ref = &fixed;
+                let p_ref = &p;
+                let pos_ref = &pos_snap;
+                let rots_ref = &rots_snap;
+                let hash_ref = &hash;
+                s.spawn(move || {
+                    let fixed = fixed_ref;
+                    let p = p_ref;
+                    let pos_snap = pos_ref;
+                    let rots_snap = rots_ref;
+                    let hash = hash_ref;
+                    let mut out = vec![(0.0f64, 0.0f64); hi - lo];
+                    for i in lo..hi {
+                        if fixed.contains(&i) { continue; }
+                        let (x, y) = pos_snap[i];
+                        let (mut fx, mut fy) = (0.0, 0.0);
+                        let nb = &p.neighbors[i];
+                        if !nb.is_empty() {
+                            let nx = nb.iter().map(|&j| pos_snap[j].0).sum::<f64>() / nb.len() as f64;
+                            let ny = nb.iter().map(|&j| pos_snap[j].1).sum::<f64>() / nb.len() as f64;
+                            fx += (nx - x) * 0.15;
+                            fy += (ny - y) * 0.15;
+                        }
+                        // composants partageant un rail d'alim : regroupés pour se servir du plan
+                        let pn = p.power_neighbors.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
+                        if !pn.is_empty() {
+                            let nx = pn.iter().map(|&j| pos_snap[j].0).sum::<f64>() / pn.len() as f64;
+                            let ny = pn.iter().map(|&j| pos_snap[j].1).sum::<f64>() / pn.len() as f64;
+                            fx += (nx - x) * 0.30;
+                            fy += (ny - y) * 0.30;
+                        }
+                        // paires `near` (règles utilisateur) : attraction forte, mais jamais au
+                        // point de provoquer un recouvrement avec le partenaire (sinon un composant
+                        // fixé sur le bord, ex. connecteur, se fait attirer dans le composant `near`)
+                        let nn = p.near_neighbors.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
+                        if !nn.is_empty() {
+                            let (wa, ha) = p.sizes[i];
+                            let free: Vec<usize> = nn.iter().copied().filter(|&j| {
+                                let (wb, hb) = p.sizes[j];
+                                obb_mtv(x, y, wa + 2.0 * p.clearance, ha + 2.0 * p.clearance, rots_snap[i],
+                                        pos_snap[j].0, pos_snap[j].1, wb + 2.0 * p.clearance, hb + 2.0 * p.clearance, rots_snap[j]).is_none()
+                            }).collect();
+                            if !free.is_empty() {
+                                let nx = free.iter().map(|&j| pos_snap[j].0).sum::<f64>() / free.len() as f64;
+                                let ny = free.iter().map(|&j| pos_snap[j].1).sum::<f64>() / free.len() as f64;
+                                fx += (nx - x) * 1.5;
+                                fy += (ny - y) * 1.5;
+                            }
+                        }
+                        // paires voisines uniquement (hash spatial 3x3)
+                        let (wa, ha) = p.sizes[i];
+                        let (cx, cy) = ((x / cell_rep).floor() as i64, (y / cell_rep).floor() as i64);
+                        for ddx in -1..=1i64 {
+                            for ddy in -1..=1i64 {
+                                if let Some(v) = hash.get(&(cx + ddx, cy + ddy)) {
+                                    for &j in v {
+                                        if j == i { continue; }
+                                        let (ox, oy) = pos_snap[j];
+                                        let (wb, hb) = p.sizes[j];
+                                        // répulsion par recouvrement OBB réel (boîtes inflées du clearance)
+                                        if let Some((mx, my)) = obb_mtv(x, y, wa + 2.0 * p.clearance, ha + 2.0 * p.clearance, rots_snap[i],
+                                                                        ox, oy, wb + 2.0 * p.clearance, hb + 2.0 * p.clearance, rots_snap[j]) {
+                                            let l = (mx * mx + my * my).sqrt();
+                                            let (ux, uy) = if l < 1e-9 { (1.0, 0.0) } else { (mx / l, my / l) };
+                                            let push = l * 1.5;
+                                            fx -= ux * push;
+                                            fy -= uy * push;
+                                        }
+                                        // répulsion courte portée entre toutes les paires : sans elle, le nuage
+                                        // se contracte en un seul amas (l'attraction de chaîne ne le répartit pas,
+                                        // surtout sur une forme en anneau où il faut occuper tout le pourtour).
+                                        let dx = x - ox;
+                                        let dy = y - oy;
+                                        let d2 = dx * dx + dy * dy;
+                                        if d2 < r_rep * r_rep && d2 > 1e-9 {
+                                            let d = d2.sqrt();
+                                            let f = 6.0 * (r_rep - d) / r_rep;
+                                            fx += dx / d * f;
+                                            fy += dy / d * f;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        out[i - lo] = (fx, fy);
+                    }
+                    out
+                })
+            }).collect();
+            let mut d = vec![(0.0f64, 0.0f64); n];
+            for (t, h) in handles.into_iter().enumerate() {
+                let out = h.join().unwrap();
+                let lo = (t * chunk).min(n);
+                let hi = ((t + 1) * chunk).min(n);
+                d[lo..hi].copy_from_slice(&out);
             }
-            // composants partageant un rail d'alim : regroupés pour se servir du plan
-            let pn = p.power_neighbors.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
-            if !pn.is_empty() {
-                let nx = pn.iter().map(|&j| pos[j].0).sum::<f64>() / pn.len() as f64;
-                let ny = pn.iter().map(|&j| pos[j].1).sum::<f64>() / pn.len() as f64;
-                fx += (nx - x) * 0.30;
-                fy += (ny - y) * 0.30;
+            d
+        });
+        let old_pos = pos.clone();
+        let new_pos: Vec<(f64, f64)> = std::thread::scope(|s2| {
+            let handles: Vec<_> = (0..nthreads).map(|t| {
+                let lo = (t * chunk).min(n);
+                let hi = ((t + 1) * chunk).min(n);
+                let deltas_ref = &deltas;
+                let old_ref = &old_pos;
+                let fixed_ref = &fixed;
+                let rots_ref = &rots_snap;
+                s2.spawn(move || {
+                    let rots = rots_ref;
+                    let mut out = vec![(0.0f64, 0.0f64); hi - lo];
+                    for i in lo..hi {
+                        if fixed_ref.contains(&i) { out[i - lo] = old_ref[i]; continue; }
+                        let (fx, fy) = deltas_ref[i];
+                        let (x, y) = old_ref[i];
+                        let (nx, ny) = keep_inside(i, x + fx * temp * p.grid * 2.0, y + fy * temp * p.grid * 2.0, rots[i]);
+                        let nx = (nx / p.grid).round() * p.grid;
+                        let ny = (ny / p.grid).round() * p.grid;
+                        let (nx, ny) = keep_inside(i, nx, ny, rots[i]);
+                        out[i - lo] = (nx, ny);
+                    }
+                    out
+                })
+            }).collect();
+            let mut d = vec![(0.0f64, 0.0f64); n];
+            for (t, h) in handles.into_iter().enumerate() {
+                let out = h.join().unwrap();
+                let lo = (t * chunk).min(n);
+                let hi = ((t + 1) * chunk).min(n);
+                d[lo..hi].copy_from_slice(&out);
             }
-            for j in 0..n {
-                if j == i { continue; }
-                let (ox, oy) = pos[j];
-                let (wa, ha) = p.sizes[i];
-                let (wb, hb) = p.sizes[j];
-                // répulsion par recouvrement OBB réel (boîtes inflées du clearance)
-                if let Some((mx, my)) = obb_mtv(x, y, wa + 2.0 * p.clearance, ha + 2.0 * p.clearance, rots[i],
-                                                ox, oy, wb + 2.0 * p.clearance, hb + 2.0 * p.clearance, rots[j]) {
-                    let l = (mx * mx + my * my).sqrt();
-                    let (ux, uy) = if l < 1e-9 { (1.0, 0.0) } else { (mx / l, my / l) };
-                    let push = l * 1.5;
-                    fx -= ux * push;
-                    fy -= uy * push;
-                }
-            }
-            let (nx, ny) = keep_inside(i, x + fx * temp * p.grid * 2.0, y + fy * temp * p.grid * 2.0, rots[i]);
-            let nx = (nx / p.grid).round() * p.grid;
-            let ny = (ny / p.grid).round() * p.grid;
-            let (nx, ny) = keep_inside(i, nx, ny, rots[i]);
-            if (nx, ny) != pos[i] { pos[i] = (nx, ny); moved = true; }
-        }
+            d
+        });
+        let moved = new_pos.iter().zip(old_pos.iter()).any(|(a, b)| a != b);
+        pos = new_pos;
         if it % every == every - 1 {
             separation(&mut pos, &rots);
         }
         if !moved && it > p.iterations / 2 { break; }
     }
 
-    // Phase 3 : affinage de la rotation (angles quelconques, pas de 15°), 2 passes.
+    // Phase 2b : réparation déterministe des recouvrements résiduels (ex. composant
+    // `near` attiré du mauvais côté d'un connecteur fixé en bord de carte) : on déplace
+    // chaque composant mobile en conflit vers le point valide le plus proche (anneaux
+    // autour de sa position courante) qui respecte contour, découpes ET clearance.
+    let overlaps_any = |pos: &Vec<(f64, f64)>, rots: &Vec<f64>, i: usize| -> bool {
+        let (wa, ha) = p.sizes[i];
+        (0..n).any(|j| {
+            if j == i { return false; }
+            let (wb, hb) = p.sizes[j];
+            obb_mtv(pos[i].0, pos[i].1, wa + 2.0 * p.clearance, ha + 2.0 * p.clearance, rots[i],
+                    pos[j].0, pos[j].1, wb + 2.0 * p.clearance, hb + 2.0 * p.clearance, rots[j]).is_some()
+        })
+    };
+    let find_free_spot = |i: usize, x: f64, y: f64, rot: f64, pos: &Vec<(f64, f64)>, rots: &Vec<f64>| -> Option<(f64, f64)> {
+        if rect_contains(i, x, y, rot) && !overlaps_any(pos, rots, i) { return Some((x, y)); }
+        let max_r = p.width.hypot(p.height);
+        let mut r = p.grid;
+        while r < max_r {
+            let mut best: Option<(f64, f64, f64)> = None;
+            for k in 0..16 {
+                let a = k as f64 * std::f64::consts::TAU / 16.0;
+                let (cx, cy) = (x + r * a.cos(), y + r * a.sin());
+                if rect_contains(i, cx, cy, rot) {
+                    let mut free = true;
+                    for j in 0..n {
+                        if j == i { continue; }
+                        let (wb, hb) = p.sizes[j];
+                        if obb_mtv(cx, cy, p.sizes[i].0 + 2.0 * p.clearance, p.sizes[i].1 + 2.0 * p.clearance, rot,
+                                  pos[j].0, pos[j].1, wb + 2.0 * p.clearance, hb + 2.0 * p.clearance, rots[j]).is_some() {
+                            free = false;
+                            break;
+                        }
+                    }
+                    if free {
+                        let d2 = (cx - x) * (cx - x) + (cy - y) * (cy - y);
+                        if best.map_or(true, |(bd, _, _)| d2 < bd) { best = Some((d2, cx, cy)); }
+                    }
+                }
+            }
+            if let Some((_, bx, by)) = best { return Some((bx, by)); }
+            r = (r * 1.4).max(r + p.grid); // pas géométrique : ~15 anneaux au lieu de ~450
+        }
+        None
+    };
+    let mut repair_overlaps = |pos: &mut Vec<(f64, f64)>, rots: &Vec<f64>| {
+        for _ in 0..10 {
+            let mut any = false;
+            for i in 0..n {
+                if fixed.contains(&i) { continue; }
+                if overlaps_any(pos, rots, i) {
+                    if let Some((fx, fy)) = find_free_spot(i, pos[i].0, pos[i].1, rots[i], pos, rots) {
+                        // sur la grille, toujours (règle d'or : pads alignés)
+                        pos[i] = ((fx / p.grid).round() * p.grid, (fy / p.grid).round() * p.grid);
+                        any = true;
+                    }
+                }
+            }
+            if !any { break; }
+        }
+    };
+    repair_overlaps(&mut pos, &rots);
+
+    // Phase 3 : affinage de la rotation (multiples de 90° seulement, pour garder les pads sur la grille), 2 passes.
     for _ in 0..2 {
         for i in 0..n {
             if fixed.contains(&i) { continue; }
@@ -557,13 +930,14 @@ fn auto_place(payload: &str) -> PyResult<String> {
                 let da = da.min(360.0 - da);
                 cost += 0.01 * da;
                 if cost < best_cost { best_cost = cost; best_rot = a; }
-                a += 15.0;
+                a += 90.0; // rotations en multiples de 90° uniquement : les pads restent alignés sur la grille
             }
             rots[i] = best_rot;
         }
         separation(&mut pos, &rots);
     }
     separation(&mut pos, &rots);
+    repair_overlaps(&mut pos, &rots);
 
     Ok(serde_json::to_string(&PlaceOut { pos, rots }).unwrap())
 }

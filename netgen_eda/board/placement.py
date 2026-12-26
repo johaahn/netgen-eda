@@ -8,7 +8,7 @@ import json
 import math
 
 from .drc import ipc_rules
-from .geometry import cutout_polygons, outline_polygon, polygon_centroid
+from .geometry import cutout_polygons, outline_polygon, polygon_centroid, board_grid_mm
 from .router_rust import HAS_RUST, netgen_rust
 
 if not HAS_RUST:
@@ -75,19 +75,82 @@ def placement_stats(state, schematic=None):
     return stats
 
 
-def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300,
+def repair_near(state):
+    """Répare les règles `near` non satisfaites après placement : pour chaque paire,
+    le composant mobile est posé au point valide (dans le contour, sans collision)
+    le plus proche de son partenaire, dans la limite de max_mm. Journalisé (move)."""
+    from .drc import _bbox, _component_dist, ipc_rules
+    from .geometry import inside_board
+    placement = state.data["placement"]
+    board = state.data["board"]
+    clearance = ipc_rules(board.get("ipc_class", "2"))["clearance_mm"]
+    fixed = state.data["constraints"]["fixed_components"]
+    moved = []
+    for rule in state.data["rules"]["custom_rules"]:
+        if rule.get("kind") != "near":
+            continue
+        ra, rb = rule.get("ref_a"), rule.get("ref_b")
+        if ra not in placement or rb not in placement:
+            continue
+        ea, eb = placement[ra], placement[rb]
+        d = math.hypot(float(ea["x"]) - float(eb["x"]), float(ea["y"]) - float(eb["y"]))
+        if d <= float(rule["max_mm"]):
+            continue
+        movable, anchor = (ra, rb) if ra not in fixed else (rb, ra)
+        if movable in fixed:
+            continue
+        anchor_entry = eb if movable == ra else ea
+        ax, ay = float(anchor_entry["x"]), float(anchor_entry["y"])
+        max_mm = float(rule["max_mm"])
+        best = None
+        r = 3.0
+        while r <= max_mm + 0.001:
+            g0 = board_grid_mm(board)
+            for k in range(16):
+                a = 2 * math.pi * k / 16
+                x, y = ax + r * math.cos(a), ay + r * math.sin(a)
+                x, y = round(x / g0) * g0, round(y / g0) * g0  # sur la grille, toujours
+                cand0 = {"x": x, "y": y, "rot": placement[movable].get("rot", 0),
+                         "footprint": placement[movable].get("footprint")}
+                # le candidat est valide si TOUTE la boîte (coins AABB) est dans la carte
+                if not all(inside_board(state, cx, cy) for cx, cy in
+                           (lambda b: ((b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])))(_bbox(cand0))):
+                    continue
+                ok = True
+                for other, oe in placement.items():
+                    if other == movable:
+                        continue
+                    if _component_dist(cand0, oe, clearance) < clearance - 1e-9:
+                        ok = False
+                        break
+                if ok:
+                    dd = math.hypot(x - ax, y - ay)
+                    if best is None or dd < best[0]:
+                        best = (dd, x, y)
+            if best is not None:
+                break
+            r += 1.0
+        if best is not None:
+            state.move(movable, best[1], best[2])
+            moved.append((movable, anchor))
+    return moved
+
+
+def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
                init_positions=None):
     """Place automatiquement les composants non fixés (Rust). Retourne {ref: (x, y, rot)}.
 
     `footprints` : {designator: {"w_mm","h_mm", ...}} ; défaut 2x2 mm.
     `init_positions` : {designator: (x, y) ou (x, y, rot)} positions de départ figées.
-    La rotation n'est pas limitée aux pas de 90° : les boîtes tournées (OBB) sont
-    gérées en collision (SAT) et chaque composant non fixé optimise son angle par
-    pas de 15°. Si `board.outline` est défini (forme complexe), les composants sont
-    maintenus dans le contour (hors `cutouts`) et la spirale de départ part du
-    centroïde du polygone.
+    Les rotations sont des multiples de 90° uniquement : les pads restent ainsi
+    alignés sur la grille commune (les boîtes tournées sont gérées en collision
+    OBB/SAT et chaque composant non fixé optimise son angle par pas de 90°). Si
+    `board.outline` est défini (forme complexe), les composants sont maintenus
+    dans le contour (hors `cutouts`) et le treillis de départ couvre la carte.
     """
     board = state.data["board"]
+    if grid_mm is None:
+        grid_mm = board_grid_mm(board)  # grille unique et fixe de la carte
     w_board, h_board = float(board["width_mm"]), float(board["height_mm"])
     clearance = ipc_rules(board.get("ipc_class", "2"))["clearance_mm"]
     fixed = set(state.data["constraints"]["fixed_components"])
@@ -98,29 +161,30 @@ def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300,
 
     neighbors = {r: set() for r in refs}
     for net in schematic.nets:
+        # Les nets d'alim/masse (set_power) ne servent PAS à l'attraction : ce sont
+        # des rails = zones de plan, pas des points. Sinon tous les composants d'un
+        # même rail (ex. VCC/GND omniprésents) s'attirent tous vers leur centroïde
+        # global et le nuage de placement se collapse en un seul amas.
+        from ..core.io import IOType
+        if any(pin.io.type in (IOType.POWER, IOType.GROUND) for pin in net.pins):
+            continue
         members = {p.component.designator for p in net.pins
                    if getattr(p.component, "designator", None)}
         for r in members:
             neighbors[r].update(members)
 
-    # Voisins de même rail d'alim (nets déclarés set_power / servis par un plan) :
-    # attraction renforcée pour regrouper les composants d'une même alim près du plan.
-    power_nets = set()
-    try:
-        from ..core_schematic import power_plans
-        for net_names in power_plans(schematic).values():
-            power_nets.update(net_names)
-    except Exception:
-        pass
-    power_nets.update(p["net"] for p in state.data.get("planes", {}).values())
+    # Les rails d'alim (set_power / plans) définissent des ZONES de placement, pas
+    # des poids d'attraction : aucun power_neighbors (un rail n'est pas un point).
+    # Les appairages précis viennent des règles `near` (attraction forte, poids 1.5).
+    near_neighbors = {r: set() for r in refs}
+    for rule in state.data["rules"]["custom_rules"]:
+        if rule.get("kind") != "near":
+            continue
+        ra, rb = rule.get("ref_a"), rule.get("ref_b")
+        if ra in idx and rb in idx:
+            near_neighbors[ra].add(rb)
+            near_neighbors[rb].add(ra)
     power_neighbors = {r: set() for r in refs}
-    for net in schematic.nets:
-        name = getattr(net, "name", None)
-        if name in power_nets:
-            members = {p.component.designator for p in net.pins
-                       if getattr(p.component, "designator", None)}
-            for r in members:
-                power_neighbors[r].update(members)
 
     pos = {}
     init_rot = {}
@@ -136,22 +200,24 @@ def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300,
     # Barycentre de départ : centroïde du contour si forme complexe, sinon centre de la boîte.
     cx, cy = polygon_centroid(outline) if outline else (w_board / 2, h_board / 2)
     # Init en treillis sur les points valides de la carte (évite d'empiler la spirale
-    # sur le bord intérieur d'un anneau) ; repli en spirale dorée si besoin.
+    # sur le bord intérieur d'un anneau). Tous les points valides sont collectés puis
+    # échantillonnés uniformément : sinon le balayage ligne par ligne tronqué ne retiendrait
+    # qu'un seul côté de la carte (ex. un secteur d'anneau) ; repli en spirale dorée si besoin.
     from .geometry import inside_board
     step = max(grid_mm * 8, 4.0)
     lattice = []
     yy = step / 2
-    while yy < h_board and len(lattice) < len(refs):
+    while yy < h_board and len(lattice) < 200000:
         xx = step / 2
-        while xx < w_board and len(lattice) < len(refs):
+        while xx < w_board and len(lattice) < 200000:
             if inside_board(state, xx, yy, margin=1.0):
                 lattice.append((xx, yy))
             xx += step
         yy += step
     for i, ref in enumerate(refs):
         if ref not in pos:
-            if i < len(lattice):
-                pos[ref] = lattice[i]
+            if lattice:
+                pos[ref] = lattice[min(i * len(lattice) // len(refs), len(lattice) - 1)]
             else:
                 angle = i * 2.399963
                 radius = grid_mm * 2 * math.sqrt(i + 1)
@@ -163,10 +229,16 @@ def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300,
         "refs": refs, "fixed": sorted(fixed),
         "sizes": [sizes[r] for r in refs],
         "neighbors": [sorted(idx[o] for o in neighbors[r] if o in idx) for r in refs],
-        "power_neighbors": [sorted(idx[o] for o in power_neighbors[r] if o in idx) for r in refs],
+        "power_neighbors": [sorted(idx[o] for o in power_neighbors[r] if o in idx) for r in refs],  # vide : les rails sont des zones, pas des poids
+        "near_neighbors": [sorted(idx[o] for o in near_neighbors[r] if o in idx) for r in refs],
         "init": [pos[r] for r in refs],
         "rots": [init_rot.get(r, 0) for r in refs],
-        "outline": [list(pt) for pt in outline],
+        # contour décimé pour le placeur (le DRC garde le polygone exact) : point_in_poly
+        # est O(sommets) et la phase force-directed en appelle des millions. La
+        # décimation du contour EXTERIEUR est conservative (polygone rétréci), mais les
+        # découpes internes doivent rester exactes (sinon le placeur autorise des
+        # composants trop proches de la découpe, que le DRC signalera ensuite).
+        "outline": [list(pt) for pt in outline[::3]] + ([list(outline[-1])] if outline else []),
         "cutouts": [[list(pt) for pt in cut] for cut in cutout_polygons(board)],
         "iterations": iterations,
     }
@@ -182,4 +254,75 @@ def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300,
         fp = (footprints or {}).get(ref)
         state.place(ref, x, y, rot=init_rot.get(ref, 0), footprint=fp)
         placed[ref] = (x, y, init_rot.get(ref, 0))
+    repair_near(state)  # soigne les règles near non satisfaites par le force-directed
+    prefill_grid(state)  # la grille d'occupation est pré-remplie par le placement
     return placed
+
+
+def _gcd_of_pad_offsets(footprints, extra=()):
+    """PGCD des offsets de pads (x/y, arrondi au 1/100 mm) d'une liste d'empreintes,
+    plus d'éventuelles valeurs additionnelles (ex. largeurs de piste) : la grille
+    se met au commun multiple des composants ET des tailles de piste."""
+    from math import gcd
+    g = 0
+    for fp in footprints:
+        for pad in (fp or {}).get("pads", []):
+            for c in (pad.get("x", 0.0), pad.get("y", 0.0)):
+                v = int(round(abs(float(c)) * 100))
+                if v:
+                    g = gcd(g, v)
+    for v in extra:
+        iv = int(round(abs(float(v)) * 100))
+        if iv:
+            g = gcd(g, iv)
+    return g / 100.0 if g else None
+
+
+def compute_grid_from_pitches(state):
+    """RÈGLE D'OR : la grille de routage se conforme aux composants — c'est le PGCD
+    des OFFSETS de pads (x/y relatifs au centre, arrondi au 1/100 mm) de tous les
+    composants placés. Ex. offsets multiples de 0.1 -> grille 0.1 ; un 0603 (±0.95)
+    avec du 0.5 -> PGCD 0.05. Ne s'applique que si board.grid_mm n'a pas été posé
+    explicitement."""
+    # PGCD sur les OFFSETS des pads des empreintes placées (un 0603 à ±0.95 mm
+    # avec du 0.5 mm -> 0.05 ; tout en multiples de 0.1 -> 0.1)
+    return _gcd_of_pad_offsets([e.get("footprint") for e in state.data["placement"].values()])
+
+
+def prefill_grid(state, grid_mm=None):
+    """Pré-remplit la grille d'occupation (owner par cellule) après placement, à la
+    grille commune `board.grid_mm` (RÈGLE D'OR, défaut 0,05 mm) : le tamponnage est fait
+    en Rust (buffer statique réutilisé, aucune allocation ensuite). Stocké dans l'état :
+    uniquement les métadonnées (la grille owner reste côté Rust).
+    0 = libre, 1 = hors contour/découpe/keep-out, i+2 = composant i."""
+    from .drc import _bbox
+    from .geometry import outline_polygon, cutout_polygons
+    from .router_rust import netgen_rust, HAS_RUST
+    board = state.data["board"]
+    pgcd = compute_grid_from_pitches(state)
+    if grid_mm is not None:
+        g = float(grid_mm)
+    elif board.get("grid_mm") is not None:
+        # grille posée explicitement par l'utilisateur : autorisée si plus fine
+        # (diviseur du PGCD) ; un non-multiple sera bloqué par le no-go pad_grid_alignment
+        g = float(board["grid_mm"])
+    else:
+        # RÈGLE : par défaut la grille = PGCD des offsets de pads des composants
+        g = pgcd or 0.05
+        board["grid_mm"] = g
+    refs = sorted(state.data["placement"])
+    boxes = [_bbox(state.data["placement"][r]) for r in refs]
+    payload = {
+        "width": float(board["width_mm"]), "height": float(board["height_mm"]),
+        "grid": g,
+        "outline": [list(pt) for pt in outline_polygon(board)] if board.get("outline") else [],
+        "cutouts": [[list(pt) for pt in cut] for cut in cutout_polygons(board)],
+        "keep_out": [[z["x0"], z["y0"], z["x1"], z["y1"]]
+                     for z in state.data["constraints"].get("keep_out", [])],
+        "refs": refs,
+        "boxes": [list(b) for b in boxes],
+    }
+    if HAS_RUST:
+        netgen_rust.prefill_grid(json.dumps(payload))
+    state.data["_occupancy_grid"] = {"grid_mm": g, "refs": refs}
+    return state.data["_occupancy_grid"]

@@ -5,10 +5,32 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
 
 ## 1. Principes directeurs
 
+╔══════════════════════════════════════════════════════════════╗
+║  RÈGLE D'OR — LA GRILLE S'ALIGNE SUR LE PAS MIN DES PADS    ║
+║                                                              ║
+║  grid_routage = diviseur de la grille des pads               ║
+║                 ET ≤ pitch_min(composants) / 2                 ║
+║  pitch = distance centre-à-centre min entre pads d'une       ║
+║  même empreinte.                                              ║
+║                                                              ║
+║  • rotations = multiples de 90° uniquement                   ║
+║  • pads sur la grille : NO-GO si hors grille (DRC error)      ║
+║  • composant au pas incompatible → REMPLACÉ, pads jamais     ║
+║    modifiés (fixés par l'empreinte)                           ║
+║  • on ne change JAMAIS la grille à la main                    ║
+╚══════════════════════════════════════════════════════════════╝
+
+
 - **Le LLM propose, la librairie dispose** : le LLM (via LangChain/MCP ou tout
   callable) renvoie des *patchs JSON* ; `BoardState` applique, journalise et
   vérifie. La source de vérité est le fichier JSON d'état + l'historique.
 - **Déterminisme** : état identique → Gerber identique (golden tests).
+- **RÈGLE D'OR — Grille = pas minimum des pads** : la grille de routage s'aligne sur
+  le pitch minimum des composants (`grid_mm <= pitch_min/2`, diviseur commun des pas) ;
+  rotations en multiples de 90° uniquement ; les pads doivent être sur la grille
+  (check DRC `pad_grid_alignment` = ERREUR no-go, `board.grid_mm`, défaut 0,05 mm). Un composant au
+  pas incompatible est remplacé par un boîtier compatible — on ne touche jamais
+  aux pads (fixés par l'empreinte).
 - **Rejouabilité** : le JSON d'état est indépendant du script de schéma ; chaque
   étage reprend là où il s'est arrêté (pas de reprise à zéro).
 
@@ -65,6 +87,10 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
   coût, sans couper les coins, obstacles = boîtiers + keep-out + pistes et plans
   des autres nets) ; `connect_net(state, net)` relie tous les pads d'un net,
   chaque segment journalisé (undoable).
+- **Grille alignée sur le pas minimum** (RÈGLE D'OR, §1) : la grille effective d'un
+  net est plafonnée à `pitch_min(net)/2` (pitch des composants touchés par le net) ;
+  la fenêtre de recherche A* est la bbox du net + marge (les obstacles hors fenêtre
+  sont ignorés, la grille est allouée en un seul buffer plat pour toutes les couches).
 - **LLM** : `BoardAgent` (LangChain optionnel via `default_llm`, tout callable
   accepté) boucle prompt → patch JSON → `apply_patch` → DRC par étage
   (`run_stage("placement"|"routing")`), checkpoint auto si DRC clean.
@@ -137,6 +163,11 @@ teardrops, zones avec thermal reliefs, échange Specctra DSN avec routeurs exter
   `board_outline`) — marche sur toute forme (rectangle, polygone, anneau) ;
   `cutout=i` cible une découpe interne, `offset_mm` décale selon la normale
   (négatif = vers l'intérieur, pour garder les pads dans la zone routable).
+- **Règle `near`** : `add_near(ref_a, ref_b, max_mm)` (ou `p.near(a, b, max_mm=...)`) —
+  le placeur auto attire fortement la paire (poids 0.5) et le DRC vérifie la
+  distance centre à centre (violation `max_component_distance`, bloquante pour
+  `route_all` via la passe DRC de placement). Cas d'usage : capa de découplage
+  collée à sa LED / au pin d'alim de son IC.
 - **Stats** : `check()` affiche une ligne `stats:` (densité footprint = surface
   empreintes / surface carte contour-aware, HPWL estimé, pistes/vias/nets routés,
   gap min composants) ; `stats()` retourne le dict.
@@ -159,6 +190,9 @@ Exemple complet : `examples/rc_filter_bnc_board.py` (schéma + carte + `route_al
   netlist (attraction vers les voisins de nets, répulsion anti-recouvrement, grille,
   passe de séparation finale). Les composants fixés (`preplace`) restent en place.
   Résultat journalisé via `place` (undoable). Retourne `{ref: (x, y, rot)}`.
+- **RÈGLE D'OR (rappel, §1)** : les positions sont snappées sur la grille de placement
+  (multiple de `board.grid_mm`) et les **rotations sont des multiples de 90° uniquement**
+  → les pads restent alignés sur la grille commune de routage.
 - **Rotation quelconque** (pas limitée aux pas de 90°) : la collision entre composants
   utilise les boîtes tournées (OBB, test SAT) et chaque composant non fixé optimise
   son angle par pas de 15° (2 passes d'affinage). `init_positions={ref: (x, y, rot)}`

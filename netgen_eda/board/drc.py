@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass
 from .planes import in_region, region_of
 from .impedance import stackup_of, width_for_impedance
 from .geometry import (
+    board_grid_mm,
     cutout_polygons,
     inside_board,
     npth_shapes,
@@ -644,6 +645,51 @@ def summarize_violations(violations):
             for rule, n in counts.most_common()]
 
 
+
+
+def drc_placement_from_grid(state, clearance):
+    """DRC de placement depuis la grille d'occupation pré-remplie (Rust, grille commune
+    board.grid_mm) : la grille fournit les CANDIDATS (paires de composants adjacents,
+    composants hors contour), le jugement final reste géométrique exact.
+    Retourne une liste de Violation, ou None si pas de grille."""
+    grid = state.data.get("_occupancy_grid")
+    if not grid:
+        return None
+    from .router_rust import netgen_rust, HAS_RUST
+    from .geometry import inside_board
+    refs = grid["refs"]
+    out = []
+    if HAS_RUST:
+        import json as _json
+        pairs = _json.loads(netgen_rust.grid_candidates())
+    else:
+        pairs = []
+    seen = set()
+    for ra, rb in pairs:
+        pair = (min(ra, rb), max(ra, rb))
+        if pair in seen:
+            continue
+        seen.add(pair)
+        ea, eb = state.data["placement"][ra], state.data["placement"][rb]
+        if _component_dist(ea, eb, clearance) < clearance - _EPS:
+            out.append(Violation(
+                type="clearance",
+                message=f"clearance < {clearance} mm entre {ra} et {rb} (grille)",
+                rule="component_clearance", ref=rb, x=eb["x"], y=eb["y"]))
+    # hors contour : candidats = composants dont une cellule de bbox est hors carte
+    for ref in refs:
+        entry = state.data["placement"][ref]
+        if entry.get("on_edge"):
+            continue
+        x0, y0, x1, y1 = _bbox(entry)
+        corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+        if not all(inside_board(state, cx, cy) for cx, cy in corners):
+            out.append(Violation(
+                type="bounds", message=f"{ref} hors du contour / découpe (grille)",
+                rule="board_outline", ref=ref, x=entry["x"], y=entry["y"]))
+    return out
+
+
 def run_drc(state, expected_nets=None):
     """Vérifications géométriques et de continuité, déterministes.
 
@@ -664,6 +710,7 @@ def run_drc(state, expected_nets=None):
 
     placement = state.data["placement"]
     bboxes = {ref: _bbox(entry) for ref, entry in placement.items()}
+    _grid_drc = drc_placement_from_grid(state, clearance)
 
     # contour de carte + zones interdites
     for ref, entry in placement.items():
@@ -713,6 +760,27 @@ def run_drc(state, expected_nets=None):
                         )
                     )
 
+    # règles `near` (placement) : distance max entre deux composants
+    for rule in state.data["rules"]["custom_rules"]:
+        if rule.get("kind") != "near":
+            continue
+        ra, rb = rule.get("ref_a"), rule.get("ref_b")
+        if ra not in placement or rb not in placement:
+            continue
+        ea, eb = placement[ra], placement[rb]
+        d = math.hypot(float(ea["x"]) - float(eb["x"]), float(ea["y"]) - float(eb["y"]))
+        if d > float(rule["max_mm"]) + _EPS:
+            violations.append(
+                Violation(
+                    type="distance",
+                    message=f"near: {ra} et {rb} à {d:.3f} mm > {rule['max_mm']} mm max",
+                    rule="max_component_distance",
+                    ref=rb,
+                    x=eb["x"],
+                    y=eb["y"],
+                )
+            )
+
     # non-recouvrement + clearance entre composants
     refs = sorted(placement)
     for i, ra in enumerate(refs):
@@ -733,6 +801,42 @@ def run_drc(state, expected_nets=None):
                         y=placement[rb]["y"],
                     )
                 )
+
+    # largeur de piste = multiple de la grille (no-go, comme pour les pads)
+    _g0 = board_grid_mm(board)
+    if _g0 > 0:
+        for _w in [float(e.get("width_mm")) for e in state.data["routing"]["nets"].values() if e.get("width_mm")]:
+            if abs(_w / _g0 - round(_w / _g0)) > 1e-6:
+                violations.append(Violation(
+                    type="grid_alignment", severity="error",
+                    message=f"largeur de piste {_w} mm non multiple de la grille {_g0} mm",
+                    rule="trace_width_grid"))
+                break
+
+    # alignement des pads sur la grille commune (board.grid_mm, défaut 0.05 mm) :
+    # avec des rotations en multiples de 90° et des centres snappés sur la grille de
+    # placement, les pads ne sont sur la grille que si leurs offsets d'empreinte le
+    # sont aussi — sinon le routeur peut manquer les centres de pads
+    grid = board_grid_mm(board)
+    if grid > 0:
+        for ref in sorted(placement):
+            for pad in _pad_positions(ref, placement[ref]):
+                for coord in (pad["x"], pad["y"]):
+                    if abs(coord / grid - round(coord / grid)) > 1e-6:
+                        violations.append(
+                            Violation(
+                                type="grid_alignment",
+                                severity="error",
+                                message=(f"pad de {ref} hors grille {grid} mm "
+                                         f"(coord {coord:.4f} mm) — pas d'empreinte "
+                                         f"compatible ou rotation non multiple de 90°"),
+                                rule="pad_grid_alignment",
+                                ref=ref,
+                                x=pad["x"],
+                                y=pad["y"],
+                            )
+                        )
+                        break
 
     # routage : largeur, contour, vias, clearance inter-nets
     nets = state.data["routing"]["nets"]
@@ -1262,6 +1366,12 @@ def run_drc(state, expected_nets=None):
                         )
 
     violations.extend(_check_connectivity(state, expected_nets))
+    if _grid_drc is not None:
+        # les règles de placement proviennent de la grille d'occupation pré-remplie
+        violations = [v for v in violations
+                      if v.rule not in ("board_outline", "cutout_clearance", "component_clearance")
+                      or v.ref not in placement]
+        violations.extend(_grid_drc)
     waivers = state.data["drc"]["waivers"]
     return [v for v in violations if not _waived(v, waivers)]
 
