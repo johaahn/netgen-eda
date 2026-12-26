@@ -11,6 +11,7 @@ from .drc import (
     net_length_mm,
     run_drc,
     trace_report,
+    width_for_current_amps,
     same_net_clearance,
     via_span,
 )
