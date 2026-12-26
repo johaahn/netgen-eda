@@ -432,8 +432,10 @@ class BoardProject:
             if not failing:
                 break
             for net in failing:
+                # retry avec plus de tentatives et un budget plus large : les
+                # derniers nets (souvent petits mais enclaves) passent alors
                 results[net] = self.route(net, grid_mm=grid_mm,
-                                          max_attempts=5, time_budget_ms=300)
+                                          max_attempts=12, time_budget_ms=1500)
         results["_length_matched"] = length_match_groups(self.state)
         from .router import ROUTE_STATS as _RS
         failed = _RS.get("failed_nets", [])
