@@ -375,7 +375,9 @@ class BoardProject:
             if not failing:
                 break
             for net in failing:
-                results[net] = self.route(net, grid_mm=grid_mm / factor,
+                # grille de retry : plus fine, mais jamais sous 0.05 mm (sinon la
+                # fenêtre A* explose en mémoire/temps sans résoudre le blocage)
+                results[net] = self.route(net, grid_mm=max(grid_mm / factor, 0.05),
                                           max_attempts=5, time_budget_ms=300)
         results["_length_matched"] = length_match_groups(self.state)
         return results

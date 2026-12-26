@@ -74,12 +74,14 @@ fn astar_route(payload: &str) -> PyResult<String> {
     let nx = (p.width / p.grid).round() as i64 + 1;
     let ny = (p.height / p.grid).round() as i64 + 1;
     let nl = p.n_layers.max(1);
-    let mut blocked = vec![vec![false; nl]; (nx * ny) as usize];
+    // une seule allocation plate pour TOUTES les couches : idx(x,y,l) = (x*ny + y)*nl + l
+    let cells = (nx * ny) as usize * nl;
+    let mut blocked = vec![false; cells];
     // cellules bloquées par la géométrie d'un AUTRE net (segments/vias routés) :
     // le déblocage des pads du net courant ne doit pas les effacer
-    let mut foreign = vec![vec![false; nl]; (nx * ny) as usize];
-    let mut pen = vec![vec![0.0f64; nl]; (nx * ny) as usize]; // penalites douces (congestion)
-    let idx = |x: i64, y: i64| (x * ny + y) as usize;
+    let mut foreign = vec![false; cells];
+    let mut pen = vec![0.0f64; cells]; // penalites douces (congestion)
+    let idx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
     // contour de carte : bloque les cellules hors du contour (marge clearance) et
     // à l'intérieur des découpes internes ; sans outline, la carte est le rectangle
     let mut block_outside = |poly: &[(f64, f64)], inside: bool| {
@@ -87,7 +89,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
             let (px, py) = (x as f64 * p.grid, y as f64 * p.grid);
             let in_poly = point_in_poly(px, py, poly);
             if in_poly == inside || dist_point_poly(px, py, poly) < p.clearance {
-                for l in 0..nl { blocked[idx(x, y)][l] = true; }
+                for l in 0..nl { blocked[idx(x, y, l)] = true; }
             }
         }}
     };
@@ -104,7 +106,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
         let iy0 = ((y0 - p.clearance) / p.grid).floor().max(0.0) as i64;
         let iy1 = ((y1 + p.clearance) / p.grid).ceil().min((ny - 1) as f64) as i64;
         for x in ix0..=ix1 { for y in iy0..=iy1 {
-            for l in 0..nl { blocked[idx(x, y)][l] = true; }
+            for l in 0..nl { blocked[idx(x, y, l)] = true; }
         }}
     }
     for &(x0, y0, x1, y1, l) in &p.layer_boxes {
@@ -112,7 +114,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
         let ix1 = ((x1 + p.clearance) / p.grid).ceil().min((nx - 1) as f64) as i64;
         let iy0 = ((y0 - p.clearance) / p.grid).floor().max(0.0) as i64;
         let iy1 = ((y1 + p.clearance) / p.grid).ceil().min((ny - 1) as f64) as i64;
-        for x in ix0..=ix1 { for y in iy0..=iy1 { blocked[idx(x, y)][l as usize] = true; } }
+        for x in ix0..=ix1 { for y in iy0..=iy1 { blocked[idx(x, y, l as usize)] = true; } }
     }
     // segments des autres nets : marquage le long du tracé
     for &(x1, y1, x2, y2, l, w) in &p.segs {
@@ -129,8 +131,8 @@ fn astar_route(payload: &str) -> PyResult<String> {
             for x in ix0..=ix1 { for y in iy0..=iy1 {
                 let px = x as f64 * p.grid; let py = y as f64 * p.grid;
                 if (px - cx).hypot(py - cy) <= r + p.grid / 2.0 {
-                    blocked[idx(x, y)][l as usize] = true;
-                    foreign[idx(x, y)][l as usize] = true;
+                    blocked[idx(x, y, l as usize)] = true;
+                    foreign[idx(x, y, l as usize)] = true;
                 }
             }}
         }
@@ -143,7 +145,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             let px = x as f64 * p.grid; let py = y as f64 * p.grid;
             if (px - cx).hypot(py - cy) <= r + p.grid / 2.0 {
-                for l in 0..nl { if mask & (1u32 << l) != 0 { blocked[idx(x, y)][l] = true; foreign[idx(x, y)][l] = true; } }
+                for l in 0..nl { if mask & (1u32 << l) != 0 { blocked[idx(x, y, l)] = true; foreign[idx(x, y, l)] = true; } }
             }
         }}
     }
@@ -162,7 +164,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
             for x in ix0..=ix1 { for y in iy0..=iy1 {
                 let px = x as f64 * p.grid; let py = y as f64 * p.grid;
                 if (px - cx).hypot(py - cy) <= r + p.grid / 2.0 {
-                    pen[idx(x, y)][l as usize] += pen0;
+                    pen[idx(x, y, l as usize)] += pen0;
                 }
             }}
         }
@@ -171,7 +173,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
     for &(hx, hy, l, c) in &p.history {
         let (cx, cy) = (((hx / p.grid).round()).clamp(0.0, (nx - 1) as f64) as i64,
                         ((hy / p.grid).round()).clamp(0.0, (ny - 1) as f64) as i64);
-        pen[idx(cx, cy)][l as usize] += c;
+        pen[idx(cx, cy, l as usize)] += c;
     }
     let cell = |x: f64, y: f64| -> (i64, i64) {
         (((x / p.grid).round()).clamp(0.0, (nx - 1) as f64) as i64,
@@ -179,7 +181,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
     };
     let (sx, sy) = cell(p.start.0, p.start.1);
     let (gx, gy) = cell(p.goal.0, p.goal.1);
-    for l in 0..nl { blocked[idx(sx, sy)][l] = false; blocked[idx(gx, gy)][l] = false; }
+    for l in 0..nl { blocked[idx(sx, sy, l)] = false; blocked[idx(gx, gy, l)] = false; }
     for &(px, py, pr, pl) in &p.pad_pts {
         let (cx, cy) = cell(px, py);
         let r_cells = (pr / p.grid).ceil() as i64 + 1;
@@ -187,8 +189,8 @@ fn astar_route(payload: &str) -> PyResult<String> {
             for y in (cy - r_cells).max(0)..=(cy + r_cells).min(ny - 1) {
                 if ((x as f64 * p.grid - px).hypot(y as f64 * p.grid - py)) <= pr {
                     // ne débloque pas la géométrie d'un autre net (segments/vias)
-                    if !foreign[idx(x, y)][pl as usize] {
-                        blocked[idx(x, y)][pl as usize] = false;
+                    if !foreign[idx(x, y, pl as usize)] {
+                        blocked[idx(x, y, pl as usize)] = false;
                     }
                 }
             }
@@ -220,9 +222,9 @@ fn astar_route(payload: &str) -> PyResult<String> {
                 for &(dx, dy, cost) in &dirs {
                     let (jx, jy) = (n.x + dx, n.y + dy);
                     if jx < 0 || jy < 0 || jx >= nx || jy >= ny { continue; }
-                    if blocked[idx(jx, jy)][n.l as usize] { continue; }
-                    if dx != 0 && dy != 0 && (blocked[idx(n.x + dx, n.y)][n.l as usize] || blocked[idx(n.x, n.y + dy)][n.l as usize]) { continue; }
-                    let ng = n.g + cost * p.grid * (1.0 + pen[idx(jx, jy)][n.l as usize]);
+                    if blocked[idx(jx, jy, n.l as usize)] { continue; }
+                    if dx != 0 && dy != 0 && (blocked[idx(n.x + dx, n.y, n.l as usize)] || blocked[idx(n.x, n.y + dy, n.l as usize)]) { continue; }
+                    let ng = n.g + cost * p.grid * (1.0 + pen[idx(jx, jy, n.l as usize)]);
                     let k2 = (jx, jy, n.l);
                     if ng < *gscore.get(&k2).unwrap_or(&f64::INFINITY) {
                         gscore.insert(k2, ng);
@@ -233,7 +235,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
                 if p.allow_via {
                     for ol in 0..nl as u8 {
                         if ol == n.l { continue; }
-                        if blocked[idx(n.x, n.y)][ol as usize] { continue; }
+                        if blocked[idx(n.x, n.y, ol as usize)] { continue; }
                         let span = (ol as i64 - n.l as i64).abs() as f64;
                         let ng = n.g + p.via_cost * span;
                         let k2 = (n.x, n.y, ol);
