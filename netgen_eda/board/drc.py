@@ -745,6 +745,29 @@ def run_drc(state, expected_nets=None):
                     if gap < clearance - _EPS:
                         _cut_violation("via", name, via["x"], via["y"], gap)
 
+    # courant max par composant (attribut comp.max_current_a) : somme des
+    # current_a des nets de ses pads
+    comp_limits = state.data["rules"].get("component_current") or {}
+    for ref, limit in sorted(comp_limits.items()):
+        entry = placement.get(ref)
+        if entry is None:
+            continue
+        total = 0.0
+        for pad in _pad_positions(ref, entry):
+            n_opts = state.data["rules"]["net_options"].get(pad["net"]) or {}
+            total += float(n_opts.get("current_a", 0.0) or 0.0)
+        if total > float(limit) + _EPS:
+            violations.append(
+                Violation(
+                    type="component_current",
+                    message=f"{ref} : somme des courants {total:.3f} A > max {limit} A",
+                    rule="component_current",
+                    ref=ref,
+                    x=entry["x"],
+                    y=entry["y"],
+                )
+            )
+
     # plans : contour de carte + anti-chevauchement entre nets différents
     planes = state.data.get("planes", {})
     plane_boxes = {}

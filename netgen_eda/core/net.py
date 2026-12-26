@@ -2,6 +2,7 @@ class Net:
     def __init__(self, name=None):
         self.name = name
         self.pins = []
+        self.current_a = None  # courant max du net (A) -> DRC trace_ampacity
 
 
 class PinRef:

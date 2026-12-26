@@ -17,6 +17,7 @@ Usage dans le script de conception (même fichier, contexte courant) :
 
 import os
 
+from ..core.net import PinRef
 from .drc import run_drc
 from .gerber_export import write_gerber
 from .planes import auto_planes
@@ -148,7 +149,61 @@ class BoardProject:
         return self.state.fix_component(self.resolve_ref(ref), *a, **kw)
 
     def net_options(self, net, **kw):
-        return self.state.net_options(self.resolve_net(net), **kw)
+        name = self.resolve_net(net)
+        r = self.state.net_options(name, **kw)
+        # l'attribut est aussi posé sur l'objet Net (PinRef -> .net)
+        if kw.get("current_a") is not None:
+            obj = net
+            if isinstance(net, PinRef) and getattr(net, "net", None) is not None:
+                obj = net.net
+            if hasattr(obj, "current_a"):
+                obj.current_a = float(kw["current_a"])
+        return r
+
+    def _rn(self, x):
+        """Nom de net : objet Net/PinRef -> nom ; string (pattern) -> tel quel."""
+        return x if isinstance(x, str) else self.resolve_net(x)
+
+    def assign_net_class(self, net, class_name):
+        return self.state.assign_net_class(self.resolve_net(net), class_name)
+
+    def remove_net(self, net):
+        return self.state.remove_net(self.resolve_net(net))
+
+    def add_length_group(self, name, nets, tolerance_mm=0.5):
+        return self.state.add_length_group(name, [self._rn(n) for n in nets], tolerance_mm)
+
+    def add_impedance_rule(self, name, z0_ohm, net_pattern, tolerance_pct=10.0):
+        return self.state.add_impedance_rule(name, z0_ohm, self._rn(net_pattern), tolerance_pct)
+
+    def add_custom_rule(self, name, kind, min_mm, net_a=None, net_b=None):
+        return self.state.add_custom_rule(
+            name, kind, min_mm,
+            net_a=None if net_a is None else self._rn(net_a),
+            net_b=None if net_b is None else self._rn(net_b))
+
+    def waive(self, rule, ref=None, net=None):
+        return self.state.waive(
+            rule,
+            ref=None if ref is None else self.resolve_ref(ref),
+            net=None if net is None else self.resolve_net(net))
+
+    def _sync_object_attrs(self):
+        """Recopie les attributs des objets du schéma (net.current_a,
+        comp.max_current_a) dans l'état -> lus par le DRC (sans journal)."""
+        opts = self.state.data["rules"]["net_options"]
+        for n in self.schematic.nets:
+            ca = getattr(n, "current_a", None)
+            if ca is not None:
+                name = self.resolve_net(n)
+                opts.setdefault(name, {})["current_a"] = float(ca)
+        comp_cur = {}
+        for comp in getattr(self.schematic, "components", []) or []:
+            mca = getattr(comp, "max_current_a", None)
+            if mca is not None:
+                comp_cur[self.resolve_ref(comp)] = float(mca)
+        if comp_cur:
+            self.state.data["rules"]["component_current"] = comp_cur
 
     def diff_pair(self, name, net_p, net_m, **kw):
         """Déclare une paire différentielle entre deux nets (objets Net/PinRef
@@ -285,6 +340,7 @@ class BoardProject:
 
     def check(self):
         """DRC complet ; retourne les violations (erreurs + warnings) et les stocke."""
+        self._sync_object_attrs()
         violations = run_drc(self.state, expected_nets=self.expected_nets)
         self.state.record_violations(violations)
         return violations
@@ -295,6 +351,7 @@ class BoardProject:
                 if v.severity == "error"]
 
     def gerber(self, outdir, check=True):
+        self._sync_object_attrs()
         return write_gerber(self.state, outdir, check=check)
 
     def ipc2581(self, path):

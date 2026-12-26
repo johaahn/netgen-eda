@@ -366,3 +366,21 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
 - `ng.width_for_current_amps(i, delta_t_c=10, internal=False, t_mm=0.035)` :
   largeur minimale (mm) pour un courant donné.
 - Tests : `TestTraceCurrent` (formule, DRC, undo, couche interne).
+
+## 26. Attributs sur les objets (pas de strings côté carte)
+
+- `net.current_a = 5.0` (objet `Net`) : courant max du net -> DRC `trace_ampacity`.
+- `comp.max_current_a = 2.0` (objet `Component`) : somme des `current_a` des nets de
+  ses broches -> DRC `component_current`.
+- `brd.net_options(net_obj, current_a=...)` accepte l'objet (Net/PinRef) et pose
+  aussi l'attribut sur l'objet.
+- `BoardProject.check()`/`gerber()` synchronisent les attributs objets dans l'état
+  (`_sync_object_attrs`) avant le DRC — aucun string nécessaire côté carte.
+- Côté `BoardState` (JSON), les méthodes gardent les noms de nets (source de
+  vérité sérialisable) ; la couche `BoardProject`/DSL résout les objets.
+- Toutes les méthodes "règles" de `BoardProject` acceptent les objets Net/PinRef
+  (résolution via `resolve_net`, les strings restent des patterns fnmatch) :
+  `assign_net_class(net_obj, cls)`, `add_length_group(name, [net_obj, ...])`,
+  `add_impedance_rule(name, z0, net_obj)`, `add_custom_rule(..., net_a=net_obj)`,
+  `waive(rule, net=net_obj)`, `remove_net(pinref)`.
+- E2E : `tests/test_e2e.py::TestObjectAttributesE2E`, `TestObjectResolutionE2E`.
