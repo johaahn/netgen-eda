@@ -18,6 +18,11 @@ power control (PWR_EN, PWR_GOOD, RESET, etc.) — liste issue des labels upstrea
 
 Schéma -> netlist -> placement. Routage EN STANDBY (autre PR sur le routeur).
 
+Licence : ce fichier est une réécriture fonctionnelle du projet original
+antmicro/jetson-nano-baseboard, distribué sous Apache License 2.0 :
+https://github.com/antmicro/jetson-nano-baseboard (LICENSE :
+https://github.com/antmicro/jetson-nano-baseboard/blob/main/LICENSE).
+
 Lancer depuis examples/ :  PYTHONPATH=.. python jetson_nano_baseboard.py
 """
 
