@@ -1377,6 +1377,160 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestDRCRulesE2E(unittest.TestCase):
+    """Un test e2e par règle DRC qui n'avait pas encore de couverture e2e :
+    la violation est déclenchée volontairement puis assertée via p.check()."""
+
+    def _proj(self, layers=2, ipc="2", w=60, h=30):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board.project import BoardProject
+        from userlib.parts import Resistor0603_10k
+        sch = new_schematic("drc_rule")
+        R1 = Resistor0603_10k(value="10k")
+        sig = sch.net("SIG")
+        gnd = sch.net("GND")
+        R1.pin1 = sig
+        R1.pin2 = gnd
+        p = BoardProject(sch, width_mm=w, height_mm=h, layers=layers, ipc_class=ipc,
+                         auto_planes_from_schematic=False)
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": "SIG", "x": -2, "y": 0, "size_mm": 1.0},
+            {"net": "GND", "x": 2, "y": 0, "size_mm": 1.0}]}
+        p.place("R1", 10, 10, footprint=fp)
+        return p
+
+    def _errs(self, p, rule):
+        return [v for v in p.check() if v.rule == rule and v.severity == "error"]
+
+    def test_e2e_keep_out(self):
+        p = self._proj()
+        p.state.add_keep_out(8, 8, 12, 12, reason="antenne")  # R1 (10,10) est dedans
+        self.assertTrue(self._errs(p, "keep_out"))
+
+    def test_e2e_min_trace_width(self):
+        p = self._proj(ipc="3")  # min 0.10 mm en classe 3
+        p.route_net("SIG", segments=[{"from": [8, 10], "to": [30, 10], "layer": "top",
+                                      "width_mm": 0.05}])
+        self.assertTrue(self._errs(p, "min_trace_width"))
+
+    def test_e2e_net_clearance(self):
+        p = self._proj()
+        p.route_net("SIG", segments=[{"from": [8, 10], "to": [30, 10], "layer": "top", "width_mm": 0.3}])
+        p.route_net("GND", segments=[{"from": [12, 10.4], "to": [32, 10.4], "layer": "top", "width_mm": 0.3}])
+        # gap bords = 0.4 - 0.3 = 0.1 < 0.2 requis (classe 2)
+        self.assertTrue(self._errs(p, "net_clearance"))
+
+    def test_e2e_same_net_clearance(self):
+        p = self._proj()
+        p.add_net_class("diff", same_net_clearance_mm=0.5)
+        p.assign_net_class("SIG", "diff")
+        p.route_net("SIG", segments=[{"from": [8, 10], "to": [30, 10], "layer": "top"},
+                                     {"from": [8, 10.3], "to": [30, 10.3], "layer": "top"}])
+        self.assertTrue(self._errs(p, "same_net_clearance"))
+
+    def test_e2e_dielectric_withstand(self):
+        p = self._proj(layers=4)
+        p.state.data["board"]["stackup"] = {"er": 4.5, "h_mm": 0.1, "t_mm": 0.035}
+        p.net_options("SIG", voltage_v=3000.0)
+        p.net_options("GND", voltage_v=0.0)
+        p.route_net("SIG", segments=[{"from": [8, 10], "to": [30, 10], "layer": "L1", "width_mm": 0.3}])
+        p.route_net("GND", segments=[{"from": [8, 10], "to": [30, 10], "layer": "L2", "width_mm": 0.3}])
+        # 3000 V exigent 0.3 mm de prepreg, h = 0.1 mm -> violation entre couches
+        self.assertTrue(self._errs(p, "dielectric_withstand"))
+
+    def test_e2e_min_via_drill(self):
+        p = self._proj()
+        p.route_net("SIG", vias=[{"x": 20, "y": 10, "drill_mm": 0.2, "pad_mm": 0.6}])
+        self.assertTrue(self._errs(p, "min_via_drill"))
+
+    def test_e2e_min_via_pad(self):
+        p = self._proj()
+        p.route_net("SIG", vias=[{"x": 20, "y": 10, "drill_mm": 0.3, "pad_mm": 0.4}])
+        self.assertTrue(self._errs(p, "min_via_pad"))
+
+    def test_e2e_via_type(self):
+        p = self._proj(layers=4)
+        # microvia sur plus d'une couche -> refusé
+        p.route_net("SIG", vias=[{"x": 20, "y": 15, "drill_mm": 0.3, "pad_mm": 0.6,
+                                  "type": "micro", "from_layer": "L1", "to_layer": "L3"}])
+        self.assertTrue(self._errs(p, "via_type"))
+
+    def test_e2e_annular_ring(self):
+        p = self._proj()
+        # (pad - drill)/2 = 0.05 < 0.10 requis (classe 2)
+        p.route_net("SIG", vias=[{"x": 20, "y": 10, "drill_mm": 0.4, "pad_mm": 0.5}])
+        self.assertTrue(self._errs(p, "annular_ring"))
+
+    def test_e2e_aspect_ratio(self):
+        p = self._proj()
+        # épaisseur 1.6 / perçage 0.19 = 8.4 > 8.0 max (classe 2)
+        p.route_net("SIG", vias=[{"x": 20, "y": 10, "drill_mm": 0.19, "pad_mm": 0.6}])
+        self.assertTrue(self._errs(p, "aspect_ratio"))
+
+    def test_e2e_npth_clearance(self):
+        p = self._proj(w=50, h=50)
+        p.state.add_npth(25, 25, diameter_mm=3.2)
+        p.route_net("SIG", segments=[{"from": [5, 25], "to": [45, 25], "layer": "top"}])
+        self.assertTrue(self._errs(p, "npth_clearance"))
+
+    def test_e2e_length_match(self):
+        p = self._proj()
+        p.add_length_group("BUS", ["SIG", "GND"], tolerance_mm=0.5)
+        p.route_net("SIG", segments=[{"from": [8, 10], "to": [18, 10], "layer": "top"}])
+        p.route_net("GND", segments=[{"from": [12, 10], "to": [32, 10], "layer": "top"}])
+        self.assertTrue(self._errs(p, "length_match"))
+
+    def test_e2e_impedance_mismatch(self):
+        p = self._proj()
+        p.state.data["board"]["stackup"] = {"er": 4.5, "h_mm": 1.6, "t_mm": 0.035}
+        p.add_impedance_rule("Z90", 90.0, "SIG", tolerance_pct=10.0)
+        p.route_net("SIG", segments=[{"from": [8, 10], "to": [30, 10], "layer": "top",
+                                      "width_mm": 0.2}])  # ~0.2 mm != largeur 90 ohm
+        self.assertTrue(self._errs(p, "impedance_mismatch"))
+
+    def test_e2e_diff_pair_skew(self):
+        p = self._proj()
+        p.diff_pair("USB", "SIG", "GND", tolerance_mm=0.5, width_mm=0.3)
+        p.route_net("SIG", segments=[{"from": [8, 10], "to": [28, 10], "layer": "top", "width_mm": 0.3}])
+        p.route_net("GND", segments=[{"from": [12, 12], "to": [12, 18], "layer": "top", "width_mm": 0.3},
+                                     {"from": [12, 18], "to": [32, 18], "layer": "top", "width_mm": 0.3},
+                                     {"from": [32, 18], "to": [32, 12], "layer": "top", "width_mm": 0.3}],
+                    width_mm=0.3)
+        self.assertTrue(self._errs(p, "diff_pair_skew"))
+
+    def test_e2e_diff_pair_width(self):
+        p = self._proj()
+        p.diff_pair("P", "SIG", "GND", width_mm=0.3)
+        p.net_options("GND", width_mm=0.5)  # largeur différente de celle de la paire
+        p.route_net("SIG", segments=[{"from": [8, 10], "to": [28, 10], "layer": "top", "width_mm": 0.3}])
+        p.route_net("GND", segments=[{"from": [12, 14], "to": [32, 14], "layer": "top", "width_mm": 0.5}])
+        self.assertTrue(self._errs(p, "diff_pair_width"))
+
+    def test_e2e_silk_on_pad(self):
+        p = self._proj()
+        p.state.add_silk_text("X", 7.5, 9.5, size=2.0)  # boîte chevauche le pad SIG (8,10)
+        v = [x for x in p.check() if x.rule == "silk_on_pad"]
+        self.assertTrue(any(x.severity == "warning" for x in v))
+        self.assertFalse(any(x.severity == "error" for x in v))
+
+    def test_e2e_pad_grid_alignment(self):
+        p = self._proj()
+        p.state.data["board"]["grid_mm"] = 0.1
+        # pad décalé de 0.05 mm hors grille 0.1 -> no-go
+        p.place("R2", 30, 10, footprint={"w_mm": 4, "h_mm": 2,
+                                        "pads": [{"net": "SIG", "x": -0.55, "y": 0, "size_mm": 0.4}]})
+        v = self._errs(p, "pad_grid_alignment")
+        self.assertTrue(any(x.ref == "R2" for x in v), [str(x) for x in p.check()])
+
+    def test_e2e_trace_width_grid(self):
+        p = self._proj()
+        p.state.data["board"]["grid_mm"] = 0.1
+        # largeur de net posée non multiple impair de la grille -> no-go
+        p.state.data["routing"]["nets"]["SIG"] = {"segments": [], "vias": [], "width_mm": 0.15}
+        self.assertTrue(self._errs(p, "trace_width_grid"))
+
+
 class TestMaskSilkE2E(unittest.TestCase):
     """E2E : options langage masque/sérigraphie -> package fab vérifié."""
 

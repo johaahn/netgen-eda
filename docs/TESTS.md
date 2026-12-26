@@ -1,6 +1,6 @@
 # Liste des tests
 
-Total: 187 tests
+Total: 205 tests
 
 ## tests.test_board.TestAgent
 - `test_apply_patch_places_and_logs`
@@ -242,6 +242,26 @@ Total: 187 tests
 - `test_auto_place_arbitrary_rotation`
 - `test_auto_place_l_outline_and_cutout`
 - `test_auto_place_rc_filter`
+
+## tests.test_e2e.TestDRCRulesE2E
+- `test_e2e_annular_ring`
+- `test_e2e_aspect_ratio`
+- `test_e2e_dielectric_withstand`
+- `test_e2e_diff_pair_skew`
+- `test_e2e_diff_pair_width`
+- `test_e2e_impedance_mismatch`
+- `test_e2e_keep_out`
+- `test_e2e_length_match`
+- `test_e2e_min_trace_width`
+- `test_e2e_min_via_drill`
+- `test_e2e_min_via_pad`
+- `test_e2e_net_clearance`
+- `test_e2e_npth_clearance`
+- `test_e2e_pad_grid_alignment`
+- `test_e2e_same_net_clearance`
+- `test_e2e_silk_on_pad`
+- `test_e2e_trace_width_grid`
+- `test_e2e_via_type`
 
 ## tests.test_e2e.TestEndToEnd
 - `test_rc_filter_full_pipeline`
