@@ -46,6 +46,7 @@ struct Payload {
     #[serde(default = "default_nl")] n_layers: usize,
     #[serde(default)] layer_names: Vec<String>,
     #[serde(default)] net_id: u32, // id numérique du net routé (0 = aucun) : owner==net_id est déblocable
+    #[serde(default)] net_widths: Vec<(u32, f64)>, // net_id -> largeur propre : couloir des segs_own = w/2 + w_self/2 + clearance
     #[serde(default = "default_w")] heuristic_weight: f64, // w : f = g + w*h (w>1 = recherche plus gloutonne)
     #[serde(default)] board_uid: String, // carte courante : invalide BASE/ROUTED si changé
     #[serde(default)] unblock_boxes: Vec<(f64, f64, f64, f64)>, // bboxes des composants du net courant (débloquées)
@@ -220,7 +221,9 @@ fn astar_core(p: Payload) -> Option<Out> {
     }
     // segments routés dans ce batch (avec leur net) : owner = net_id -> passable pour ce net
     for &(x1, y1, x2, y2, l, w, owner) in &p.segs_own {
-        let r_cells = (((w / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
+        // couloir bord-à-bord : + demi-largeur du net EN COURS (p.net_id)
+        let w_self = p.net_widths.iter().find(|(n, _)| *n == p.net_id).map(|(_, w)| *w).unwrap_or(0.2);
+        let r_cells = (((w / 2.0 + w_self / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for st in 0..=steps {
@@ -435,15 +438,20 @@ struct AllPayload {
 
 #[pyfunction]
 fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
-    let ap: AllPayload = serde_json::from_str(payload)
+    let mut ap: AllPayload = serde_json::from_str(payload)
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     let total = ap.nets.len();
     let mut results: Vec<serde_json::Value> = Vec::new();
     let mut last_cb = std::time::Instant::now();
     // segments déjà routés pendant ce batch : re-marqués dans ROUTED via p.segs
     let mut acc_segs: Vec<(f64, f64, f64, f64, u8, f64, u32)> = Vec::new();
+    // largeur propre par net : couloir des segments déjà routés = w/2 + w_self/2 + clearance
+    let net_widths: std::collections::HashMap<u32, f64> = ap.nets.iter()
+        .map(|j| (j.net_id, j.width.unwrap_or(0.2))).collect();
+    ap.base.net_widths = net_widths.iter().map(|(k, v)| (*k, *v)).collect();
     for (i, job) in ap.nets.iter().enumerate() {
         let t0 = std::time::Instant::now();
+        let w_job = job.width.unwrap_or(0.2);
         let mut segments = Vec::new();
         let mut vias = Vec::new();
         let mut expansions = 0usize;
@@ -459,11 +467,12 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
                 None => { ok = false; }
                 Some(out) => {
                     expansions += out.expansions;
-                    for seg in &out.segments {
+                    for mut seg in out.segments {
+                        seg.width_mm = w_job; // largeur réelle du net (pas le défaut 0.2)
                         let l = ap.base.layer_names.iter().position(|n| *n == seg.layer).unwrap_or(0) as u8;
                         acc_segs.push((seg.from[0], seg.from[1], seg.to[0], seg.to[1], l, seg.width_mm, job.net_id));
+                        segments.push(seg);
                     }
-                    segments.extend(out.segments);
                     vias.extend(out.vias);
                 }
             }
