@@ -760,7 +760,7 @@ C3.pin2 = gnd
 write_netlist("jetson_nano_baseboard.net")
 
 # ---------- 2. Carte : contour 100x55 mm, 8 couches comme l'amont ----------
-board("jetson_nano_baseboard.json", width_mm=100.226, height_mm=55, layers=8)
+board("jetson_nano_baseboard.json", width_mm=100.226, height_mm=55, layers=8, grid_mm=0.001)
 ng.plane_strategy("8L")
 ng.net_options(gnd, plane="GND", layer="bottom")
 for _x, _y in ((4, 4), (96, 4), (4, 51), (96, 51)):
@@ -779,9 +779,12 @@ for _v in list(globals()):
 # (0 erreur de placement DRC). Le routage A* actuel route ~40 nets mais bloque
 # sur ~76 (SODIMM 260 broches, carte 100x55 dense) : standby tant que le routeur
 # n'aura pas de gestion de paires différentielles / escape routing sous le SoM.
-# Test effectue avec le placement identique au .kicad_pcb amont (8 couches) :
-# 65/122 nets routes, 57 en echec (fanout dense du SODIMM 260 broches).
-# ng.route_all(grid_mm=0.25, use_pathfinder=True)
+# Bilan avec placement + empreintes REELS extraits du .kicad_pcb amont
+# (jetson_upstream_layout.py, grille carte 0.001 mm, 8 couches, fanout actif) :
+# 122/122 nets routes en routage net par net (grid 0.25). Le standby n'est
+# conserve que le temps de brancher route_all + DRC de placement (les
+# connecteurs en porte-a-faux declenchent encore board_outline).
+# ng.route_all(grid_mm=0.25)
 print("Routage en standby (voir commentaire dans le script)")
 
 # ---------- 5. Export ----------
