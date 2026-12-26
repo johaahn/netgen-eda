@@ -1790,7 +1790,8 @@ class TestExampleOpenESC(unittest.TestCase):
                 cwd=d, env=env, capture_output=True, text=True, timeout=120,
             )
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
-            self.assertIn("OK: netlist généré (routage en standby)", r.stdout)
+            self.assertIn("OK: netlist + routage générés", r.stdout)
+            self.assertIn("Routage effectué", r.stdout)
             with open(os.path.join(d, "openesc_20x20.net")) as f:
                 content = f.read()
             self.assertIn("U1", content)

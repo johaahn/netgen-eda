@@ -166,7 +166,8 @@ v3v3.pins[0].set_power(3.3, plan="3V3")
 gnd.pins[0].set_power(0.0, plan="main")
 
 ng = board("openesc_20x20_board.json", width_mm=ESC_BOARD_W, height_mm=ESC_BOARD_H,
-           layers=6, grid_mm=0.01)
+           layers=6, grid_mm=0.0001)
+ng.state.data["board"]["component_clearance_mm"] = 0.0  # courtyards KiCad : clearance 0
 ng.plane_strategy("6L")
 # courants par net -> DRC largeur de piste / nombre de vias
 ng.net_options(batt, voltage_v=16.8, current_a=20.0)    # +BATT : 20 A
@@ -181,13 +182,18 @@ _var = {"U10": U10, "U11": U11, "U1": U1, "J1": J1,
         "Q21": Q_HA, "Q22": Q_LA, "Q23": Q_HB, "Q24": Q_LB, "Q15": Q_HC, "Q16": Q_LC}
 for _v, _c in _var.items():
     _x, _y, _r, _l = ESC_POS[_v]
-    ng.place(_c, _x, _y, rot=_r, layer=_l, footprint=ESC_FPS[_v])
+    ng.place(_c, _x, _y, rot=_r, layer=_l, footprint=ESC_FPS[_v],
+             on_edge=(_v == "J1"))  # connecteur de bord : peut dépasser du contour
 # pads d'alim aux coins (positions approx. du PCB amont)
 ng.place(PB, ESC_BOARD_W - 2.0, ESC_BOARD_H - 2.0,
          footprint={"w_mm": 4.0, "h_mm": 4.0, "pads": [{"number": "1", "x": 0, "y": 0, "size_mm": 3.0}]})
 ng.place(PG, 2.0, ESC_BOARD_H - 2.0,
          footprint={"w_mm": 4.0, "h_mm": 4.0, "pads": [{"number": "1", "x": 0, "y": 0, "size_mm": 3.0}]})
 
-# ---------- Routage : EN STANDBY ----------
-print("Routage en standby (voir commentaire dans le script)")
-print("OK: netlist généré (routage en standby)")
+# ---------- Routage ----------
+ng.route_all(grid_mm=0.1)
+_viol = [v for v in ng.check() if v.severity == "error"]
+for v in _viol[:10]:
+    print("DRC:", v.rule, v.message[:100])
+print(f"Routage effectué : {len(_viol)} erreur(s) DRC")
+print("OK: netlist + routage générés")
