@@ -97,81 +97,94 @@ fn astar_route(payload: &str) -> PyResult<String> {
     // base contour/cutouts : calculée une fois pour toutes (static BASE), key = cells
     let clr_cells = (p.clearance / p.grid).ceil().max(0.0) as i64;
     let mut xs: Vec<f64> = Vec::new(); // buffer réutilisé (calcul base une fois)
+    let mut use_grid_base = false;
     {
         let mut b = BASE.lock().unwrap();
         if b.as_ref().map(|(_, c)| *c) != Some(cells) {
             let mut base = vec![0u32; cells];
             let bidx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
-            // base depuis la grille pré-remplie (prefill_grid) si disponible et même
-            // dimensions : owner==1 = obstacle statique (hors contour / découpe / keep-out)
             let g = GRID.lock().unwrap();
             let from_grid = g.as_ref().filter(|(gnx, gny, _, _)| *gnx == nx as usize && *gny == ny as usize);
             if let Some((_, gny, gowner, _)) = from_grid {
+                // base depuis la grille pré-remplie (prefill_grid) : owner==1 =
+                // obstacle statique (hors contour / découpe / keep-out), owner>=2 =
+                // composant (décalé pour distinguer des ids de nets routés)
+                use_grid_base = true;
                 for x in 0..nx {
                     for y in 0..ny {
-                        if gowner[x as usize * gny + y as usize] == 1 {
+                        let o = gowner[x as usize * gny + y as usize];
+                        if o == 1 {
                             for l in 0..nl { base[bidx(x, y, l)] = 1; }
+                        } else if o >= 2 {
+                            for l in 0..nl { base[bidx(x, y, l)] = o + 1_000_000; }
                         }
                     }
                 }
-                drop(g);
-                *b = Some((base, cells));
             } else {
-            drop(g);
-            let mut mark_base = |poly: &[(f64, f64)], inside: bool| {
-                if poly.len() < 3 { return; }
-                let (mut ymin, mut ymax) = (f64::INFINITY, f64::NEG_INFINITY);
-                for pt in poly { ymin = ymin.min(pt.1); ymax = ymax.max(pt.1); }
-                let cy0 = ((ymin / p.grid).floor() as i64 - clr_cells).max(0);
-                let cy1 = ((ymax / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
-                let n = poly.len();
-                for i in 0..n {
-                    let (ax, ay) = poly[i];
-                    let (bx, by) = poly[(i + 1) % n];
-                    let len = ((bx - ax).hypot(by - ay)).max(p.grid);
-                    let steps = (len / (p.grid / 2.0)).ceil() as i64;
-                    for st in 0..=steps {
-                        let t = st as f64 / steps as f64;
-                        let cx = ((ax + t * (bx - ax)) / p.grid).round() as i64;
-                        let cy = ((ay + t * (by - ay)) / p.grid).round() as i64;
-                        for dx in -clr_cells..=clr_cells {
-                            for dy in -clr_cells..=clr_cells {
-                                if dx * dx + dy * dy > clr_cells * clr_cells { continue; }
-                                let (xx, yy) = (cx + dx, cy + dy);
-                                if xx >= 0 && xx < nx && yy >= 0 && yy < ny {
-                                    for l in 0..nl { base[bidx(xx, yy, l)] = 1; }
+                drop(g);
+                // fallback : scanline + parcours d'arêtes (prefill absent)
+                let mut mark_base = |poly: &[(f64, f64)], inside: bool| {
+                    if poly.len() < 3 { return; }
+                    let (mut ymin, mut ymax) = (f64::INFINITY, f64::NEG_INFINITY);
+                    for pt in poly { ymin = ymin.min(pt.1); ymax = ymax.max(pt.1); }
+                    let cy0 = ((ymin / p.grid).floor() as i64 - clr_cells).max(0);
+                    let cy1 = ((ymax / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
+                    let n = poly.len();
+                    for i in 0..n {
+                        let (ax, ay) = poly[i];
+                        let (bx, by) = poly[(i + 1) % n];
+                        let len = ((bx - ax).hypot(by - ay)).max(p.grid);
+                        let steps = (len / (p.grid / 2.0)).ceil() as i64;
+                        for st in 0..=steps {
+                            let t = st as f64 / steps as f64;
+                            let cx = ((ax + t * (bx - ax)) / p.grid).round() as i64;
+                            let cy = ((ay + t * (by - ay)) / p.grid).round() as i64;
+                            for dx in -clr_cells..=clr_cells {
+                                for dy in -clr_cells..=clr_cells {
+                                    if dx * dx + dy * dy > clr_cells * clr_cells { continue; }
+                                    let (xx, yy) = (cx + dx, cy + dy);
+                                    if xx >= 0 && xx < nx && yy >= 0 && yy < ny {
+                                        for l in 0..nl { base[bidx(xx, yy, l)] = 1; }
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                for y in cy0..=cy1 {
-                    let py = (y as f64 + 0.5) * p.grid;
-                    xs.clear();
-                    for i in 0..n {
-                        let (ax, ay) = poly[i];
-                        let (bx, by) = poly[(i + 1) % n];
-                        if (ay <= py && by > py) || (by <= py && ay > py) {
-                            xs.push(ax + (py - ay) / (by - ay) * (bx - ax));
+                    for y in cy0..=cy1 {
+                        let py = (y as f64 + 0.5) * p.grid;
+                        xs.clear();
+                        for i in 0..n {
+                            let (ax, ay) = poly[i];
+                            let (bx, by) = poly[(i + 1) % n];
+                            if (ay <= py && by > py) || (by <= py && ay > py) {
+                                xs.push(ax + (py - ay) / (by - ay) * (bx - ax));
+                            }
+                        }
+                        xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                        for pair in xs.chunks_exact(2) {
+                            let x0 = ((pair[0] / p.grid).ceil() as i64).max(0);
+                            let x1 = ((pair[1] / p.grid).floor() as i64).min(nx - 1);
+                            if inside {
+                                for x in x0..=x1 { for l in 0..nl { base[bidx(x, y, l)] = 1; } }
+                            } else {
+                                for x in 0..x0 { for l in 0..nl { base[bidx(x, y, l)] = 1; } }
+                                for x in (x1 + 1)..nx { for l in 0..nl { base[bidx(x, y, l)] = 1; } }
+                            }
                         }
                     }
-                    xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
-                    for pair in xs.chunks_exact(2) {
-                        let x0 = ((pair[0] / p.grid).ceil() as i64).max(0);
-                        let x1 = ((pair[1] / p.grid).floor() as i64).min(nx - 1);
-                        if inside {
-                            for x in x0..=x1 { for l in 0..nl { base[bidx(x, y, l)] = 1; } }
-                        } else {
-                            for x in 0..x0 { for l in 0..nl { base[bidx(x, y, l)] = 1; } }
-                            for x in (x1 + 1)..nx { for l in 0..nl { base[bidx(x, y, l)] = 1; } }
-                        }
-                    }
-                }
-            };
-            if !p.outline.is_empty() { mark_base(&p.outline, false); }
-            for cut in &p.cutout_polys { mark_base(cut, true); }
-            *b = Some((base, cells));
+                };
+                if !p.outline.is_empty() { mark_base(&p.outline, false); }
+                for cut in &p.cutout_polys { mark_base(cut, true); }
             }
+            // plans (layer_boxes) : statiques pendant tout le routage -> dans la base
+            for &(x0, y0, x1, y1, l) in &p.layer_boxes {
+                let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
+                let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
+                let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
+                let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
+                for x in ix0..=ix1 { for y in iy0..=iy1 { base[bidx(x, y, l as usize)] = 1; } }
+            }
+            *b = Some((base, cells));
         }
     }
     let base_guard = BASE.lock().unwrap();
@@ -180,7 +193,8 @@ fn astar_route(payload: &str) -> PyResult<String> {
     // (ancien bloc scanline supprimé ci-dessous)
     let _ = (clr_cells,);
     // boîtes (composants/keepout) : élargies du clearance, en cellules ENTIÈRES
-    for &(x0, y0, x1, y1) in &p.boxes {
+    // (sautées si la base vient du prefill : composants déjà marqués dans GRID)
+    for &(x0, y0, x1, y1) in if use_grid_base { &[] } else { &p.boxes[..] } {
         let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
         let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
         let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
@@ -188,13 +202,6 @@ fn astar_route(payload: &str) -> PyResult<String> {
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             for l in 0..nl { wr!(s_own, owner, idx(x, y, l), 1); }
         }}
-    }
-    for &(x0, y0, x1, y1, l) in &p.layer_boxes {
-        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
-        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
-        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
-        let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
-        for x in ix0..=ix1 { for y in iy0..=iy1 { wr!(s_own, owner, idx(x, y, l as usize), 1); } }
     }
     // COULOIR en nombre ENTIER de cellules de grille : r_cells = ceil((w/2+clearance)/grid)
     for &(x1, y1, x2, y2, l, w) in &p.segs {
@@ -282,7 +289,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
                     // ne débloque pas la géométrie d'un autre net (segments/vias)
                     let k = idx(x, y, pl as usize);
                     let o = rd_own!(k);
-                    if o == 0 || o == p.net_id {
+                    if o == 0 || o == p.net_id || o >= 1_000_000 {
                         wr!(s_own, owner, k, 0);
                     }
                 }
