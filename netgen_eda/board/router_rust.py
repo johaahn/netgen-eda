@@ -118,16 +118,8 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
     # id numérique du net routé (pour la grille owner : owner==net_id est déblocable)
     net_ids = state.data.setdefault("_net_ids", {})
     payload["net_id"] = net_ids.setdefault(net, len(net_ids) + 2) if net is not None else 0
-    # fenêtre de recherche A* : bbox des extrémités (start/goal + pads du net) + marge.
-    # Sans fenêtre, une grille fine (pitch d'un connecteur) couvrirait tout le board
-    # en mémoire (OOM) ; avec, seules les cellules utiles sont allouées.
-    wpts = [start, goal] + [[p[0], p[1]] for p in pad_pts]
-    xs = [p[0] for p in wpts]
-    ys = [p[1] for p in wpts]
-    m = max(20.0, 0.5 * max(max(xs) - min(xs), max(ys) - min(ys)))
-    payload["window"] = [max(0.0, min(xs) - m), max(0.0, min(ys) - m),
-                        min(float(board["width_mm"]), max(xs) + m),
-                        min(float(board["height_mm"]), max(ys) + m)]
+    # PAS de fenêtre de recherche : l'A* Rust couvre la carte entière (grille fixe,
+    # buffers statiques réutilisés, aucune allocation à l'exécution)
     out = netgen_rust.astar_route(json.dumps(payload))
     if out == "null":
         return None

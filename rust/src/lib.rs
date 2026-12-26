@@ -36,7 +36,6 @@ struct Payload {
     #[serde(default = "default_budget")] time_budget_ms: u64,
     #[serde(default)] outline: Vec<(f64, f64)>,          // contour aplati ; vide = rectangle width×height
     #[serde(default)] cutout_polys: Vec<Vec<(f64, f64)>>, // découpes internes
-    #[serde(default)] window: Option<(f64, f64, f64, f64)>, // fenêtre de recherche A* (x0,y0,x1,y1) : réduit la grille
     #[serde(default)] net_id: u32, // id numérique du net routé (0 = aucun) : owner==net_id est déblocable
 }
 fn default_budget() -> u64 { 2000 }
@@ -61,34 +60,9 @@ impl Ord for Node { fn cmp(&self, o: &Self) -> std::cmp::Ordering { o.f.to_bits(
 #[pyfunction]
 fn astar_route(payload: &str) -> PyResult<String> {
     let mut p: Payload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
-    let (offx, offy) = (p.window.map(|w| w.0.clamp(0.0, p.width)).unwrap_or(0.0),
-                        p.window.map(|w| w.1.clamp(0.0, p.height)).unwrap_or(0.0));
-    // fenêtre de recherche : on translate toutes les coordonnées absolues pour que la
-    // fenêtre devienne [0..w]x[0..h] (la grille A* ne couvre que la fenêtre), et on
-    // ignore les obstacles entièrement hors fenêtre
-    if let Some((wx0, wy0, wx1, wy1)) = p.window {
-        let ox = wx0.clamp(0.0, p.width);
-        let oy = wy0.clamp(0.0, p.height);
-        p.width = (wx1 - ox).min(p.width - ox).max(p.grid);
-        p.height = (wy1 - oy).min(p.height - oy).max(p.grid);
-        for b in p.boxes.iter_mut() { b.0 -= ox; b.1 -= oy; b.2 -= ox; b.3 -= oy; }
-        for b in p.layer_boxes.iter_mut() { b.0 -= ox; b.1 -= oy; b.2 -= ox; b.3 -= oy; }
-        for s in p.segs.iter_mut() { s.0 -= ox; s.1 -= oy; s.2 -= ox; s.3 -= oy; }
-        for s in p.soft_segs.iter_mut() { s.0 -= ox; s.1 -= oy; s.2 -= ox; s.3 -= oy; }
-        p.start.0 -= ox; p.start.1 -= oy;
-        p.goal.0 -= ox; p.goal.1 -= oy;
-        for pp in p.pad_pts.iter_mut() { pp.0 -= ox; pp.1 -= oy; }
-        for c in p.circles.iter_mut() { c.0 -= ox; c.1 -= oy; }
-        for h in p.history.iter_mut() { h.0 -= ox; h.1 -= oy; }
-        for pt in p.outline.iter_mut() { pt.0 -= ox; pt.1 -= oy; }
-        for cut in p.cutout_polys.iter_mut() { for pt in cut.iter_mut() { pt.0 -= ox; pt.1 -= oy; } }
-        let (w, h) = (p.width, p.height);
-        p.boxes.retain(|b| b.2 >= 0.0 && b.0 <= w && b.3 >= 0.0 && b.1 <= h);
-        p.layer_boxes.retain(|b| b.2 >= 0.0 && b.0 <= w && b.3 >= 0.0 && b.1 <= h);
-        p.segs.retain(|s| s.2.max(s.0) >= 0.0 && s.0.min(s.2) <= w && s.3.max(s.1) >= 0.0 && s.1.min(s.3) <= h);
-        p.soft_segs.retain(|s| s.2.max(s.0) >= 0.0 && s.0.min(s.2) <= w && s.3.max(s.1) >= 0.0 && s.1.min(s.3) <= h);
-        p.circles.retain(|c| c.0 + c.2 >= 0.0 && c.0 - c.2 <= w && c.1 + c.2 >= 0.0 && c.1 - c.2 <= h);
-    }
+    // PAS de fenêtre de recherche : l'A* couvre la grille complète width×height,
+    // en coordonnées absolues (offx = offy = 0)
+    let (offx, offy) = (0.0, 0.0);
     let nx = (p.width / p.grid).round() as i64 + 1;
     let ny = (p.height / p.grid).round() as i64 + 1;
     let nl = p.n_layers.max(1);
@@ -107,7 +81,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
     r.gscore[..cells].fill(f64::INFINITY);
     r.came[..cells].fill(-1);
     r.heap.clear();
-    let Reuse { owner, diag, pen, gscore, came, heap } = &mut *r;
+    let Reuse { owner, diag: _diag, pen, gscore, came, heap } = &mut *r;
     // cellules bloquées par la géométrie d'un AUTRE net (segments/vias routés) :
     // le déblocage des pads du net courant ne doit pas les effacer
     let idx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
@@ -128,70 +102,80 @@ fn astar_route(payload: &str) -> PyResult<String> {
     for cut in &p.cutout_polys {
         block_outside(cut, true); // dans une découpe -> bloqué
     }
-    // boîtes (composants/keepout) : élargie du clearance
+    // boîtes (composants/keepout) : élargies du clearance, en cellules ENTIÈRES
+    let clr_cells = (p.clearance / p.grid).ceil().max(0.0) as i64;
     for &(x0, y0, x1, y1) in &p.boxes {
-        let ix0 = ((x0 - p.clearance) / p.grid).floor().max(0.0) as i64;
-        let ix1 = ((x1 + p.clearance) / p.grid).ceil().min((nx - 1) as f64) as i64;
-        let iy0 = ((y0 - p.clearance) / p.grid).floor().max(0.0) as i64;
-        let iy1 = ((y1 + p.clearance) / p.grid).ceil().min((ny - 1) as f64) as i64;
+        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
+        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
+        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
+        let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             for l in 0..nl { owner[idx(x, y, l)] = 1; }
         }}
     }
     for &(x0, y0, x1, y1, l) in &p.layer_boxes {
-        let ix0 = ((x0 - p.clearance) / p.grid).floor().max(0.0) as i64;
-        let ix1 = ((x1 + p.clearance) / p.grid).ceil().min((nx - 1) as f64) as i64;
-        let iy0 = ((y0 - p.clearance) / p.grid).floor().max(0.0) as i64;
-        let iy1 = ((y1 + p.clearance) / p.grid).ceil().min((ny - 1) as f64) as i64;
+        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
+        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
+        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
+        let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 { owner[idx(x, y, l as usize)] = 1; } }
     }
+    // COULOIR en nombre ENTIER de cellules de grille : r_cells = ceil((w/2 + clearance)/grid),
+    // blocage si distance en cellules <= r_cells (pas de flottant, pas d'erreur d'arrondi)
     // segments des autres nets : marquage le long du tracé
     for &(x1, y1, x2, y2, l, w) in &p.segs {
-        let r = w / 2.0 + p.clearance;
+        let r_cells = ((w / 2.0 + p.clearance) / p.grid).ceil().max(1.0) as i64;
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for s in 0..=steps {
             let t = s as f64 / steps as f64;
             let (cx, cy) = (x1 + t * (x2 - x1), y1 + t * (y2 - y1));
-            let ix0 = ((cx - r) / p.grid).floor().max(0.0) as i64;
-            let ix1 = ((cx + r) / p.grid).ceil().min((nx - 1) as f64) as i64;
-            let iy0 = ((cy - r) / p.grid).floor().max(0.0) as i64;
-            let iy1 = ((cy + r) / p.grid).ceil().min((ny - 1) as f64) as i64;
+            let ccx = (cx / p.grid).round() as i64;
+            let ccy = (cy / p.grid).round() as i64;
+            let ix0 = (ccx - r_cells).max(0);
+            let ix1 = (ccx + r_cells).min(nx - 1);
+            let iy0 = (ccy - r_cells).max(0);
+            let iy1 = (ccy + r_cells).min(ny - 1);
             for x in ix0..=ix1 { for y in iy0..=iy1 {
-                let px = x as f64 * p.grid; let py = y as f64 * p.grid;
-                if (px - cx).hypot(py - cy) <= r + p.grid {
+                let dx = x - ccx; let dy = y - ccy;
+                if dx * dx + dy * dy <= r_cells * r_cells {
                     owner[idx(x, y, l as usize)] = 1;
                 }
             }}
         }
     }
     for &(cx, cy, r, mask) in &p.circles {
-        let ix0 = ((cx - r) / p.grid).floor().max(0.0) as i64;
-        let ix1 = ((cx + r) / p.grid).ceil().min((nx - 1) as f64) as i64;
-        let iy0 = ((cy - r) / p.grid).floor().max(0.0) as i64;
-        let iy1 = ((cy + r) / p.grid).ceil().min((ny - 1) as f64) as i64;
+        let r_cells = (r / p.grid).ceil().max(1.0) as i64;
+        let ccx = (cx / p.grid).round() as i64;
+        let ccy = (cy / p.grid).round() as i64;
+        let ix0 = (ccx - r_cells).max(0);
+        let ix1 = (ccx + r_cells).min(nx - 1);
+        let iy0 = (ccy - r_cells).max(0);
+        let iy1 = (ccy + r_cells).min(ny - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 {
-            let px = x as f64 * p.grid; let py = y as f64 * p.grid;
-            if (px - cx).hypot(py - cy) <= r + p.grid {
+            let dx = x - ccx; let dy = y - ccy;
+            if dx * dx + dy * dy <= r_cells * r_cells {
                 for l in 0..nl { if mask & (1u32 << l) != 0 { owner[idx(x, y, l)] = 1; } }
             }
         }}
     }
     // segments "souples" (PathFinder) : pénalité au lieu de blocage dur
     for &(x1, y1, x2, y2, l, w, pen0) in &p.soft_segs {
-        let r = w / 2.0 + p.clearance;
+        let r_cells = ((w / 2.0 + p.clearance) / p.grid).ceil().max(1.0) as i64;
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for s in 0..=steps {
             let t = s as f64 / steps as f64;
             let (cx, cy) = (x1 + t * (x2 - x1), y1 + t * (y2 - y1));
-            let ix0 = ((cx - r) / p.grid).floor().max(0.0) as i64;
-            let ix1 = ((cx + r) / p.grid).ceil().min((nx - 1) as f64) as i64;
-            let iy0 = ((cy - r) / p.grid).floor().max(0.0) as i64;
-            let iy1 = ((cy + r) / p.grid).ceil().min((ny - 1) as f64) as i64;
+            let ccx = (cx / p.grid).round() as i64;
+            let ccy = (cy / p.grid).round() as i64;
+            let ix0 = (ccx - r_cells).max(0);
+            let ix1 = (ccx + r_cells).min(nx - 1);
+            let iy0 = (ccy - r_cells).max(0);
+            let iy1 = (ccy + r_cells).min(ny - 1);
             for x in ix0..=ix1 { for y in iy0..=iy1 {
-                let px = x as f64 * p.grid; let py = y as f64 * p.grid;
-                if (px - cx).hypot(py - cy) <= r + p.grid {
+                let dx = x - ccx; let dy = y - ccy;
+                if dx * dx + dy * dy <= r_cells * r_cells {
                     pen[idx(x, y, l as usize)] += pen0;
                 }
             }}
@@ -212,10 +196,11 @@ fn astar_route(payload: &str) -> PyResult<String> {
     for l in 0..nl { owner[idx(sx, sy, l)] = 0; owner[idx(gx, gy, l)] = 0; }
     for &(px, py, pr, pl) in &p.pad_pts {
         let (cx, cy) = cell(px, py);
-        let r_cells = (pr / p.grid).ceil() as i64 + 1;
+        let r_cells = (pr / p.grid).ceil().max(1.0) as i64; // rayon du pad en cellules entières
         for x in (cx - r_cells).max(0)..=(cx + r_cells).min(nx - 1) {
             for y in (cy - r_cells).max(0)..=(cy + r_cells).min(ny - 1) {
-                if ((x as f64 * p.grid - px).hypot(y as f64 * p.grid - py)) <= pr {
+                let dx = x - cx; let dy = y - cy;
+                if dx * dx + dy * dy <= r_cells * r_cells {
                     // ne débloque pas la géométrie d'un autre net (segments/vias)
                     let o = owner[idx(x, y, pl as usize)];
                     if o == 0 || o == p.net_id {
@@ -231,8 +216,8 @@ fn astar_route(payload: &str) -> PyResult<String> {
     let sidx = idx(sx, sy, p.start_layer as usize);
     gscore[sidx] = 0.0;
     heap.push(Node { f: h(sx, sy), g: 0.0, x: sx, y: sy, l: p.start_layer });
-    let dirs: [(i64, i64, f64); 8] = [(1,0,1.0),(-1,0,1.0),(0,1,1.0),(0,-1,1.0),
-        (1,1,std::f64::consts::SQRT_2),(-1,1,std::f64::consts::SQRT_2),(1,-1,std::f64::consts::SQRT_2),(-1,-1,std::f64::consts::SQRT_2)];
+    // 4 directions uniquement : PAS de diagonale pour l'instant
+    let dirs: [(i64, i64, f64); 4] = [(1,0,1.0),(-1,0,1.0),(0,1,1.0),(0,-1,1.0)];
     let mut expansions = 0usize;
     let t0 = std::time::Instant::now();
     let goal_node = loop {
@@ -252,17 +237,6 @@ fn astar_route(payload: &str) -> PyResult<String> {
                     if jx < 0 || jy < 0 || jx >= nx || jy >= ny { continue; }
                     let oj = owner[idx(jx, jy, n.l as usize)];
                     if oj != 0 && oj != p.net_id { continue; } // case pleine d'un autre net
-                    if dx != 0 && dy != 0 {
-                        // DIAGONALE : les deux côtés doivent être vides ou au même net,
-                        // sinon la case ne peut pas être moitié pleine
-                        let s1 = owner[idx(n.x + dx, n.y, n.l as usize)];
-                        let s2 = owner[idx(n.x, n.y + dy, n.l as usize)];
-                        let ok_side = |o: u32| o == 0 || o == p.net_id;
-                        if !(ok_side(s1) && ok_side(s2)) { continue; }
-                        // marque la case d'angle moitié pleine pour ce net (bit selon la diagonale)
-                        let bit = if (dx > 0) == (dy > 0) { 1u8 } else { 2u8 };
-                        diag[idx(jx, jy, n.l as usize)] |= bit;
-                    }
 
                     let ng = n.g + cost * p.grid * (1.0 + pen[idx(jx, jy, n.l as usize)]);
                     let k2 = idx(jx, jy, n.l as usize);
