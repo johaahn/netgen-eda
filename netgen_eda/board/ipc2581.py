@@ -58,10 +58,14 @@ def _layer_xml(state, out, layer, cu_name):
         if entry.get("layer", "top") != layer:
             continue
         for pad in _pad_positions(ref, entry):
+            if pad.get("shape") == "rect":
+                geom = f'<Rect width="{_f(pad["w_mm"])}" height="{_f(pad["h_mm"])}"/>'
+            else:
+                geom = f'<Circle diameter="{_f(pad["size_mm"])}"/>'
             out.append(
                 f'      <Feature><Pad refDes={quoteattr(ref)} pin={quoteattr(str(pad.get("number", "")))} '
                 f'net={quoteattr(str(pad["net"]))} x="{_f(pad["x"])}" y="{_f(pad["y"])}">'
-                f'<Circle diameter="{_f(pad["size_mm"])}"/></Pad></Feature>'
+                f'{geom}</Pad></Feature>'
             )
     for name in sorted(state.data["routing"]["nets"]):
         entry = state.data["routing"]["nets"][name]
