@@ -14,7 +14,7 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
 ║  même empreinte.                                              ║
 ║                                                              ║
 ║  • rotations = multiples de 90° uniquement                   ║
-║  • pads sur la grille (check DRC `pad_grid_alignment`)     ║
+║  • pads sur la grille : NO-GO si hors grille (DRC error)      ║
 ║  • composant au pas incompatible → REMPLACÉ, pads jamais     ║
 ║    modifiés (fixés par l'empreinte)                           ║
 ║  • on ne change JAMAIS la grille à la main                    ║
@@ -28,7 +28,7 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
 - **RÈGLE D'OR — Grille = pas minimum des pads** : la grille de routage s'aligne sur
   le pitch minimum des composants (`grid_mm <= pitch_min/2`, diviseur commun des pas) ;
   rotations en multiples de 90° uniquement ; les pads doivent être sur la grille
-  (check DRC `pad_grid_alignment`, `board.grid_mm`, défaut 0,05 mm). Un composant au
+  (check DRC `pad_grid_alignment` = ERREUR no-go, `board.grid_mm`, défaut 0,05 mm). Un composant au
   pas incompatible est remplacé par un boîtier compatible — on ne touche jamais
   aux pads (fixés par l'empreinte).
 - **Rejouabilité** : le JSON d'état est indépendant du script de schéma ; chaque

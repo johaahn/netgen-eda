@@ -814,7 +814,7 @@ def run_drc(state, expected_nets=None):
                         violations.append(
                             Violation(
                                 type="grid_alignment",
-                                severity="warning",
+                                severity="error",
                                 message=(f"pad de {ref} hors grille {grid} mm "
                                          f"(coord {coord:.4f} mm) — pas d'empreinte "
                                          f"compatible ou rotation non multiple de 90°"),

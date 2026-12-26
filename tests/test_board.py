@@ -2054,7 +2054,7 @@ class TestPadGridAlignment(unittest.TestCase):
         viol = [v for v in run_drc(state) if v.rule == "pad_grid_alignment"]
         self.assertEqual(len(viol), 1)
         self.assertEqual(viol[0].ref, "R2")
-        self.assertEqual(viol[0].severity, "warning")
+        self.assertEqual(viol[0].severity, "error")  # no-go, pas un warning
         # rotation 90° : les offsets restent sur la grille si le centre y est
         state.place("R3", 30.5, 10.5, rot=90, footprint=fp_ok)
         self.assertEqual([v for v in run_drc(state) if v.rule == "pad_grid_alignment" and v.ref == "R3"], [])

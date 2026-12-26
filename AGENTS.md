@@ -12,7 +12,7 @@ Règles de travail pour toute conception de schéma avec cette librairie (spec :
 ║  même empreinte.                                              ║
 ║                                                              ║
 ║  • rotations = multiples de 90° uniquement                   ║
-║  • pads sur la grille (check DRC `pad_grid_alignment`)     ║
+║  • pads sur la grille : NO-GO si hors grille (DRC error)      ║
 ║  • composant au pas incompatible → REMPLACÉ, pads jamais     ║
 ║    modifiés (fixés par l'empreinte)                           ║
 ║  • on ne change JAMAIS la grille à la main                    ║

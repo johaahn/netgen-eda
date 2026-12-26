@@ -299,7 +299,8 @@ class BoardProject:
                            time_budget_ms=time_budget_ms)
 
     PLACEMENT_RULES = ("board_outline", "cutout_clearance", "component_clearance",
-                       "keep_out", "npth_clearance", "max_component_distance")
+                       "keep_out", "npth_clearance", "max_component_distance",
+                       "pad_grid_alignment")  # NO-GO : pas de routage si un pad est hors grille
 
     def check_placement(self):
         """Passe DRC de placement uniquement (contour, cutouts, recouvrements,
