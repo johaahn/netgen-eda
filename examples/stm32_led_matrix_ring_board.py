@@ -139,9 +139,13 @@ def _fp_with_pads(c, w, h):
     fp = dict(default_footprint_for(c))
     fp["w_mm"], fp["h_mm"] = w, h
     n = len(fp.get("pads", [])) or 1
+    pitch = (w - 1.2) / max(n - 1, 1)
     for k, pad in enumerate(fp.get("pads", [])):
-        pad["x"] = max(-w / 2 + 0.6, min(w / 2 - 0.6, (k - (n - 1) / 2) * (w - 1.2) / max(n - 1, 1)))
+        pad["x"] = max(-w / 2 + 0.6, min(w / 2 - 0.6, (k - (n - 1) / 2) * pitch))
         pad["y"] = 0.0
+        # taille de pad réaliste : 0.7 x pitch max, sinon les pads se chevauchent
+        # (size 1.0 sur pitch 0.187) et aucun couloir de sortie n'existe entre les pads
+        pad["size_mm"] = min(float(pad.get("size_mm", 1.0)), max(0.2, 0.7 * pitch))
     return fp
 
 fps = {}
@@ -187,8 +191,8 @@ for net in {p["net"] for p in state.data["planes"].values()}:
 
 # ---------- 3. Routage (chaîne LED d'abord) + vérif + Gerber ----------
 for led in LEDS[:-1]:
-    ng.route(led.DOUT, grid_mm=0.5)
-ng.route(LEDS[0].DIN, grid_mm=0.5)
+    ng.route(led.DOUT, grid_mm=0.25)
+ng.route(LEDS[0].DIN, grid_mm=0.25)
 import time as _t
 from netgen_eda.board.router import ROUTE_STATS
 _t0 = _t.time()
