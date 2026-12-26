@@ -1629,3 +1629,60 @@ class TestVoltageIsolation(unittest.TestCase):
         state.route_net("LV", segments=[{"from": [0, 5 + gap], "to": [20, 5 + gap], "layer": "top", "width_mm": 0.3}])
         v = run_drc(state)
         self.assertTrue(any(x.rule == "voltage_clearance" for x in v))
+
+
+class TestIPCStandards(unittest.TestCase):
+    def test_ipc9592_hv_and_creepage(self):
+        from netgen_eda.board import clearance_for_voltage, creepage_for_voltage
+        # >500 V : 2.5 mm/kV au niveau de la mer
+        self.assertAlmostEqual(clearance_for_voltage(1000.0), 2.5, places=6)
+        # altitude : exposant 1.0 (rigidité de l'air) -> x2 à ~500 hPa
+        self.assertAlmostEqual(clearance_for_voltage(1000.0, pressure_hpa=506.6), 5.0, places=2)
+        # creepage >= clearance, facteur degré de pollution
+        self.assertGreater(creepage_for_voltage(230, pollution_degree=3),
+                           creepage_for_voltage(230, pollution_degree=1))
+        self.assertGreaterEqual(creepage_for_voltage(230, 2), clearance_for_voltage(230))
+
+    def test_ipc6012_annular_ring_and_aspect_ratio(self):
+        # via pad 0.6 / drill 0.5 -> AR 0.05 < 0.10 (classe 2) -> violation
+        state = make_state(width_mm=40, height_mm=20)
+        state.route_net("N", vias=[{"x": 10, "y": 10, "drill_mm": 0.5, "pad_mm": 0.6}])
+        v = run_drc(state)
+        self.assertTrue(any(x.rule == "annular_ring" for x in v))
+        # via ok : pad 0.8 drill 0.3 -> AR 0.25 ; ratio 1.6/0.3 = 5.3 < 8 -> OK
+        state2 = make_state(width_mm=40, height_mm=20)
+        state2.route_net("N", vias=[{"x": 10, "y": 10, "drill_mm": 0.3, "pad_mm": 0.8}])
+        v2 = run_drc(state2)
+        self.assertFalse(any(x.rule in ("annular_ring", "aspect_ratio") for x in v2))
+        # aspect ratio : drill 0.15 -> 1.6/0.15 = 10.7 > 8 -> violation
+        state3 = make_state(width_mm=40, height_mm=20)
+        state3.route_net("N", vias=[{"x": 10, "y": 10, "drill_mm": 0.15, "pad_mm": 0.5}])
+        v3 = run_drc(state3)
+        self.assertTrue(any(x.rule == "aspect_ratio" for x in v3))
+
+    def test_ipc7351_land_patterns(self):
+        from netgen_eda.board import land_pattern, land_pattern_2pin
+        fp = land_pattern("0603", nets=["A", "B"])
+        d = fp.to_dict()
+        self.assertEqual(len(d["pads"]), 2)
+        self.assertAlmostEqual(d["pads"][0]["x"], -0.45, places=6)
+        self.assertAlmostEqual(d["pads"][0]["w_mm"], 0.8 + 0.35 + 0.15, places=6)  # body/2 + toe + heel
+        self.assertEqual({p["net"] for p in d["pads"]}, {"A", "B"})
+        soic = land_pattern("SOIC-8")
+        self.assertEqual(len(soic.to_dict()["pads"]), 8)
+        qfn = land_pattern("QFN-16_3x3")
+        self.assertEqual(len(qfn.to_dict()["pads"]), 17)  # 16 + thermal pad
+        with self.assertRaises(ValueError):
+            land_pattern("TQFP-999")
+        # générique 2 broches
+        fp2 = land_pattern_2pin(1.6, 0.8, 0.9)
+        self.assertEqual(len(fp2.to_dict()["pads"]), 2)
+
+    def test_land_pattern_in_gerber(self):
+        from netgen_eda.board import land_pattern, write_gerber
+        state = make_state(width_mm=30, height_mm=20)
+        state.place("R1", 15, 10, footprint=land_pattern("0603", nets=["A", "B"]))
+        with tempfile.TemporaryDirectory() as d:
+            write_gerber(state, d, check=False)
+            top = open(os.path.join(d, "F.Cu.gbr"), encoding="utf-8").read()
+        self.assertEqual(top.count("D03*"), 2)

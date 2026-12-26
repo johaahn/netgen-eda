@@ -47,6 +47,7 @@ def display_power():
 # --- DSL carte au niveau racine (contexte courant, comme display()/netlist()) ---
 from .board.project import board as _board, current_board as _current_board
 from .board.footprint import Footprint, footprint
+from .board.landpattern import land_pattern, land_pattern_2pin, land_pattern_ic
 from .board.kicad_write import ComponentLib, lib
 from .board.kicad_pcb import write_kicad_pcb
 from .board.view import gerber_files, gerbview_command, view

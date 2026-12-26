@@ -72,7 +72,23 @@ def clearance_for_voltage(voltage_v, pressure_hpa=1013.25):
     p = float(pressure_hpa)
     if p <= 0:
         raise ValueError("pressure_hpa doit être > 0")
+    if v > 500:
+        # IPC-9592 (haute tension) : 2,5 mm/kV en air au niveau de la mer,
+        # déclassement fort en altitude (rigidité de l'air ~ pression) : exposant 1.0
+        return 0.0025 * v * (1013.25 / p) ** 1.0
     return base * (1013.25 / p) ** 0.8
+
+
+# Degré de pollution (IEC 60664 / IPC-9592) : facteur sur le creepage (surface)
+_POLLUTION_FACTOR = {1: 1.0, 2: 1.6, 3: 2.5}
+
+
+def creepage_for_voltage(voltage_v, pollution_degree=2, pressure_hpa=1013.25):
+    """Ligne de fuite (creepage, mm) pour `voltage_v` (V) : clearance de référence
+    (niveau de la mer, non déclassé en altitude — la surface ne dépend pas de
+    l'air) x facteur de degré de pollution (1: 1.0, 2: 1.6, 3: 2.5)."""
+    base = clearance_for_voltage(voltage_v, pressure_hpa=1013.25)
+    return base * _POLLUTION_FACTOR.get(int(pollution_degree), 1.6)
 
 
 def _net_voltage(state, name):
@@ -114,18 +130,24 @@ IPC_CLASSES = {
         "trace_width_mm": 0.20,
         "via_drill_mm": 0.40,
         "via_pad_mm": 0.80,
+        "min_annular_ring_mm": 0.15,   # IPC-6012 classe 1
+        "max_aspect_ratio": 6.0,       # épaisseur / perçage
     },
     "2": {
         "clearance_mm": 0.20,
         "trace_width_mm": 0.15,
         "via_drill_mm": 0.30,
         "via_pad_mm": 0.60,
+        "min_annular_ring_mm": 0.10,   # IPC-6012 classe 2
+        "max_aspect_ratio": 8.0,
     },
     "3": {
         "clearance_mm": 0.10,
         "trace_width_mm": 0.10,
         "via_drill_mm": 0.20,
         "via_pad_mm": 0.40,
+        "min_annular_ring_mm": 0.05,   # IPC-6012 classe 3
+        "max_aspect_ratio": 10.0,
     },
 }
 
@@ -529,6 +551,24 @@ def run_drc(state, expected_nets=None):
                     )
                 )
 
+    # IPC-6012 : annular ring des pads traversants des composants
+    min_ar = rules.get("min_annular_ring_mm", 0.10)
+    for ref, entry in placement.items():
+        for pad in _pad_positions(ref, entry):
+            if "drill_mm" in pad:
+                ar = (pad["size_mm"] - pad["drill_mm"]) / 2.0
+                if ar < min_ar - _EPS:
+                    violations.append(
+                        Violation(
+                            type="annular_ring",
+                            message=f"pad {pad.get('number')} de {ref} : annular ring {ar:.3f} mm < {min_ar} mm (IPC-6012)",
+                            rule="annular_ring",
+                            ref=ref,
+                            x=pad["x"],
+                            y=pad["y"],
+                        )
+                    )
+
     # non-recouvrement + clearance entre composants
     refs = sorted(placement)
     for i, ra in enumerate(refs):
@@ -611,6 +651,33 @@ def run_drc(state, expected_nets=None):
                     violations.append(Violation(type="via_type", message=f"microvia de {name} : portée > 1 couche", rule="via_type", net=name))
             drill = float(via.get("drill_mm", 0.0))
             pad = float(via.get("pad_mm", 0.0))
+            # IPC-6012 : annular ring mini et aspect ratio (épaisseur / perçage)
+            ar = (pad - drill) / 2.0
+            if ar < net_rules.get("min_annular_ring_mm", 0.10) - _EPS:
+                violations.append(
+                    Violation(
+                        type="annular_ring",
+                        message=f"via de {name} : annular ring {ar:.3f} mm < {net_rules.get('min_annular_ring_mm', 0.10)} mm (IPC-6012 classe {board.get('ipc_class', '2')})",
+                        rule="annular_ring",
+                        net=name,
+                        x=via["x"],
+                        y=via["y"],
+                    )
+                )
+            if drill > 0:
+                thickness = float(board.get("thickness_mm", 1.6))
+                ratio = thickness / drill
+                if ratio > float(net_rules.get("max_aspect_ratio", 8.0)) + _EPS:
+                    violations.append(
+                        Violation(
+                            type="aspect_ratio",
+                            message=f"via de {name} : aspect ratio {ratio:.1f} > {net_rules.get('max_aspect_ratio', 8.0)} (épaisseur {thickness} / perçage {drill})",
+                            rule="aspect_ratio",
+                            net=name,
+                            x=via["x"],
+                            y=via["y"],
+                        )
+                    )
             if drill < net_rules["via_drill_mm"] - _EPS:
                 violations.append(
                     Violation(
