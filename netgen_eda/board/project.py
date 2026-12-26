@@ -123,6 +123,22 @@ class BoardProject:
         """Footprint explicite, ou chargée depuis la librairie KiCad du composant,
         ou générée depuis ses broches si la librairie est absente."""
         if footprint is not None:
+            from ..core.component import Component
+            if isinstance(ref, Component) and "pads" in footprint:
+                # Empreinte explicite (ex. extraite d'un .kicad_pcb amont) : les pads
+                # n'ont pas de net -> tamponner depuis les IO du composant par numéro
+                # de pad, sinon le routeur ne voit aucun pad du net.
+                by_number = {}
+                for io in ref._ios.values():
+                    if io.number is not None:
+                        by_number[str(io.number)] = ref._pinrefs[io.name]
+                fp = dict(footprint)
+                fp["pads"] = [
+                    {**p, "net": p.get("net") if p.get("net") is not None
+                     else by_number.get(str(p.get("number")))}
+                    for p in fp["pads"]
+                ]
+                return self._resolve_footprint(fp)
             return self._resolve_footprint(footprint)
         from ..core.component import Component
         if isinstance(ref, Component):
