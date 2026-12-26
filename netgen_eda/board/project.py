@@ -19,7 +19,7 @@ import os
 from .geometry import board_grid_mm
 
 from ..core.net import PinRef
-from .drc import run_drc
+from .drc import run_drc, board_rules
 from .gerber_export import write_gerber
 from .planes import auto_planes
 from .router import connect_net
@@ -53,14 +53,14 @@ class BoardProject:
     def __init__(self, schematic, path="board_state.json", width_mm=100, height_mm=80,
                  layers=2, ipc_class="2", outline=None, ambient_pressure_hpa=1013.25,
                  mask_swell_mm=0.1, paste_shrink_pct=0.0, auto_planes_from_schematic=True,
-                 grid_mm=None):
+                 grid_mm=None, design_rules=None):
         self.schematic = schematic
         self.state = BoardState(path)
         if not self.state.data["history"]:
             self.state.set_board(width_mm, height_mm, layers=layers, ipc_class=ipc_class,
                                  outline=outline, ambient_pressure_hpa=ambient_pressure_hpa,
                                  mask_swell_mm=mask_swell_mm, paste_shrink_pct=paste_shrink_pct,
-                                 grid_mm=grid_mm)
+                                 grid_mm=grid_mm, design_rules=design_rules)
         if auto_planes_from_schematic and not self.state.data["planes"]:
             auto_planes(self.state, schematic)
 
@@ -322,7 +322,7 @@ class BoardProject:
         if self.state.data["board"].get("grid_mm") is None and fps:
             from .placement import _gcd_of_pad_offsets
             from .drc import ipc_rules
-            tw = ipc_rules(self.state.data["board"].get("ipc_class", "2"))["trace_width_mm"]
+            tw = board_rules(self.state.data["board"])["trace_width_mm"]
             # log condensé : UNE ligne par empreinte distincte (pas par composant),
             # avec un exemple de composant — pour identifier le coupable rapidement
             from math import gcd as _gcd
@@ -371,6 +371,33 @@ class BoardProject:
             print("PLACEMENT[%s] %s (ref=%s) : %s" % (v.rule, v.type, v.ref, v.message[:100]))
         return bad
 
+    def _stitch_plane_pads(self):
+        """Via de stitching : chaque pad d'un net servi par un plan et situé sur une
+        autre couche reçoit un via traversant à sa position -> le DRC le connecte au plan."""
+        from .drc import _pad_positions, layer_index, layer_order, ipc_rules
+        state = self.state
+        order = layer_order(state)
+        rules = board_rules(state.data["board"])
+        for pname, plane in state.data.get("planes", {}).items():
+            if plane.get("layer") not in order:
+                continue
+            pli = layer_index(state, plane["layer"])
+            net = plane["net"]
+            for ref, entry in state.data["placement"].items():
+                for pad in _pad_positions(ref, entry):
+                    if pad["net"] != net:
+                        continue
+                    if layer_index(state, pad["layer"]) == pli:
+                        continue  # pad déjà sur la couche du plan
+                    entry_r = state.data["routing"]["nets"].setdefault(
+                        net, {"segments": [], "vias": []})
+                    if any(abs(v["x"] - pad["x"]) < 1e-9 and abs(v["y"] - pad["y"]) < 1e-9
+                           for v in entry_r["vias"]):
+                        continue
+                    state.add_via(net, {"x": pad["x"], "y": pad["y"], "type": "through",
+                                        "drill_mm": rules["via_drill_mm"],
+                                        "pad_mm": rules["via_pad_mm"]})
+
     def route_all(self, grid_mm=None, skip_plane_nets=True, use_pathfinder=False,
                   pathfinder_iter=12, time_budget_ms=500, fanout=True, pth_multilayer=False):
         """Route tous les nets de la netlist (sauf ceux servis par un plan).
@@ -390,6 +417,8 @@ class BoardProject:
                 f"(voir ci-dessus) — corriger le placement d'abord "
                 f"(auto_place/preplace/move).")
         plane_nets = {p["net"] for p in self.state.data["planes"].values()}
+        if skip_plane_nets:
+            self._stitch_plane_pads()  # pads des rails -> via vers la couche du plan
         # un net est aussi "servi par un plan" s'il contient une broche set_power :
         # le nommage tardif des nets peut ne pas correspondre au nom stocké dans le
         # plan (sinon un rail entier serait routé en pistes, grille affinée au pitch
@@ -440,7 +469,7 @@ class BoardProject:
             results.update(connect_nets_batch(self.state, singles, grid_mm=grid_mm,
                                              progress_cb=_progress))
         # retry des nets toujours non connectes À LA MÊME GRILLE (elle ne change jamais)
-        from .drc import run_drc
+        from .drc import run_drc, board_rules
         from .router import length_match_groups
         for factor in (1,):
             failing = sorted({v.net for v in run_drc(self.state, expected_nets=self.expected_nets)
@@ -452,6 +481,15 @@ class BoardProject:
                 # derniers nets (souvent petits mais enclaves) passent alors
                 results[net] = self.route(net, grid_mm=grid_mm,
                                           max_attempts=12, time_budget_ms=1500)
+        # passe de secours : congestion négociée (PathFinder) pour les derniers nets
+        # encore coupés, avec rip-up des nets en conflit -> re-routage dur
+        failing = sorted({v.net for v in run_drc(self.state, expected_nets=self.expected_nets)
+                          if v.rule == "net_connectivity" and v.severity == "error"})
+        if failing:
+            from .router import pathfinder_rescue
+            pathfinder_rescue(self.state, failing, grid_mm=grid_mm)
+            for net in failing:
+                results[net] = True
         results["_length_matched"] = length_match_groups(self.state)
         from .router import ROUTE_STATS as _RS
         failed = _RS.get("failed_nets", [])
@@ -474,7 +512,7 @@ class BoardProject:
         board = self.state.data["board"]
         area = float(board["width_mm"]) * float(board["height_mm"])
         n_sig = len(self.state.data["board"].get("signal_layers") or ["top", "bottom"])
-        clearance = ipc_rules(board.get("ipc_class", "2"))["clearance_mm"]
+        clearance = board_rules(board)["clearance_mm"]
         demand = 0.0
         for net in self.expected_nets:
             entry = self.state.data["routing"]["nets"].get(net)

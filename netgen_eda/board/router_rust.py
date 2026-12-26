@@ -36,7 +36,7 @@ except ImportError:
 def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, history=None,
                        pth_multilayer=False, own_w=None):
     """Payload commun (board, grille, obstacles statiques via prefill) pour un ou N nets."""
-    from .drc import _bbox, _pad_positions, class_rules, clearance_between, ipc_rules, layer_order, via_span
+    from .drc import _bbox, _pad_positions, board_rules, class_rules, clearance_between, layer_order, via_span
     from .planes import region_of
     board = state.data["board"]
     order = layer_order(state)
@@ -44,7 +44,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
     lidx = {name: i for i, name in enumerate(order)}
     def L(name):
         return lidx.get(name, 0 if name == "top" else nl - 1)
-    rules = ipc_rules(board.get("ipc_class", "2"))
+    rules = board_rules(board)
     clearance = rules["clearance_mm"]
     # demi-largeur de la piste en cours : ajoutée aux couloirs DYNAMIQUES (segments,
     # vias des autres nets) pour un clearance bord-à-bord conforme au DRC. Les pads et
@@ -167,8 +167,8 @@ def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None,
     """A* en Rust. Retourne {"segments": [...], "vias": [...]} ou None."""
     if not HAS_RUST:
         return None
-    from .drc import class_rules, ipc_rules
-    rules = ipc_rules(state.data["board"].get("ipc_class", "2"))
+    from .drc import board_rules, class_rules
+    rules = board_rules(state.data["board"])
     payload, L, nl = build_base_payload(state, net=net, grid_mm=grid_mm, soft=soft,
                                         penalty=penalty, history=history,
                                         pth_multilayer=pth_multilayer)
@@ -210,8 +210,8 @@ def rust_route_all(state, jobs, grid_mm=0.1, progress_cb=None):
         return None
     payload, L, nl = build_base_payload(state, net=None, grid_mm=grid_mm, own_w=0.0)
     # pads de TOUS les nets du batch : à débloquer, et bboxes de leurs composants à débloquer
-    from .drc import _pad_positions, _bbox, ipc_rules as _ir, class_rules as _cr
-    _clr = _ir(state.data["board"].get("ipc_class", "2"))["clearance_mm"]
+    from .drc import _pad_positions, _bbox, board_rules as _br, class_rules as _cr
+    _clr = _br(state.data["board"])["clearance_mm"]
     job_nets = {j[0] for j in jobs}
     for ref, entry in state.data["placement"].items():
         pads = _pad_positions(ref, entry)

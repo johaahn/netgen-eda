@@ -16,7 +16,7 @@ def _uid_str(data):
     return str(uid)
 import math
 
-from .drc import ipc_rules
+from .drc import board_rules, ipc_rules
 from .geometry import cutout_polygons, outline_polygon, polygon_centroid, board_grid_mm
 from .router_rust import HAS_RUST, netgen_rust
 
@@ -35,7 +35,7 @@ def _size_of(footprints, ref):
 def placement_stats(state, schematic=None):
     """Statistiques de la carte : surface (contour-aware), densité footprints, HPWL
     estimé depuis le placement, routage. Retourne un dict (affiché par `stats()`)."""
-    from .drc import _component_dist, ipc_rules, net_length_mm
+    from .drc import _component_dist, board_rules, ipc_rules, net_length_mm
     from .geometry import cutout_polygons, outline_polygon, polygon_signed_area
     board = state.data["board"]
     if board.get("outline"):
@@ -48,7 +48,7 @@ def placement_stats(state, schematic=None):
     for e in placement.values():
         fp = e.get("footprint") or {}
         fp_area += float(fp.get("w_mm", 2.0)) * float(fp.get("h_mm", 2.0))
-    clearance = ipc_rules(board.get("ipc_class", "2"))["clearance_mm"]
+    clearance = board_rules(board)["clearance_mm"]
     refs = sorted(placement)
     min_gap = None
     for i, ra in enumerate(refs):
@@ -88,11 +88,11 @@ def repair_near(state):
     """Répare les règles `near` non satisfaites après placement : pour chaque paire,
     le composant mobile est posé au point valide (dans le contour, sans collision)
     le plus proche de son partenaire, dans la limite de max_mm. Journalisé (move)."""
-    from .drc import _bbox, _component_dist, ipc_rules
+    from .drc import _bbox, _component_dist, board_rules, ipc_rules
     from .geometry import inside_board
     placement = state.data["placement"]
     board = state.data["board"]
-    clearance = ipc_rules(board.get("ipc_class", "2"))["clearance_mm"]
+    clearance = board_rules(board)["clearance_mm"]
     fixed = state.data["constraints"]["fixed_components"]
     moved = []
     for rule in state.data["rules"]["custom_rules"]:
@@ -162,7 +162,7 @@ def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
         # grille de recherche plafonnée (meme plafond que la grille d'occupation)
         grid_mm = occupancy_grid_mm(board)
     w_board, h_board = float(board["width_mm"]), float(board["height_mm"])
-    clearance = ipc_rules(board.get("ipc_class", "2"))["clearance_mm"]
+    clearance = board_rules(board)["clearance_mm"]
     fixed = set(state.data["constraints"]["fixed_components"])
 
     comps = [c for c in schematic.components if getattr(c, "mounted", True)]
@@ -330,8 +330,8 @@ def prefill_grid(state, grid_mm=None):
     from .geometry import outline_polygon, cutout_polygons, npth_circle_obstacles
     from .router_rust import netgen_rust, HAS_RUST
     board = state.data["board"]
-    from .drc import ipc_rules as _ir2
-    pgcd = compute_grid_from_pitches(state, extra=[_ir2(board.get("ipc_class", "2"))["trace_width_mm"]])
+    from .drc import board_rules as _br2, ipc_rules as _ir2
+    pgcd = compute_grid_from_pitches(state, extra=[_br2(board)["trace_width_mm"]])
     if grid_mm is not None:
         g = occupancy_grid_mm(board, grid_mm)
     elif board.get("grid_mm") is not None:
@@ -354,8 +354,8 @@ def prefill_grid(state, grid_mm=None):
         for pd in _pad_positions(r, state.data["placement"][r]):
             nid = net_ids.setdefault(pd["net"], len(net_ids) + 2)
             all_pads.append([pd["x"], pd["y"], pd["size_mm"] / 2, nid])
-    from .drc import ipc_rules
-    _rules = ipc_rules(board.get("ipc_class", "2"))
+    from .drc import board_rules, ipc_rules
+    _rules = board_rules(board)
     _clr = _rules["clearance_mm"] + _rules["trace_width_mm"] / 2  # marge piste autour des interdits
     payload = {
         "width": float(board["width_mm"]), "height": float(board["height_mm"]),

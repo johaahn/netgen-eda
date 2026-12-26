@@ -7,7 +7,7 @@ puis copier libnetgen_rust.so en netgen_rust.so (voir rust/build.sh).
 import math
 from .geometry import board_grid_mm
 
-from .drc import _seg_of, _union_touching_endpoints, _UnionFind, _pad_positions
+from .drc import _seg_of, _union_touching_endpoints, _UnionFind, _pad_positions, board_rules
 from .router_rust import HAS_RUST, rust_astar_route
 
 if not HAS_RUST:
@@ -245,7 +245,7 @@ def _net_conflicts(state, nets, grid_mm):
     from collections import defaultdict
     from .drc import ipc_rules, clearance_between
     board = state.data["board"]
-    clearance = ipc_rules(board.get("ipc_class", "2"))["clearance_mm"]
+    clearance = board_rules(board)["clearance_mm"]
     owners = defaultdict(set)
     for net in nets:
         entry = state.data["routing"]["nets"].get(net)
@@ -296,6 +296,75 @@ def pathfinder_route_all(state, nets, grid_mm=0.5, max_iter=12, penalty=3.0,
         for (x, y, l) in conflicts:
             history.append([x, y, l, 1.0])
     return False
+
+
+def _conflict_nets(state, grid_mm):
+    """Nets impliqués dans au moins une cellule de conflit (occupation partagée)."""
+    from collections import defaultdict
+    from .drc import ipc_rules, layer_index
+    board = state.data["board"]
+    clearance = board_rules(board)["clearance_mm"]
+    owners = defaultdict(set)
+    for net, entry in state.data["routing"]["nets"].items():
+        if not entry:
+            continue
+        nw = float(entry.get("width_mm", 0.2))
+        for seg in entry.get("segments", []):
+            l = layer_index(state, seg.get("layer", "top"))
+            r = float(seg.get("width_mm", nw)) / 2 + clearance
+            x1, y1 = seg["from"]; x2, y2 = seg["to"]
+            steps = max(1, int(math.hypot(x2 - x1, y2 - y1) / (grid_mm / 2)))
+            for s in range(steps + 1):
+                t = s / steps
+                cx, cy = x1 + t * (x2 - x1), y1 + t * (y2 - y1)
+                ix0 = max(0, int((cx - r) / grid_mm)); ix1 = int((cx + r) / grid_mm)
+                iy0 = max(0, int((cy - r) / grid_mm)); iy1 = int((cy + r) / grid_mm)
+                for x in range(ix0, ix1 + 1):
+                    for y in range(iy0, iy1 + 1):
+                        if math.hypot(x * grid_mm - cx, y * grid_mm - cy) <= r + grid_mm / 2:
+                            owners[(x, y, l)].add(net)
+        for via in entry.get("vias", []):
+            owners[(int(round(via["x"] / grid_mm)), int(round(via["y"] / grid_mm)), 0)].add(net)
+            owners[(int(round(via["x"] / grid_mm)), int(round(via["y"] / grid_mm)), 1)].add(net)
+    out = set()
+    for ns in owners.values():
+        if len(ns) > 1:
+            out |= ns
+    return out
+
+
+def pathfinder_rescue(state, nets, grid_mm=None, max_iter=6, time_budget_ms=250, rounds=2):
+    """Passe de secours pour nets en échec : congestion négociée (soft) sur ces nets,
+    puis rip-up des AUTRES nets impliqués dans un conflit -> re-routage dur, et
+    re-routage dur des nets de secours. But : 0 conflit résiduel (DRC propre).
+    Budgets volontairement faibles : c'est une passe de secours, pas la passe
+    principale."""
+    if grid_mm is None:
+        grid_mm = board_grid_mm(state.data["board"])
+    from .drc import run_drc
+    nets = list(nets)
+    for _ in range(rounds):
+        if not nets:
+            break
+        pathfinder_route_all(state, nets, grid_mm=grid_mm, max_iter=max_iter,
+                             time_budget_ms=time_budget_ms)
+        conflicts = _conflict_nets(state, grid_mm)
+        if not conflicts:
+            break
+        victims = sorted(n for n in conflicts if n not in nets)
+        for net in victims:
+            state.route_net(net, segments=[], vias=[])  # rip-up
+        for net in victims:
+            connect_net(state, net, grid_mm=grid_mm, max_attempts=4, time_budget_ms=500)
+        # re-tente les nets de secours en dur après libération d'espace (un seul
+        # run_drc global, pas un par net)
+        failing_now = {v.net for v in run_drc(state) if v.rule == "net_connectivity"
+                       and v.severity == "error"}
+        nets = [n for n in nets if n in failing_now]
+    # dernier essai dur sur ceux qui restent (budget court)
+    for net in nets:
+        connect_net(state, net, grid_mm=grid_mm, max_attempts=4, time_budget_ms=500)
+    return nets
 
 
 def route_diff_pair(state, name, grid_mm=0.1):

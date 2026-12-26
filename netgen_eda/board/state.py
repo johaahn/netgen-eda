@@ -205,7 +205,7 @@ class BoardState:
 
     def set_board(self, width_mm, height_mm, layers=2, ipc_class="2", outline=None,
                   ambient_pressure_hpa=1013.25, mask_swell_mm=0.1, paste_shrink_pct=0.0,
-                  grid_mm=None):
+                  grid_mm=None, design_rules=None):
         """grid_mm : grille UNIQUE et fixe de la carte (placement, occupation, routage),
         choisie comme diviseur commun des pas des composants (règle d'or)."""
         old = copy.deepcopy(self.data["board"])
@@ -221,6 +221,8 @@ class BoardState:
                 "grid_mm": float(grid_mm) if grid_mm is not None else None,
             }
         )
+        if design_rules is not None:
+            self.data["board"]["design_rules"] = {k: float(v) for k, v in design_rules.items()}
         if outline is not None:
             self.data["board"]["outline"] = self._validate_outline(outline)
         self._log(

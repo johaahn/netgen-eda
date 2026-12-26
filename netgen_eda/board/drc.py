@@ -220,13 +220,22 @@ def ipc_rules(ipc_class):
     return IPC_CLASSES[key]
 
 
+def board_rules(board):
+    """Règles de design effectives de la carte : défauts de la classe IPC
+    remplacés par les `design_rules` déclarées au niveau carte (ex. règles d'un
+    fabricant / d'un projet amont : clearance 0.125, via 0.15/0.5...)."""
+    base = dict(ipc_rules(board.get("ipc_class", "2")))
+    base.update(board.get("design_rules") or {})
+    return base
+
+
 def net_class_of(state, net):
     return state.data["rules"]["net_class_of"].get(net, "default")
 
 
 def class_rules(state, net):
     """Règles effectives d'un net : classe IPC + net class + options par net."""
-    base = dict(ipc_rules(state.data["board"].get("ipc_class", "2")))
+    base = board_rules(state.data["board"])
     base.setdefault("same_net_clearance_mm", 0.0)
     base.update(state.data["rules"]["net_classes"].get(net_class_of(state, net), {}))
     opts = state.data["rules"].get("net_options", {}).get(net, {})
@@ -719,7 +728,7 @@ def run_drc(state, expected_nets=None):
     """
     board = state.data["board"]
     sync_plane_antipads(state)
-    rules = ipc_rules(board.get("ipc_class", "2"))
+    rules = board_rules(board)
     clearance = rules["clearance_mm"]
     # clearance boîtier-à-boîtier configurable (KiCad applique 0 sur les courtyards)
     comp_clearance = float(board.get("component_clearance_mm", clearance))
@@ -1008,7 +1017,7 @@ def run_drc(state, expected_nets=None):
                         seg_clearance = max(pair_clearance,
                                             clearance_for_voltage(abs(va - vb), p_hpa, internal=internal))
                     dist = _seg_seg_dist((a1, b1), (a2, b2))
-                    if dist - (w1 + w2) / 2 < seg_clearance - _EPS:
+                    if dist - (w1 + w2) / 2 < seg_clearance - 1e-4:  # tolérance 0,1 µm (flottants)
                         mx = (a1[0] + b1[0] + a2[0] + b2[0]) / 4
                         my = (a1[1] + b1[1] + a2[1] + b2[1]) / 4
                         va, vb = _net_voltage(state, na), _net_voltage(state, nb)

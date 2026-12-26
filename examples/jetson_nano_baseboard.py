@@ -768,7 +768,9 @@ for _n, _v, _plan in ((gnd, 0.0, "main"), (v1v8, 1.8, "1V8"), (v3v3, 3.3, "3V3")
     _n.pins[0].set_power(_v, plan=_plan)
 
 # ---------- 2. Carte : contour 100x55 mm, 8 couches comme l'amont ----------
-board("jetson_nano_baseboard.json", width_mm=100.226, height_mm=55, layers=8, grid_mm=0.0001)
+board("jetson_nano_baseboard.json", width_mm=100.226, height_mm=55, layers=8, grid_mm=0.0001, auto_planes_from_schematic=False,
+      design_rules={"clearance_mm": 0.125, "trace_width_mm": 0.125,
+                    "via_drill_mm": 0.15, "via_pad_mm": 0.5, "max_aspect_ratio": 11.0})  # regles design amont
 ng.plane_strategy("8L")
 ng.state.data["board"]["component_clearance_mm"] = 0.0  # courtyards KiCad : clearance 0
 ng.net_options(gnd, plane="GND", layer="bottom")
@@ -810,6 +812,26 @@ print("Placement:", LAYOUT)
 # Le standby n'est conserve que le temps de brancher route_all + DRC de
 # placement (les connecteurs en porte-a-faux declenchent board_outline, plus
 # strict que KiCad ; auto_place exige une grille >= 0.05, 0.001 -> OOM Rust).
+# paires différentielles haut débit : déclarées -> routées EN PREMIER, par paire,
+# avec length matching (trombone) et DRC de skew
+ng.diff_pair("PCIE0_CLK", pcie_clk["P"], pcie_clk["N"])
+for _d in ("RX", "TX"):
+    for _i in range(4):
+        ng.diff_pair(f"PCIE0_{_d}{_i}", pcie[f"{_d}{_i}_P"], pcie[f"{_d}{_i}_N"])
+for _i in range(4):
+    ng.diff_pair(f"ML_C_LANE{_i}", ml[f"LANE{_i}_P"], ml[f"LANE{_i}_N"])
+for _i in range(3):
+    ng.diff_pair(f"TMDS_D{_i}", tmds[f"D{_i}_P"], tmds[f"D{_i}_N"])
+ng.diff_pair("TMDS_CLK", tmds_clk["P"], tmds_clk["N"])
+for _bus in ("A", "B"):
+    ng.diff_pair(f"CSI_{_bus}_CLK", csi_a["CLK_P"] if _bus == "A" else csi_b["CLK_P"],
+                 csi_a["CLK_N"] if _bus == "A" else csi_b["CLK_N"])
+    for _i in range(2):
+        _p = csi_a if _bus == "A" else csi_b
+        ng.diff_pair(f"CSI_{_bus}_D{_i}", _p[f"D{_i}_P"], _p[f"D{_i}_N"])
+for _i in range(4):
+    ng.diff_pair(f"ENET_TRD{_i}", enet[f"TRD{_i}_P"], enet[f"TRD{_i}_N"])
+
 ng.route_all(grid_mm=0.25)
 _viol = [v for v in ng.check() if v.severity == "error"]
 for v in _viol[:10]:
