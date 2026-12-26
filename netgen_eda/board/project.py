@@ -169,13 +169,16 @@ class BoardProject:
         return pr
 
     def preplace_edge(self, ref, t=0.5, cutout=None, offset_mm=0.0, rot=None, angle=None,
-                      footprint=None, **kw):
+                      footprint=None, near=None, **kw):
         """Connecteur en bord de carte (voir BoardState.preplace_edge) : position sur
-        le contour à la fraction `t` du périmètre, normale sortante, verrouillé."""
+        le contour à la fraction `t` du périmètre, normale sortante, verrouillé.
+        `near=(x, y)` : positionnement approximatif, snap magnétique sur le bord
+        le plus proche (toute forme de contour). `offset_mm` : dépassement (+) ou
+        écart (-) par rapport au bord."""
         if angle is not None:
             rot = angle
         return self.state.preplace_edge(self.resolve_ref(ref), t=t, cutout=cutout,
-                                         offset_mm=offset_mm, rot=rot,
+                                         offset_mm=offset_mm, rot=rot, near=near,
                                          footprint=self._footprint_for(ref, footprint), **kw)
 
     def fix_component(self, ref, *a, **kw):

@@ -492,14 +492,21 @@ class BoardState:
     # ------------------------------------------------------------------
 
     def preplace_edge(self, ref, t=0.5, cutout=None, offset_mm=0.0, rot=None,
-                      layer="top", footprint=None):
+                      layer="top", footprint=None, near=None):
         """Connecteur en bord de carte : placé sur le contour à la fraction `t` du
         périmètre (0..1), orienté selon la normale sortante (sauf `rot` explicite),
         verrouillé et marqué `on_edge`. `cutout=i` cible la découpe interne n°i ;
-        `offset_mm` décale le centre le long de la normale (positif = vers l'extérieur).
-        Fonctionne avec toute forme de contour (rectangle, polygone, anneau...)."""
-        from .geometry import outline_point_at
-        (x, y), normal = outline_point_at(self.data["board"], t=t, cutout=cutout)
+        `offset_mm` décale le centre le long de la normale (positif = dépassement
+        vers l'extérieur, négatif = écart rentré dans la carte).
+        `near=(x, y)` : positionnement APPROXIMATIF + effet magnétique — le composant
+        est snappé sur le point du contour le plus proche de (x, y) (générique : toute
+        forme de contour, rectangle/polygone/anneau)."""
+        from .geometry import outline_point_at, nearest_outline_point
+        if near is not None:
+            (x, y), normal = nearest_outline_point(self.data["board"], near[0], near[1],
+                                                     cutout=cutout)
+        else:
+            (x, y), normal = outline_point_at(self.data["board"], t=t, cutout=cutout)
         if rot is None:
             rot = normal
         # rotations en multiples de 90° uniquement : les pads restent alignés
