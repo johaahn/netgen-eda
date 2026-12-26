@@ -572,3 +572,111 @@ class TestPlanesE2E(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFeaturesE2E(unittest.TestCase):
+    """E2E des options avancées §11 et §19 : length matching, impédance, paire
+    différentielle, keep-out de routage, stackup 4L, types de via — du routage
+    aux livrables Gerber/drill re-parsés."""
+
+    def _check_net_connected_in_gerber(self, state, d, net):
+        tp = parse_gerber(os.path.join(d, "F.Cu.gbr"))
+        bp = parse_gerber(os.path.join(d, "B.Cu.gbr"))
+        vias = {(round(v["x"], 6), round(v["y"], 6))
+                for e in state.data["routing"]["nets"].values() for v in e.get("vias", [])}
+        uf, top_p, _b = gerber_connectivity(tp, bp, vias)
+        from netgen_eda.board.drc import _pad_positions
+        nodes = []
+        for ref, entry in state.data["placement"].items():
+            for pad in _pad_positions(ref, entry):
+                if pad["net"] != net:
+                    continue
+                hit = next((("top", "f", i) for i, (x, y, _d) in enumerate(top_p[1])
+                            if abs(x - pad["x"]) < 1e-4 and abs(y - pad["y"]) < 1e-4), None)
+                if hit is None:
+                    hit = next((("bottom", "f", i) for i, (x, y, _d) in enumerate(bp[1])
+                                if abs(x - pad["x"]) < 1e-4 and abs(y - pad["y"]) < 1e-4), None)
+                self.assertIsNotNone(hit, f"pad {net} de {ref} non flashé")
+                nodes.append(uf.find(hit))
+        self.assertEqual(len(set(nodes)), 1, f"net {net} non connecté dans le Gerber")
+
+    def test_diff_pair_length_impedance_pipeline(self):
+        from netgen_eda.board.router import route_diff_pair
+        from netgen_eda.board import write_gerber, width_for_impedance
+        state = BoardState()
+        state.set_board(60, 30, layers=2, ipc_class="2")
+        state.data["board"]["stackup"] = {"er": 4.5, "h_mm": 1.6, "t_mm": 0.035}
+        w = width_for_impedance(90.0, 1.6, 4.5, 0.035)
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": "USB_DP", "x": -2, "y": -1, "size_mm": 0.8},
+            {"net": "USB_DM", "x": -2, "y": 1, "size_mm": 0.8},
+            {"net": "GND", "x": 2, "y": 0, "size_mm": 0.8},
+        ]}
+        state.place("U1", 10, 15, footprint=fp)
+        state.place("U2", 50, 15, footprint=fp)
+        state.diff_pair("USB", "USB_DP", "USB_DM", tolerance_mm=0.5, width_mm=w, impedance=90.0)
+        state.add_plane("GND", "GND", layer="bottom")
+        state.route_net("GND", vias=[{"x": 12, "y": 15, "drill_mm": 0.3, "pad_mm": 0.6},
+                                     {"x": 52, "y": 15, "drill_mm": 0.3, "pad_mm": 0.6}])
+        self.assertTrue(route_diff_pair(state, "USB", grid_mm=0.5))
+        violations = run_drc(state, expected_nets=["USB_DP", "USB_DM", "GND"])
+        self.assertEqual(violations, [], f"DRC: {violations}")
+        with tempfile.TemporaryDirectory() as d:
+            files = write_gerber(state, d, check=True)
+            self.assertEqual(len(files), 4)
+            for net in ("USB_DP", "USB_DM"):
+                self._check_net_connected_in_gerber(state, d, net)
+            drill = open(os.path.join(d, "drill.drl"), encoding="utf-8").read()
+            self.assertIn(";TYPE=PLATED", drill)
+
+    def test_routing_keepout_preplace_pipeline(self):
+        from netgen_eda.board import write_gerber
+        state = BoardState()
+        state.set_board(40, 20, layers=2, ipc_class="2")
+        state.add_routing_keep_out(18, 2, 22, 18, reason="zone analogique")
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": "SIG", "x": -2, "y": 0, "size_mm": 1.0},
+            {"net": "SIG", "x": 2, "y": 0, "size_mm": 1.0},
+        ]}
+        state.preplace("R1", 5, 10, footprint=fp)
+        state.preplace("R2", 35, 10, footprint=fp)
+        self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
+        violations = run_drc(state, expected_nets=["SIG"])
+        self.assertEqual(violations, [], f"DRC: {violations}")
+        self.assertFalse(any(v.rule == "routing_keep_out" for v in violations))
+        with tempfile.TemporaryDirectory() as d:
+            write_gerber(state, d, check=True)
+            self._check_net_connected_in_gerber(state, d, "SIG")
+
+    def test_4l_stackup_via_types_pipeline(self):
+        from netgen_eda.board import write_gerber
+        state = BoardState()
+        state.set_board(40, 30, layers=4, ipc_class="2")
+        state.add_plane("GND", "GND", layer="L2")
+        state.add_plane("VDD", "VDD", layer="L3")
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": "SIG", "x": -2, "y": 0, "size_mm": 1.0},
+            {"net": "GND", "x": 2, "y": 0, "size_mm": 1.0},
+        ]}
+        state.place("R1", 10, 15, layer="top", footprint=fp)
+        # via borgne L1->L2 (autorisé) + via through pour GND
+        state.route_net("SIG", segments=[{"from": [8, 15], "to": [20, 15], "layer": "top"}],
+                        vias=[{"x": 20, "y": 15, "drill_mm": 0.3, "pad_mm": 0.6,
+                               "type": "blind", "from_layer": "L1", "to_layer": "L2"}])
+        state.route_net("GND", vias=[{"x": 12, "y": 15, "drill_mm": 0.4, "pad_mm": 0.7}])
+        violations = run_drc(state, expected_nets=["SIG", "GND"])
+        self.assertEqual(violations, [], f"DRC: {violations}")
+        with tempfile.TemporaryDirectory() as d:
+            files = write_gerber(state, d, check=True)
+            names = {os.path.basename(f) for f in files}
+            self.assertIn("In1.Cu.gbr", names)  # L2 = plan GND
+            self.assertIn("In2.Cu.gbr", names)  # L3 = plan VDD
+            in1 = open(os.path.join(d, "In1.Cu.gbr"), encoding="utf-8").read()
+            self.assertIn("G36*", in1)  # plan GND en région sur couche interne
+            drill = open(os.path.join(d, "drill.drl"), encoding="utf-8").read()
+            self.assertIn("C0.400", drill)  # via through GND
+            self.assertIn("C0.300", drill)  # via borgne SIG
+
+
+if __name__ == "__main__":
+    unittest.main()

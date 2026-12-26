@@ -103,6 +103,11 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
     IPC-2581) du routage aux livrables vérifiés ;
   - `TestExampleScript` / `TestExoticE2E::test_exotic_board_script` : exemples
     exécutés en subprocess, livrables contrôlés ;
+  - `TestFeaturesE2E` : options avancées §11/§19 en e2e — paire différentielle
+    90 Ω (longueurs appairées, DRC clean, nets relus connectés dans le Gerber,
+    vias PTH dans drill.drl), keep-out de routage + preplace verrouillé
+    (routage autour, continuité relue), stackup 4L (plans L2/L3 en In*.Cu.gbr,
+    via borgne L1→L2 + via through dans drill.drl) ;
   - `TestAutoPlace`, `TestNetlistObjects`, `TestTopLevelFusion`,
     `TestFootprintFromLibrary`, `TestKicadLibGet` : placement auto, objets
     netlist, fusion racine `ng.*`, librairies KiCad externes (§13, §15-§18).
