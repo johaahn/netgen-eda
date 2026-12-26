@@ -296,16 +296,20 @@ class BoardProject:
             from .placement import _gcd_of_pad_offsets
             from .drc import ipc_rules
             tw = ipc_rules(self.state.data["board"].get("ipc_class", "2"))["trace_width_mm"]
-            # log détaillé : quelle empreinte / quelle largeur force la grille fine
+            # log condensé : UNE ligne par empreinte distincte (pas par composant),
+            # avec un exemple de composant — pour identifier le coupable rapidement
             from math import gcd as _gcd
             g = 0
+            empreintes = {}
             for c in self.schematic.components:
                 f = fps.get(c.designator) or {}
-                offs = sorted({round(abs(float(p.get(k, 0.0))), 2) for p in f.get("pads", []) for k in ("x", "y") if abs(float(p.get(k, 0.0))) > 1e-9})
+                offs = tuple(sorted({round(abs(float(p.get(k, 0.0))), 2) for p in f.get("pads", []) for k in ("x", "y") if abs(float(p.get(k, 0.0))) > 1e-9}))
                 if offs:
-                    print(f"GRILLE composant {c.designator}: offsets pads min={offs[0]:.2f} mm, tous={offs}")
+                    empreintes.setdefault(offs, []).append(c.designator)
                     for o in offs:
                         g = _gcd(g, int(round(o * 100)))
+            for offs, refs in empreintes.items():
+                print(f"GRILLE empreinte x{len(refs)} (ex. {refs[0]}): offsets min={offs[0]:.2f} mm, tous={list(offs)}")
             print(f"GRILLE largeur de piste (classe IPC): {tw} mm")
             g = _gcd(g, int(round(tw * 100)))
             g = g / 100.0 if g else None
