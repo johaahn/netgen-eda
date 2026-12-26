@@ -1531,6 +1531,64 @@ class TestDRCRulesE2E(unittest.TestCase):
         self.assertTrue(self._errs(p, "trace_width_grid"))
 
 
+class TestBusLengthMatchE2E(unittest.TestCase):
+    """E2E : bus de N=8 signaux en longueurs identiques (length group) avec
+    N paires de pads disposées aléatoirement (seed fixe) : 8 pads à gauche,
+    8 à droite, appariement par permutation aléatoire. route_all route le bus
+    (longueurs brutes différentes) puis length-matche par trombones."""
+
+    def test_e2e_bus_8_pairs_random_length_matched(self):
+        import random
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board.project import BoardProject
+        from netgen_eda.board.drc import net_length_mm
+        from userlib.parts import Resistor0603_10k
+        N = 8
+        sch = new_schematic("bus8")
+        left, right = [], []
+        nets = []
+        for i in range(N):
+            L = Resistor0603_10k(value="10k")
+            R = Resistor0603_10k(value="10k")
+            d = sch.net("D%d" % i)
+            L.pin1 = d          # pad de gauche sur D{i}
+            R.pin1 = d          # pad de droite (appariement aléatoire) sur D{i}
+            left.append(L)
+            right.append(R)
+            nets.append("D%d" % i)
+        p = BoardProject(sch, width_mm=80, height_mm=60, layers=2, grid_mm=0.5,
+                         auto_planes_from_schematic=False)
+        rng = random.Random(42)
+        # positions aléatoires (seed fixe) : 8 slots par colonne (espacés, avec
+        # jitter) mélangés, et appariement gauche/droite par permutation aléatoire
+        ys_l = [6 + 7 * i for i in range(N)]
+        ys_r = [6 + 7 * i for i in range(N)]
+        rng.shuffle(ys_l)
+        rng.shuffle(ys_r)
+        perm = list(range(N))
+        rng.shuffle(perm)  # D{i} relie le pad gauche i au pad droit perm[i]
+        for i in range(N):
+            p.place(left[i].designator, round((8 + rng.uniform(0, 2)) * 2) / 2, round(ys_l[i] * 2) / 2,
+                    footprint={"w_mm": 2, "h_mm": 2,
+                               "pads": [{"net": "D%d" % i, "x": 0, "y": 0, "size_mm": 1.0}]})
+            j = perm[i]
+            p.place(right[j].designator, round((70 + rng.uniform(0, 2)) * 2) / 2, round(ys_r[j] * 2) / 2,
+                    footprint={"w_mm": 2, "h_mm": 2,
+                               "pads": [{"net": "D%d" % i, "x": 0, "y": 0, "size_mm": 1.0}]})
+        p.add_length_group("BUS", nets, tolerance_mm=0.5)
+        p.route_all()
+        # tous les nets routés, longueurs finales dans la tolérance du groupe
+        lengths = {n: net_length_mm(p.state, n) for n in nets}
+        self.assertTrue(all(l > 0 for l in lengths.values()), lengths)
+        self.assertLessEqual(max(lengths.values()) - min(lengths.values()), 0.5 + 1e-6,
+                             lengths)
+        # DRC : aucune violation length_match (ni connectivité)
+        errs = [v for v in p.check() if v.severity == "error"
+                and v.rule in ("length_match", "net_connectivity", "net_routed")]
+        self.assertEqual(errs, [], f"DRC: {errs}")
+
+
 class TestMaskSilkE2E(unittest.TestCase):
     """E2E : options langage masque/sérigraphie -> package fab vérifié."""
 
