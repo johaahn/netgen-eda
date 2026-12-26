@@ -1770,7 +1770,8 @@ class TestExampleUsbArm(unittest.TestCase):
                 cwd=d, env=env, capture_output=True, text=True, timeout=120,
             )
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
-            self.assertIn("OK: netlist généré (routage en standby)", r.stdout)
+            self.assertIn("OK: netlist + routage + gerber générés", r.stdout)
+            self.assertIn("Routage effectué", r.stdout)
             self.assertTrue(os.path.exists(os.path.join(d, "usb_arm.net")))
             with open(os.path.join(d, "usb_arm.net")) as f:
                 self.assertIn("U1", f.read())

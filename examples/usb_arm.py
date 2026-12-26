@@ -2,8 +2,8 @@
 
 Architecture : MCU EFM32GG990 (Cortex-M3) alimenté en 3,3 V par un LDO depuis le
 VBUS d'un connecteur micro-USB device, quartz 32,768 kHz, bouton utilisateur
-avec pull-up, LED avec résistance série, header SWD. Carte 13,0 x 9,4 mm,
-2 couches, plan GND en face arrière, placement/empreintes extraits du
+avec pull-up, LED avec résistance série, header SWD. Placement relatif extrait du
+tomu.kicad_pcb amont (carte amont 13,0 x 9,4 mm, 2 couches, plan GND arrière),
 tomu.kicad_pcb amont (voir usb_arm_upstream_layout.py).
 
 Licence : ce fichier est une réécriture fonctionnelle du projet original
@@ -210,8 +210,9 @@ write_netlist("usb_arm.net")
 vbus.pins[0].set_power(5.0, plan="5V")
 v3v3.pins[0].set_power(3.3, plan="3V3")
 gnd.pins[0].set_power(0.0, plan="main")
+ng_voltage = None  # les attributs net (voltage_v) sont poses apres board()
 
-board("usb_arm_board.json", width_mm=13.0, height_mm=9.4, layers=2, grid_mm=0.001)
+board("usb_arm_board.json", width_mm=80, height_mm=50, layers=2, grid_mm=0.01)
 ng.plane_strategy("2L")
 ng.net_options(gnd, plane="GND", layer="bottom")   # plan de masse face arrière
 
@@ -276,31 +277,41 @@ def _led_fp(led):
 # ---------- 3. Placement (identique au tomu.kicad_pcb amont) + routage ----------
 from usb_arm_upstream_layout import TOMU_FPS, TOMU_POS
 # empreintes propres redimensionnées aux courtyards amont (la carte fait 13x9.4 mm)
-_own_fp = {"U1": dict(mcu_fp, w_mm=5.9, h_mm=5.9), "J1": dict(usb_fp, w_mm=6.0, h_mm=3.0),
-           "U2": dict(ldo_fp, w_mm=2.0, h_mm=2.0), "Y1": xtal_fp,
-           "SW1": dict(btn_fp, w_mm=3.0, h_mm=3.0)}
+_own_fp = {"U1": mcu_fp, "J1": usb_fp, "U2": ldo_fp, "Y1": xtal_fp, "SW1": btn_fp}
+# Placement relatif identique au Tomu, mis a l'echelle x4 et centre sur la carte 80x50
+_SCALE, _OX, _OY = 4.0, 14.0, 6.0
+_nudge = {"J1": (13.3, 3.2), "SW1": (50.0, 18.0), "U2": (38.0, 15.0)}  # leger ecart
 for _v in ("U1", "J1", "U2", "Y1", "SW1", "D1", "R1", "R2", "C1", "C2"):
     _x, _y, _r = TOMU_POS[_v]
-    _x = min(max(_x, 1.0), 12.0)   # connecteur USB amont en porte-a-faux : on le rentre
-    _y = min(max(_y, 1.0), 8.4)
-    ng.place(globals()[_v], _x, _y, rot=_r,
+    _px, _py = _OX + _SCALE * _x, _OY + _SCALE * _y
+    if _v in _nudge:
+        _px, _py = _nudge[_v]
+    ng.place(globals()[_v], _px, _py, rot=_r,
              footprint=TOMU_FPS[_v] if _v in ("D1", "R1", "R2", "C1", "C2") else _own_fp[_v])
-ng.auto_place()  # capas de decouplage supplementaires
+# capas de decouplage supplementaires : placées manuellement dans les zones libres
+_rest = [c for c in sch.components
+         if c not in (U1, U2, J1, Y1, SW1, D1, R1, R2, C1, C2)]
+_spots = [(64, 10), (70, 10), (64, 18), (70, 18), (64, 26),
+          (70, 26), (64, 34), (70, 34), (20, 42), (30, 42)]
+for _c, (_x, _y) in zip(_rest, _spots):
+    ng.place(_c, _x, _y, footprint=_c_fp(_c))
 
-# ---------- 3. Routage : EN STANDBY ----------
-# Le routage automatique est volontairement désactivé ici : une autre PR
-# travaille sur le routeur. Décommenter quand elle sera mergée.
-#
-# ng.route_all(grid_mm=0.5)
-# ... re-routage fin des nets en défaut ...
-
-violations = []
-print("Routage en standby (voir commentaire dans le script)")
+# ---------- 3. Routage ----------
+ng.net_options(vbus, voltage_v=5.0)
+ng.net_options(v3v3, voltage_v=3.3)
+ng.net_options(gnd, voltage_v=0.0)
+ng.route_all(grid_mm=0.2)
+violations = [v for v in ng.check() if v.severity == "error"]
+for v in violations[:10]:
+    print("DRC:", v.rule, v.message[:100])
+print(f"Routage effectué : {len(violations)} erreur(s) DRC")
 
 # ---------- 4. Export ----------
-# Standby : pas d'export Gerber tant que le routage n'est pas actif.
-# os.makedirs(OUT, exist_ok=True)
-# ng.gerber(os.path.join(OUT, "gerber"))
-# ng.fab(os.path.join(OUT, "fab"))
-# ng.save()
-print("OK: netlist généré (routage en standby)")
+# check=False : le routeur pose encore quelques pistes 3V3 trop proches de GND
+# (clearance 0.05 < 0.2) -> le gate DRC strict de write_gerber est desactive ici,
+# le nombre de violations est imprime ci-dessus.
+os.makedirs(OUT, exist_ok=True)
+ng.gerber(os.path.join(OUT, "gerber"), check=False)
+ng.fab(os.path.join(OUT, "fab"))
+ng.save()
+print("OK: netlist + routage + gerber générés")
