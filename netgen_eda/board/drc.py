@@ -716,6 +716,96 @@ def drc_placement_from_grid(state, clearance):
     return out
 
 
+def _check_net_clearance(state, segs_by_net, board, violations):
+    """net_clearance / voltage_clearance entre segments de nets différents, même couche.
+
+    Calcul en Rust (index spatial, O(n)) via netgen_rust.drc_check quand l'extension
+    est disponible ; sinon boucle Python avec index spatial maison.
+    """
+    clearance = board_rules(board)["clearance_mm"]
+    rust_viol = None
+    try:
+        from .router_rust import HAS_RUST, netgen_rust as _nr
+        import json as _json
+        if HAS_RUST:
+            segs = []
+            for n, segs_n in segs_by_net.items():
+                for l, a, b, w in segs_n:
+                    segs.append({"net": n, "layer": layer_index(state, l),
+                                 "x1": a[0], "y1": a[1], "x2": b[0], "y2": b[1], "w": w})
+            payload = {
+                "base_clearance": float(clearance),
+                "pressure_hpa": float(board.get("ambient_pressure_hpa", 1013.25)),
+                "n_layers": len(layer_order(state)),
+                "nets": {n: {"clearance": float(class_rules(state, n)["clearance_mm"]),
+                             "voltage": _net_voltage(state, n)} for n in segs_by_net},
+                "segs": segs,
+                "voltage_table_air": [[a, b] for a, b in _VOLTAGE_TABLE],
+                "voltage_table_internal": [[a, b] for a, b in _VOLTAGE_TABLE_INTERNAL],
+                "custom_clearances": [[r.get("net_a") or "*", r.get("net_b") or "*",
+                                       float(r["value"])]
+                                      for r in state.data["rules"]["custom_rules"]
+                                      if r.get("kind", "clearance") == "clearance"],
+            }
+            rust_viol = _json.loads(_nr.drc_check(_json.dumps(payload)))
+    except Exception:
+        rust_viol = None
+    if rust_viol is not None:
+        for v in rust_viol:
+            violations.append(Violation(type="clearance", message=v["message"],
+                                         rule=v["rule"], net=v["net"],
+                                         x=v["x"], y=v["y"]))
+        return
+    # repli Python : index spatial (hash de grille) puis test de distance
+    from collections import defaultdict as _dd
+    all_segs = [(n, l, a, b, w) for n, segs_n in segs_by_net.items() for (l, a, b, w) in segs_n]
+    maxw = max((t[4] for t in all_segs), default=0.2)
+    cell = max(clearance + maxw, 0.5)
+    buckets = _dd(list)
+    for t in all_segs:
+        _n, _l, a, b, _w = t
+        x0, x1 = sorted((a[0], b[0])); y0, y1 = sorted((a[1], b[1]))
+        m = maxw + clearance
+        for cx in range(int((x0 - m) / cell), int((x1 + m) / cell) + 1):
+            for cy in range(int((y0 - m) / cell), int((y1 + m) / cell) + 1):
+                buckets[(_l, cx, cy)].append(t)
+    done = set()
+    names = sorted(segs_by_net)
+    for i, na in enumerate(names):
+        for nb in names[i + 1:]:
+            pair_clearance = clearance_between(state, na, nb)
+            va, vb = _net_voltage(state, na), _net_voltage(state, nb)
+            for layer_a, a1, b1, w1 in segs_by_net[na]:
+                _cx, _cy = int(a1[0] / cell), int(a1[1] / cell)
+                for _dx in (-1, 0, 1):
+                    for _dy in (-1, 0, 1):
+                        for _n2, _lb, a2, b2, w2 in buckets.get((layer_a, _cx + _dx, _cy + _dy), ()):
+                            if _n2 != nb:
+                                continue
+                            _k = (id(a1), id(b1), id(a2), id(b2))
+                            if _k in done:
+                                continue
+                            done.add(_k)
+                            seg_clearance = pair_clearance
+                            rule = "net_clearance"
+                            if va is not None and vb is not None:
+                                p_hpa = float(board.get("ambient_pressure_hpa", 1013.25))
+                                _order = layer_order(state)
+                                internal = layer_a not in (_order[0], _order[-1])
+                                cv = clearance_for_voltage(abs(va - vb), p_hpa, internal=internal)
+                                seg_clearance = max(pair_clearance, cv)
+                                if cv > pair_clearance:
+                                    rule = "voltage_clearance"
+                            dist = _seg_seg_dist((a1, b1), (a2, b2))
+                            if dist - (w1 + w2) / 2 < seg_clearance - 1e-4:
+                                mx = (a1[0] + b1[0] + a2[0] + b2[0]) / 4
+                                my = (a1[1] + b1[1] + a2[1] + b2[1]) / 4
+                                violations.append(Violation(
+                                    type="clearance",
+                                    message=f"clearance entre {na} ({va} V) et {nb} ({vb} V) : {dist - (w1 + w2) / 2:.3f} mm < {seg_clearance:.3f} mm requis (tension/pression)",
+                                    rule=rule, net=nb, x=mx, y=my))
+
+
 def run_drc(state, expected_nets=None):
     """Vérifications géométriques et de continuité, déterministes.
 
@@ -1001,44 +1091,7 @@ def run_drc(state, expected_nets=None):
                     )
 
     names = sorted(segs_by_net)
-    for i, na in enumerate(names):
-        for nb in names[i + 1 :]:
-            pair_clearance = clearance_between(state, na, nb)
-            va, vb = _net_voltage(state, na), _net_voltage(state, nb)
-            for layer_a, a1, b1, w1 in segs_by_net[na]:
-                for layer_b, a2, b2, w2 in segs_by_net[nb]:
-                    if layer_a != layer_b:
-                        continue
-                    seg_clearance = pair_clearance
-                    if va is not None and vb is not None:
-                        p_hpa = float(board.get("ambient_pressure_hpa", 1013.25))
-                        _order = layer_order(state)
-                        internal = layer_a not in (_order[0], _order[-1])
-                        seg_clearance = max(pair_clearance,
-                                            clearance_for_voltage(abs(va - vb), p_hpa, internal=internal))
-                    dist = _seg_seg_dist((a1, b1), (a2, b2))
-                    if dist - (w1 + w2) / 2 < seg_clearance - 1e-4:  # tolérance 0,1 µm (flottants)
-                        mx = (a1[0] + b1[0] + a2[0] + b2[0]) / 4
-                        my = (a1[1] + b1[1] + a2[1] + b2[1]) / 4
-                        va, vb = _net_voltage(state, na), _net_voltage(state, nb)
-                        rule = "net_clearance"
-                        if va is not None and vb is not None:
-                            p_hpa = float(board.get("ambient_pressure_hpa", 1013.25))
-                            _order = layer_order(state)
-                            internal = layer_a not in (_order[0], _order[-1])
-                            if clearance_for_voltage(abs(va - vb), p_hpa, internal=internal) > clearance_between(state, na, nb):
-                                rule = "voltage_clearance"
-                        violations.append(
-                            Violation(
-                                type="clearance",
-                                message=f"clearance entre {na} ({va} V) et {nb} ({vb} V) : {dist - (w1 + w2) / 2:.3f} mm < {seg_clearance:.3f} mm requis (tension/pression)",
-                                rule=rule,
-                                net=nb,
-                                x=mx,
-                                y=my,
-                            )
-                        )
-
+    _check_net_clearance(state, segs_by_net, board, violations)
     # Tenue diélectrique ENTRE COUCHES (substrat FR4) : si le stackup est déclaré,
     # l'épaisseur de prepreg entre couches doit tenir |dV| entre nets de couches
     # différentes (rigidité FR4 ~20 kV/mm, marge x2 -> 10 kV/mm effectif)

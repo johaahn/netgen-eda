@@ -166,7 +166,8 @@ v3v3.pins[0].set_power(3.3, plan="3V3")
 gnd.pins[0].set_power(0.0, plan="main")
 
 ng = board("openesc_20x20_board.json", width_mm=ESC_BOARD_W, height_mm=ESC_BOARD_H,
-           layers=6, grid_mm=0.0001)
+           layers=6, grid_mm=0.0001,
+           design_rules={"clearance_mm": 0.1, "trace_width_mm": 0.3})  # regles design amont (4in1-mini)
 ng.state.data["board"]["component_clearance_mm"] = 0.0  # courtyards KiCad : clearance 0
 ng.plane_strategy("6L")
 # courants par net -> DRC largeur de piste / nombre de vias

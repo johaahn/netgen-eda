@@ -18,6 +18,8 @@ def plane_region_polygon(plane, board):
     carte (`board.outline`) si `region=None` et forme complexe, ou bbox sinon.
     Utilisé pour le DRC `plane_outline`, le rendu et l'export Gerber."""
     from .geometry import outline_polygon
+    if plane.get("polygon"):
+        return [(float(px), float(py)) for px, py in plane["polygon"]]
     region = plane.get("region")
     if region is not None:
         x0, y0 = float(region["x0"]), float(region["y0"])
@@ -32,6 +34,16 @@ def plane_region_polygon(plane, board):
 def in_region(region, x, y):
     x0, y0, x1, y1 = region
     return x0 <= x <= x1 and y0 <= y <= y1
+
+
+def plane_contains(plane, board, x, y):
+    """Test d'appartenance à la région d'un plan : polygone explicite si
+    présent, sinon rectangle de région, sinon carte entière."""
+    poly = plane.get("polygon")
+    if poly:
+        from .geometry import point_in_polygon
+        return point_in_polygon(x, y, poly)
+    return in_region(region_of(plane, board), x, y)
 
 
 def auto_planes(state, schematic, layer="bottom"):

@@ -108,4 +108,8 @@ Avant TOUTE évolution/feature du code, suivre impérativement :
 4. **Cadrage légal** : pour les normes (IPC…), formuler « conforme aux règles usuelles
    inspirées de l'IPC-xxxx » — jamais de logo/marque ni de certification revendiquée,
    jamais de reproduction verbatim des tables copyrightées ;
-5. Livraison par branche `vibe/<slug>-<suffix>` + PR draft, merge après validation.
+5. Livraison par branche `vibe/<slug>-<suffix>` + PR draft, merge après validation ;
+6. **Debug : ne JAMAIS relancer N fois le même routage avec des filtres différents**
+   (grep/tail en pipe). Une seule exécution -> sortie écrite dans un FICHIER
+   (ex. `/tmp/dbg_run.txt`), puis on parse/filtre ce fichier à volonté
+   (jq/python sur le JSON de violations). Objectif : DRC = 0 en sortie de routage.

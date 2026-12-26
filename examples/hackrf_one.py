@@ -289,7 +289,8 @@ v3v3.pins[0].set_power(3.3, plan="3V3")
 gnd.pins[0].set_power(0.0, plan="main")
 
 ng = board("hackrf_one_board.json", width_mm=BOARD_W, height_mm=BOARD_H,
-           layers=4, grid_mm=0.0001, auto_planes_from_schematic=False)
+           layers=4, grid_mm=0.0001, auto_planes_from_schematic=False,
+           design_rules={"clearance_mm": 0.1778, "trace_width_mm": 0.3048})  # regles design amont (hackrf-one)
 ng.state.data["board"]["component_clearance_mm"] = 0.0  # courtyards KiCad : clearance 0
 ng.plane_strategy("4L")
 # courants par net -> DRC largeur de piste / nombre de vias

@@ -640,8 +640,11 @@ fn grid_candidates() -> PyResult<String> {
     Ok(serde_json::to_string(&out).unwrap())
 }
 
+pub mod drc;
+
 #[pymodule]
 fn netgen_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(drc::drc_check, m)?)?;
     m.add_function(wrap_pyfunction!(astar_route, m)?)?;
     m.add_function(wrap_pyfunction!(route_all, m)?)?;
     m.add_function(wrap_pyfunction!(auto_place, m)?)?;

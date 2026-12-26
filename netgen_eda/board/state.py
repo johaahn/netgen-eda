@@ -883,9 +883,21 @@ class BoardState:
         Deux plans de nets différents sur la même couche ne doivent pas se
         chevaucher (vérifié par le DRC, règle `plane_overlap`).
         """
+        # alias top/bottom -> L1/Ln pour les cartes >= 4 couches (layer_order = L1..Ln)
+        n = int(self.data["board"].get("layers", 2))
+        if n >= 4:
+            if layer == "top":
+                layer = "L1"
+            elif layer == "bottom":
+                layer = f"L{n}"
         plane = {"net": net, "layer": layer, "antipads": []}
         if region is not None:
-            plane["region"] = {k: float(region[k]) for k in ("x0", "y0", "x1", "y1")}
+            if "polygon" in region:
+                plane["polygon"] = [(float(px), float(py)) for px, py in region["polygon"]]
+                xs = [pt[0] for pt in plane["polygon"]]; ys = [pt[1] for pt in plane["polygon"]]
+                plane["region"] = {"x0": min(xs), "y0": min(ys), "x1": max(xs), "y1": max(ys)}
+            else:
+                plane["region"] = {k: float(region[k]) for k in ("x0", "y0", "x1", "y1")}
         if clearance_mm is not None:
             plane["clearance_mm"] = float(clearance_mm)
         planes = self.data["planes"]

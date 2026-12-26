@@ -212,7 +212,9 @@ v3v3.pins[0].set_power(3.3, plan="3V3")
 gnd.pins[0].set_power(0.0, plan="main")
 ng_voltage = None  # les attributs net (voltage_v) sont poses apres board()
 
-board("usb_arm_board.json", width_mm=80, height_mm=50, layers=2, grid_mm=0.01)
+board("usb_arm_board.json", width_mm=80, height_mm=50, layers=2, grid_mm=0.01,
+      design_rules={"clearance_mm": 0.1524, "trace_width_mm": 0.254,
+                    "via_drill_mm": 0.3, "via_pad_mm": 0.6})  # regles design amont (tomu)
 ng.plane_strategy("2L")
 ng.net_options(gnd, plane="GND", layer="bottom")   # plan de masse face arrière
 
