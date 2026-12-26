@@ -294,10 +294,17 @@ def prefill_grid(state, grid_mm=None):
     from .geometry import outline_polygon, cutout_polygons
     from .router_rust import netgen_rust, HAS_RUST
     board = state.data["board"]
-    if grid_mm is None:
-        # RÈGLE : la grille = PGCD des offsets de pads des composants, ni plus ni moins
-        board["grid_mm"] = compute_grid_from_pitches(state) or 0.05
-    g = float(grid_mm or board["grid_mm"])
+    pgcd = compute_grid_from_pitches(state)
+    if grid_mm is not None:
+        g = float(grid_mm)
+    elif "grid_mm" in board:
+        # grille posée explicitement par l'utilisateur : autorisée si plus fine
+        # (diviseur du PGCD) ; un non-multiple sera bloqué par le no-go pad_grid_alignment
+        g = float(board["grid_mm"])
+    else:
+        # RÈGLE : par défaut la grille = PGCD des offsets de pads des composants
+        g = pgcd or 0.05
+        board["grid_mm"] = g
     refs = sorted(state.data["placement"])
     boxes = [_bbox(state.data["placement"][r]) for r in refs]
     payload = {

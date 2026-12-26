@@ -2058,3 +2058,29 @@ class TestPadGridAlignment(unittest.TestCase):
         # rotation 90° : les offsets restent sur la grille si le centre y est
         state.place("R3", 30.5, 10.5, rot=90, footprint=fp_ok)
         self.assertEqual([v for v in run_drc(state) if v.rule == "pad_grid_alignment" and v.ref == "R3"], [])
+
+
+
+class TestGridFromComponentGcd(unittest.TestCase):
+    def test_grid_is_gcd_of_pad_offsets_and_divisor_override(self):
+        from netgen_eda.board.placement import compute_grid_from_pitches, prefill_grid
+        state = make_state(width_mm=30, height_mm=20)
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": "A", "x": -0.5, "y": 0, "size_mm": 0.4},
+            {"net": "B", "x": 0.5, "y": 0, "size_mm": 0.4}]}
+        state.place("R1", 10, 10, footprint=fp)
+        fp2 = {"w_mm": 3.2, "h_mm": 1.6, "pads": [  # 0603 : offsets ±0.95
+            {"net": "A", "x": -0.95, "y": 0, "size_mm": 0.8},
+            {"net": "B", "x": 0.95, "y": 0, "size_mm": 0.8}]}
+        state.place("C1", 20, 10, footprint=fp2)
+        self.assertAlmostEqual(compute_grid_from_pitches(state), 0.05)  # pgcd(0.5, 0.95)
+        prefill_grid(state)
+        self.assertAlmostEqual(state.data["board"]["grid_mm"], 0.05)
+        # override plus fin (diviseur du pgcd) : accepté
+        prefill_grid(state, grid_mm=0.025)
+        self.assertAlmostEqual(state.data["board"].get("grid_mm", 0.05), 0.05)  # board inchangé
+        # non-multiple (0.07) : les pads tombent hors grille -> no-go DRC error
+        state.data["board"]["grid_mm"] = 0.07
+        viol = [v for v in run_drc(state) if v.rule == "pad_grid_alignment"]
+        self.assertTrue(viol)
+        self.assertEqual(viol[0].severity, "error")
