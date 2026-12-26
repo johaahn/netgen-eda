@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass
 from .planes import in_region, region_of
 from .impedance import stackup_of, width_for_impedance
 from .geometry import (
+    board_grid_mm,
     cutout_polygons,
     inside_board,
     npth_shapes,
@@ -135,6 +136,23 @@ def width_for_current_amps(current_a, delta_t_c=10.0, internal=False, t_mm=0.035
     t_mil = float(t_mm) / 0.0254
     width_mil = area_mil2 / t_mil
     return width_mil * 0.0254
+
+
+def via_current_capacity_a(drill_mm, t_mm=0.035, delta_t_c=10.0):
+    """Courant max (A) d'un via : fût cylindrique de section A = pi * drill * t,
+    formule IPC-2221 I = k * dT^0.44 * A^0.725 (k = 0.048, via = surface externe)."""
+    d = float(drill_mm)
+    t = float(t_mm)
+    if d <= 0 or t <= 0:
+        raise ValueError("drill_mm et t_mm doivent être > 0")
+    area_mil2 = math.pi * (d / 0.0254) * (t / 0.0254)
+    return 0.048 * float(delta_t_c) ** 0.44 * area_mil2 ** 0.725
+
+
+def vias_needed_for_current(current_a, drill_mm, t_mm=0.035, delta_t_c=10.0):
+    """Nombre minimal de vias en parallèle pour supporter `current_a` (A)."""
+    cap = via_current_capacity_a(drill_mm, t_mm=t_mm, delta_t_c=delta_t_c)
+    return max(1, int(math.ceil(float(current_a) / cap - 1e-12)))
 
 
 def net_length_mm(state, net):
@@ -644,6 +662,51 @@ def summarize_violations(violations):
             for rule, n in counts.most_common()]
 
 
+
+
+def drc_placement_from_grid(state, clearance):
+    """DRC de placement depuis la grille d'occupation pré-remplie (Rust, grille commune
+    board.grid_mm) : la grille fournit les CANDIDATS (paires de composants adjacents,
+    composants hors contour), le jugement final reste géométrique exact.
+    Retourne une liste de Violation, ou None si pas de grille."""
+    grid = state.data.get("_occupancy_grid")
+    if not grid:
+        return None
+    from .router_rust import netgen_rust, HAS_RUST
+    from .geometry import inside_board
+    refs = grid["refs"]
+    out = []
+    if HAS_RUST:
+        import json as _json
+        pairs = _json.loads(netgen_rust.grid_candidates())
+    else:
+        pairs = []
+    seen = set()
+    for ra, rb in pairs:
+        pair = (min(ra, rb), max(ra, rb))
+        if pair in seen:
+            continue
+        seen.add(pair)
+        ea, eb = state.data["placement"][ra], state.data["placement"][rb]
+        if _component_dist(ea, eb, clearance) < clearance - _EPS:
+            out.append(Violation(
+                type="clearance",
+                message=f"clearance < {clearance} mm entre {ra} et {rb} (grille)",
+                rule="component_clearance", ref=rb, x=eb["x"], y=eb["y"]))
+    # hors contour : candidats = composants dont une cellule de bbox est hors carte
+    for ref in refs:
+        entry = state.data["placement"][ref]
+        if entry.get("on_edge"):
+            continue
+        x0, y0, x1, y1 = _bbox(entry)
+        corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+        if not all(inside_board(state, cx, cy) for cx, cy in corners):
+            out.append(Violation(
+                type="bounds", message=f"{ref} hors du contour / découpe (grille)",
+                rule="board_outline", ref=ref, x=entry["x"], y=entry["y"]))
+    return out
+
+
 def run_drc(state, expected_nets=None):
     """Vérifications géométriques et de continuité, déterministes.
 
@@ -664,6 +727,7 @@ def run_drc(state, expected_nets=None):
 
     placement = state.data["placement"]
     bboxes = {ref: _bbox(entry) for ref, entry in placement.items()}
+    _grid_drc = drc_placement_from_grid(state, clearance)
 
     # contour de carte + zones interdites
     for ref, entry in placement.items():
@@ -713,6 +777,27 @@ def run_drc(state, expected_nets=None):
                         )
                     )
 
+    # règles `near` (placement) : distance max entre deux composants
+    for rule in state.data["rules"]["custom_rules"]:
+        if rule.get("kind") != "near":
+            continue
+        ra, rb = rule.get("ref_a"), rule.get("ref_b")
+        if ra not in placement or rb not in placement:
+            continue
+        ea, eb = placement[ra], placement[rb]
+        d = math.hypot(float(ea["x"]) - float(eb["x"]), float(ea["y"]) - float(eb["y"]))
+        if d > float(rule["max_mm"]) + _EPS:
+            violations.append(
+                Violation(
+                    type="distance",
+                    message=f"near: {ra} et {rb} à {d:.3f} mm > {rule['max_mm']} mm max",
+                    rule="max_component_distance",
+                    ref=rb,
+                    x=eb["x"],
+                    y=eb["y"],
+                )
+            )
+
     # non-recouvrement + clearance entre composants
     refs = sorted(placement)
     for i, ra in enumerate(refs):
@@ -733,6 +818,43 @@ def run_drc(state, expected_nets=None):
                         y=placement[rb]["y"],
                     )
                 )
+
+    # largeur de piste = multiple de la grille (no-go, comme pour les pads)
+    _g0 = board_grid_mm(board)
+    if _g0 > 0:
+        for _w in [float(e.get("width_mm")) for e in state.data["routing"]["nets"].values() if e.get("width_mm")]:
+            _wc = _w / _g0
+            if abs(_wc - round(_wc)) > 1e-6 or round(_wc) % 2 == 0:
+                violations.append(Violation(
+                    type="grid_alignment", severity="error",
+                    message=f"largeur de piste {_w} mm doit être 2N+1 x grille ({_g0} mm)",
+                    rule="trace_width_grid"))
+                break
+
+    # alignement des pads sur la grille commune (board.grid_mm, défaut 0.05 mm) :
+    # avec des rotations en multiples de 90° et des centres snappés sur la grille de
+    # placement, les pads ne sont sur la grille que si leurs offsets d'empreinte le
+    # sont aussi — sinon le routeur peut manquer les centres de pads
+    grid = board_grid_mm(board)
+    if grid > 0:
+        for ref in sorted(placement):
+            for pad in _pad_positions(ref, placement[ref]):
+                for coord in (pad["x"], pad["y"]):
+                    if abs(coord / grid - round(coord / grid)) > 1e-6:
+                        violations.append(
+                            Violation(
+                                type="grid_alignment",
+                                severity="error",
+                                message=(f"pad de {ref} hors grille {grid} mm "
+                                         f"(coord {coord:.4f} mm) — pas d'empreinte "
+                                         f"compatible ou rotation non multiple de 90°"),
+                                rule="pad_grid_alignment",
+                                ref=ref,
+                                x=pad["x"],
+                                y=pad["y"],
+                            )
+                        )
+                        break
 
     # routage : largeur, contour, vias, clearance inter-nets
     nets = state.data["routing"]["nets"]
@@ -758,7 +880,8 @@ def run_drc(state, expected_nets=None):
             if current_a is not None:
                 _order = layer_order(state)
                 internal = seg.get("layer", "top") not in (_order[0], _order[-1])
-                w_req = width_for_current_amps(current_a, internal=internal)
+                _t = float(state.data["board"].get("stackup", {}).get("t_mm", 0.035))
+                w_req = width_for_current_amps(current_a, internal=internal, t_mm=_t)
                 if w < w_req - _EPS:
                     violations.append(
                         Violation(
@@ -844,6 +967,23 @@ def run_drc(state, expected_nets=None):
                         y=via["y"],
                     )
                 )
+            current_a = (state.data["rules"]["net_options"].get(name) or {}).get("current_a")
+            if current_a is not None:
+                _t = float(board.get("stackup", {}).get("t_mm", 0.035))
+                _cap = sum(via_current_capacity_a(float(v.get("drill_mm", 0.0)), t_mm=_t)
+                           for v in entry.get("vias", []))
+                if _cap < float(current_a) - _EPS:
+                    violations.append(
+                        Violation(
+                            type="via_ampacity",
+                            message=f"vias de {name} : capacité totale {_cap:.2f} A < {current_a} A requis "
+                                    f"({len(entry.get('vias', []))} via(s))",
+                            rule="via_ampacity",
+                            net=name,
+                            x=entry["vias"][0]["x"] if entry.get("vias") else None,
+                            y=entry["vias"][0]["y"] if entry.get("vias") else None,
+                        )
+                    )
 
     names = sorted(segs_by_net)
     for i, na in enumerate(names):
@@ -1262,6 +1402,12 @@ def run_drc(state, expected_nets=None):
                         )
 
     violations.extend(_check_connectivity(state, expected_nets))
+    if _grid_drc is not None:
+        # les règles de placement proviennent de la grille d'occupation pré-remplie
+        violations = [v for v in violations
+                      if v.rule not in ("board_outline", "cutout_clearance", "component_clearance")
+                      or v.ref not in placement]
+        violations.extend(_grid_drc)
     waivers = state.data["drc"]["waivers"]
     return [v for v in violations if not _waived(v, waivers)]
 
@@ -1269,7 +1415,7 @@ def run_drc(state, expected_nets=None):
 IPC_RULES = [
     "board_outline", "plane_outline", "keep_out", "routing_keep_out",
     "component_clearance", "min_trace_width", "net_clearance", "same_net_clearance",
-    "voltage_clearance", "dielectric_withstand", "trace_ampacity", "component_current",
+    "voltage_clearance", "dielectric_withstand", "trace_ampacity", "via_ampacity", "component_current",
     "min_via_drill", "min_via_pad", "via_type", "annular_ring", "aspect_ratio",
     "plane_overlap", "plane_via_clearance", "npth_clearance", "cutout_clearance",
     "length_match", "impedance_mismatch", "diff_pair_skew", "diff_pair_width", "silk_on_pad",

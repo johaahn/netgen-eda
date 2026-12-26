@@ -49,8 +49,14 @@ def auto_planes(state, schematic, layer="bottom"):
 
 
 def _split_power_regions(state, layer, power, gap=1.0):
-    """Un plan par rail d'alim sur `layer`, régions côte à côte (gap entre elles)."""
+    """Un plan par rail d'alim sur `layer`. Carte rectangulaire : régions côte à
+    côte (gap entre elles). Forme complexe (board.outline) : région=None, chaque
+    plan épouse le contour (une bande verticale traverserait la découpe)."""
     board = state.data["board"]
+    if board.get("outline"):
+        for net in sorted(power):
+            state.add_plane(f"PWR_{net}", net, layer=layer, region=None, clearance_mm=gap)
+        return
     w = float(board["width_mm"])
     n = len(power)
     for i, net in enumerate(sorted(power)):

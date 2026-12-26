@@ -5,6 +5,7 @@ puis copier libnetgen_rust.so en netgen_rust.so (voir rust/build.sh).
 """
 
 import math
+from .geometry import board_grid_mm
 
 from .drc import _seg_of, _union_touching_endpoints, _UnionFind, _pad_positions
 from .router_rust import HAS_RUST, rust_astar_route
@@ -18,10 +19,11 @@ if not HAS_RUST:
 
 import time as _time
 
-ROUTE_STATS = {"calls": 0, "timeouts": 0, "failures": 0, "ms_total": 0.0, "per_net_ms": {}}
+ROUTE_STATS = {"calls": 0, "timeouts": 0, "failures": 0, "ms_total": 0.0, "per_net_ms": {},
+               "failed_nets": [], "expansions": 0, "per_net_exp": {}}  # [(net, raison)] : nets non routés (max_attempts ou impossible)
 
 
-def astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
+def astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid_mm=0.1,
                 allow_via=True, via_cost=5.0, max_expansions=200000,
                 soft=False, penalty=3.0, history=None, time_budget_ms=2000):
     """Route A* (Rust) entre deux points. Retourne {"segments", "vias"} ou None.
@@ -33,7 +35,7 @@ def astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
                          allow_via=allow_via, via_cost=via_cost,
                          max_expansions=max_expansions * 10,
                          soft=soft, penalty=penalty, history=history,
-                         time_budget_ms=time_budget_ms)
+                         time_budget_ms=time_budget_ms, goal_layer=goal_layer)
     dt = (_time.perf_counter() - t0) * 1000.0
     ROUTE_STATS["calls"] += 1
     ROUTE_STATS["ms_total"] += dt
@@ -41,6 +43,10 @@ def astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
         ROUTE_STATS["per_net_ms"][net] = ROUTE_STATS["per_net_ms"].get(net, 0.0) + dt
     if r is None:
         ROUTE_STATS["failures"] += 1
+    else:
+        ROUTE_STATS["expansions"] = ROUTE_STATS.get("expansions", 0) + r.get("expansions", 0)
+        if net:
+            ROUTE_STATS["per_net_exp"][net] = ROUTE_STATS["per_net_exp"].get(net, 0) + r.get("expansions", 0)
     return r
 
 
@@ -58,12 +64,46 @@ def min_pad_pitch_mm(state):
     return best
 
 
-def connect_net(state, net, grid_mm=0.1, max_attempts=50, soft=False, penalty=3.0, history=None,
+def _pad_components(state, net, pads):
+    """Racines union-find des pads d'un net selon les segments/vias déjà routés
+    (même critère que le DRC net_connectivity, sans les plans)."""
+    uf = _UnionFind()
+    entry = state.data["routing"]["nets"].get(net, {"segments": [], "vias": []})
+    endpoints = []
+    for i, seg in enumerate(entry.get("segments", [])):
+        a, b = _seg_of(seg)
+        w = float(seg.get("width_mm", entry.get("width_mm", 0.2)))
+        uf.union(f"s{i}a", f"s{i}b")
+        endpoints.append((f"s{i}a", a, seg.get("layer", "top"), w / 2))
+        endpoints.append((f"s{i}b", b, seg.get("layer", "top"), w / 2))
+    _union_touching_endpoints(uf, endpoints)
+    for j, via in enumerate(entry.get("vias", [])):
+        radius = float(via.get("pad_mm", 0.6)) / 2
+        vx, vy = float(via["x"]), float(via["y"])
+        for node, (ex, ey), _l, hw in endpoints:
+            if math.hypot(ex - vx, ey - vy) <= radius + hw + 1e-9:
+                uf.union(f"v{j}", node)
+        for k, pad in enumerate(pads):
+            if math.hypot(pad["x"] - vx, pad["y"] - vy) <= pad["size_mm"] / 2 + radius + 1e-9:
+                uf.union(f"p{k}", f"v{j}")
+    from .drc import layer_index
+    for k, pad in enumerate(pads):
+        for node, (ex, ey), layer, hw in endpoints:
+            if layer_index(state, layer) != layer_index(state, pad["layer"]):
+                continue
+            if math.hypot(ex - pad["x"], ey - pad["y"]) <= pad["size_mm"] / 2 + hw + 1e-9:
+                uf.union(f"p{k}", node)
+    return [uf.find(f"p{k}") for k in range(len(pads))]
+
+
+def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3.0, history=None,
                 max_expansions=200000, time_budget_ms=2000):
     """Connecte entre eux tous les pads d'un net (A* Rust + vias), journalisé.
 
     La grille effective est plafonnée à la moitié du plus petit pitch de pads
     (la grille doit rester < pitch pour atteindre les pads)."""
+    if grid_mm is None:
+        grid_mm = board_grid_mm(state.data["board"])  # grille unique de la carte
     pads = []
     for ref, entry in state.data["placement"].items():
         for pad in _pad_positions(ref, entry):
@@ -71,40 +111,8 @@ def connect_net(state, net, grid_mm=0.1, max_attempts=50, soft=False, penalty=3.
                 pads.append(pad)
     if len(pads) < 2:
         return True
-    pitch = min_pad_pitch_mm(state)
-    if pitch is not None and grid_mm >= pitch:
-        print(f"route {net}: grille {grid_mm} mm >= pitch pads {pitch:.3f} mm -> affinée à {pitch / 2:.3f} mm")
-        grid_mm = pitch / 2
 
-    def components():
-        uf = _UnionFind()
-        entry = state.data["routing"]["nets"].get(net, {"segments": [], "vias": []})
-        endpoints = []
-        for i, seg in enumerate(entry.get("segments", [])):
-            a, b = _seg_of(seg)
-            w = float(seg.get("width_mm", entry.get("width_mm", 0.2)))
-            uf.union(f"s{i}a", f"s{i}b")
-            endpoints.append((f"s{i}a", a, seg.get("layer", "top"), w / 2))
-            endpoints.append((f"s{i}b", b, seg.get("layer", "top"), w / 2))
-        _union_touching_endpoints(uf, endpoints)
-        for j, via in enumerate(entry.get("vias", [])):
-            radius = float(via.get("pad_mm", 0.6)) / 2
-            vx, vy = float(via["x"]), float(via["y"])
-            for node, (ex, ey), _l, hw in endpoints:
-                if math.hypot(ex - vx, ey - vy) <= radius + hw + 1e-9:
-                    uf.union(f"v{j}", node)
-            # un via sur un pad de son net connecte le pad (comme dans le DRC)
-            for k, pad in enumerate(pads):
-                if math.hypot(pad["x"] - vx, pad["y"] - vy) <= pad["size_mm"] / 2 + radius + 1e-9:
-                    uf.union(f"p{k}", f"v{j}")
-        for k, pad in enumerate(pads):
-            from .drc import layer_index
-            for node, (ex, ey), layer, hw in endpoints:
-                if layer_index(state, layer) != layer_index(state, pad["layer"]):
-                    continue
-                if math.hypot(ex - pad["x"], ey - pad["y"]) <= pad["size_mm"] / 2 + hw + 1e-9:
-                    uf.union(f"p{k}", node)
-        return [uf.find(f"p{k}") for k in range(len(pads))]
+    components = lambda: _pad_components(state, net, pads)
 
     attempts = 0
     while len(set(components())) > 1 and attempts < max_attempts:
@@ -118,9 +126,9 @@ def connect_net(state, net, grid_mm=0.1, max_attempts=50, soft=False, penalty=3.
         routed = False
         for _dist, b in others:
             result = None
-            for g in (grid_mm, grid_mm / 2):
+            for g in (grid_mm,):  # la grille ne change JAMAIS de taille
                 result = astar_route(state, (a["x"], a["y"]), (b["x"], b["y"]),
-                                    net=net, layer=a["layer"], grid_mm=g,
+                                    net=net, layer=a["layer"], goal_layer=b["layer"], grid_mm=g,
                                     soft=soft, penalty=penalty, history=history,
                                     max_expansions=max_expansions,
                                     time_budget_ms=time_budget_ms)
@@ -135,8 +143,14 @@ def connect_net(state, net, grid_mm=0.1, max_attempts=50, soft=False, penalty=3.
             routed = True
             break
         if not routed:
+            ROUTE_STATS["failed_nets"].append(
+                (net, "impossible : aucun chemin A* trouvé (obstacles)"))
             return False
-    return len(set(components())) == 1
+    if len(set(components())) > 1:
+        ROUTE_STATS["failed_nets"].append(
+            (net, f"max_attempts={max_attempts} atteint, net encore coupé"))
+        return False
+    return True
 
 
 def _net_conflicts(state, nets, grid_mm):
@@ -284,3 +298,62 @@ def add_trombone(state, net, extra_mm, amplitude_mm=1.0):
             new_seg["width_mm"] = seg["width_mm"]
         state.add_segment(net, new_seg)
     return extra_mm
+
+
+def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
+    """Route une liste de nets en UNE SEULE passe Rust (la boucle tourne côté Rust,
+    `progress_cb(done, total, name)` est appelé ~1 fois/s pour une barre de progression).
+    Retourne {net: bool}."""
+    from .router_rust import rust_route_all, HAS_RUST
+    from .drc import class_rules, ipc_rules, _pad_positions
+    if grid_mm is None:
+        grid_mm = board_grid_mm(state.data["board"])
+    if not HAS_RUST or not nets:
+        return {n: connect_net(state, n, grid_mm=grid_mm) for n in nets}
+    rules = ipc_rules(state.data["board"].get("ipc_class", "2"))
+    net_ids = state.data.setdefault("_net_ids", {})
+    jobs = []
+    for net in nets:
+        pads = [p for ref, e in state.data["placement"].items()
+                for p in _pad_positions(ref, e) if p["net"] == net]
+        if len(pads) < 2:
+            continue
+        if len(set(_pad_components(state, net, pads))) == 1:
+            continue  # déjà fully connecté (ex. retouche manuelle) : on ne reroute pas
+        a = pads[0]
+        pairs = [(a["x"], a["y"], p["x"], p["y"], a["layer"]) for p in pads[1:]]
+        nid = net_ids.setdefault(net, len(net_ids) + 2)
+        jobs.append((net, nid, pairs))
+    if not jobs:
+        return {n: True for n in nets}
+    results = rust_route_all(state, jobs, grid_mm=grid_mm, progress_cb=progress_cb)
+    out = {}
+    for r in results:
+        net = r["name"]
+        out[net] = bool(r["ok"])
+        ROUTE_STATS["calls"] += 1
+        ROUTE_STATS["ms_total"] += r.get("ms", 0.0)
+        ROUTE_STATS["per_net_ms"][net] = ROUTE_STATS["per_net_ms"].get(net, 0.0) + r.get("ms", 0.0)
+        ROUTE_STATS["expansions"] = ROUTE_STATS.get("expansions", 0) + r.get("expansions", 0)
+        ROUTE_STATS["per_net_exp"][net] = r.get("expansions", 0)
+        if not r["ok"]:
+            ROUTE_STATS["failures"] += 1
+            ROUTE_STATS["failed_nets"].append((net, "impossible : aucun chemin A* trouvé (obstacles)"))
+        # largeur 2N+1 x grille + application des résultats
+        from .geometry import board_grid_mm as _bgm
+        import math as _m
+        _g = _bgm(state.data["board"])
+        entry = state.data["routing"]["nets"].get(net)
+        w = (entry or {}).get("width_mm") or class_rules(state, net)["trace_width_mm"]
+        from .geometry import snap_width_2n1
+        w = snap_width_2n1(w, _g, w)  # jamais sous la largeur demandée du net
+        for seg in r.get("segments", []):
+            seg = dict(seg)
+            seg["width_mm"] = w
+            state.add_segment(net, seg)
+        for via in r.get("vias", []):
+            via = dict(via)
+            via["drill_mm"] = rules["via_drill_mm"]
+            via["pad_mm"] = rules["via_pad_mm"]
+            state.add_via(net, via)
+    return out

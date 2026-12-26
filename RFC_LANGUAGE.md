@@ -59,6 +59,10 @@ p = BoardProject(sch, width_mm=80, height_mm=60, layers=4,
   (`suggest_layers()`).
 - **Placement** : `place(ref, x, y, rot=)`, `preplace`, `preplace_edge(t=0.5)`,
   `fix_component`, `auto_place()` (rotation arbitraire OBB/SAT, contour-aware).
+- **Règles de placement `near`** : `p.near(ref_a, ref_b, max_mm=8.0)` — le placeur
+  auto attire fortement la paire (poids 0.5) et le DRC vérifie la distance
+  (violation `max_component_distance`) ; typiquement pour coller une capa de
+  découplage à sa LED / au pin d'alim de son IC.
 - **Empreintes au niveau langage** :
 
 ```python

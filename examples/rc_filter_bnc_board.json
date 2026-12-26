@@ -4,7 +4,8 @@
     "width_mm": 50.0,
     "height_mm": 30.0,
     "layers": 2,
-    "ipc_class": "2"
+    "ipc_class": "2",
+    "silk": []
   },
   "constraints": {
     "fixed_components": {
@@ -76,9 +77,9 @@
       }
     },
     "R1": {
-      "x": 26.313049516849972,
-      "y": 14.843475241575014,
-      "rot": 0,
+      "x": 27.0,
+      "y": 6.5,
+      "rot": 0.0,
       "layer": "top",
       "locked": false,
       "footprint": {
@@ -101,9 +102,9 @@
       }
     },
     "C1": {
-      "x": 23.686950483150028,
-      "y": 16.156524758424986,
-      "rot": 0,
+      "x": 29.0,
+      "y": 23.0,
+      "rot": 0.0,
       "layer": "top",
       "locked": false,
       "footprint": {
@@ -144,8 +145,8 @@
             "pad_mm": 0.6
           },
           {
-            "x": 24.636950483150027,
-            "y": 16.156524758424986,
+            "x": 29.95,
+            "y": 23.0,
             "drill_mm": 0.3,
             "pad_mm": 0.6
           }
@@ -308,6 +309,306 @@
             ],
             "layer": "top",
             "width_mm": 0.3
+          },
+          {
+            "from": [
+              5.0,
+              12.0
+            ],
+            "to": [
+              8.0,
+              12.0
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              8.0,
+              12.0
+            ],
+            "to": [
+              9.0,
+              11.0
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              9.0,
+              11.0
+            ],
+            "to": [
+              12.5,
+              11.0
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              12.5,
+              11.0
+            ],
+            "to": [
+              13.0,
+              10.5
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              20.0,
+              10.5
+            ],
+            "to": [
+              22.5,
+              8.0
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              22.5,
+              8.0
+            ],
+            "to": [
+              23.0,
+              8.0
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              23.0,
+              8.0
+            ],
+            "to": [
+              23.5,
+              7.5
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              23.5,
+              7.5
+            ],
+            "to": [
+              24.0,
+              7.5
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              24.0,
+              7.5
+            ],
+            "to": [
+              24.5,
+              7.0
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              24.5,
+              7.0
+            ],
+            "to": [
+              25.5,
+              7.0
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              25.5,
+              7.0
+            ],
+            "to": [
+              26.0,
+              6.5
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              13.0,
+              10.5
+            ],
+            "to": [
+              13.5,
+              11.197533516983748
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              13.5,
+              11.197533516983748
+            ],
+            "to": [
+              14.0,
+              9.802466483016252
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              14.0,
+              9.802466483016252
+            ],
+            "to": [
+              14.5,
+              11.197533516983748
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              14.5,
+              11.197533516983748
+            ],
+            "to": [
+              15.0,
+              9.802466483016252
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              15.0,
+              9.802466483016252
+            ],
+            "to": [
+              15.5,
+              11.197533516983748
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              15.5,
+              11.197533516983748
+            ],
+            "to": [
+              16.0,
+              9.802466483016252
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              16.0,
+              9.802466483016252
+            ],
+            "to": [
+              16.5,
+              11.197533516983748
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              16.5,
+              11.197533516983748
+            ],
+            "to": [
+              17.0,
+              9.802466483016252
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              17.0,
+              9.802466483016252
+            ],
+            "to": [
+              17.5,
+              11.197533516983748
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              17.5,
+              11.197533516983748
+            ],
+            "to": [
+              18.0,
+              9.802466483016252
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              18.0,
+              9.802466483016252
+            ],
+            "to": [
+              18.5,
+              11.197533516983748
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              18.5,
+              11.197533516983748
+            ],
+            "to": [
+              19.0,
+              9.802466483016252
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              19.0,
+              9.802466483016252
+            ],
+            "to": [
+              19.5,
+              11.197533516983748
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              19.5,
+              11.197533516983748
+            ],
+            "to": [
+              20.0,
+              10.5
+            ],
+            "layer": "top",
+            "width_mm": 0.3
           }
         ],
         "vias": []
@@ -457,6 +758,210 @@
             ],
             "layer": "top",
             "width_mm": 0.3
+          },
+          {
+            "from": [
+              27.95,
+              23.0
+            ],
+            "to": [
+              27.95,
+              6.5
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              27.95,
+              6.5
+            ],
+            "to": [
+              30.95,
+              6.5
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              30.95,
+              6.5
+            ],
+            "to": [
+              31.95,
+              7.5
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              31.95,
+              7.5
+            ],
+            "to": [
+              35.45,
+              7.5
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              35.45,
+              7.5
+            ],
+            "to": [
+              35.95,
+              8.0
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              35.95,
+              8.0
+            ],
+            "to": [
+              36.45,
+              8.0
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              36.45,
+              8.0
+            ],
+            "to": [
+              36.95,
+              8.5
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              36.95,
+              8.5
+            ],
+            "to": [
+              37.45,
+              8.5
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              37.45,
+              8.5
+            ],
+            "to": [
+              37.95,
+              9.0
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              37.95,
+              9.0
+            ],
+            "to": [
+              38.45,
+              9.0
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              38.45,
+              9.0
+            ],
+            "to": [
+              38.95,
+              9.5
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              38.95,
+              9.5
+            ],
+            "to": [
+              39.95,
+              9.5
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              39.95,
+              9.5
+            ],
+            "to": [
+              40.45,
+              10.0
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              40.45,
+              10.0
+            ],
+            "to": [
+              41.95,
+              10.0
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              41.95,
+              10.0
+            ],
+            "to": [
+              43.45,
+              11.5
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              43.45,
+              11.5
+            ],
+            "to": [
+              44.45,
+              11.5
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          },
+          {
+            "from": [
+              44.45,
+              11.5
+            ],
+            "to": [
+              44.95,
+              12.0
+            ],
+            "layer": "top",
+            "width_mm": 0.3
           }
         ],
         "vias": []
@@ -500,7 +1005,8 @@
   "planes": {
     "AGND": {
       "net": "GND",
-      "layer": "bottom"
+      "layer": "bottom",
+      "antipads": []
     }
   },
   "checkpoints": [
@@ -560,9 +1066,9 @@
           }
         },
         "R1": {
-          "x": 26.313049516849972,
-          "y": 14.843475241575014,
-          "rot": 0,
+          "x": 27.0,
+          "y": 6.5,
+          "rot": 0.0,
           "layer": "top",
           "locked": false,
           "footprint": {
@@ -585,9 +1091,9 @@
           }
         },
         "C1": {
-          "x": 23.686950483150028,
-          "y": 16.156524758424986,
-          "rot": 0,
+          "x": 29.0,
+          "y": 23.0,
+          "rot": 0.0,
           "layer": "top",
           "locked": false,
           "footprint": {
@@ -628,8 +1134,8 @@
                 "pad_mm": 0.6
               },
               {
-                "x": 24.636950483150027,
-                "y": 16.156524758424986,
+                "x": 29.95,
+                "y": 23.0,
                 "drill_mm": 0.3,
                 "pad_mm": 0.6
               }
@@ -792,6 +1298,306 @@
                 ],
                 "layer": "top",
                 "width_mm": 0.3
+              },
+              {
+                "from": [
+                  5.0,
+                  12.0
+                ],
+                "to": [
+                  8.0,
+                  12.0
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  8.0,
+                  12.0
+                ],
+                "to": [
+                  9.0,
+                  11.0
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  9.0,
+                  11.0
+                ],
+                "to": [
+                  12.5,
+                  11.0
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  12.5,
+                  11.0
+                ],
+                "to": [
+                  13.0,
+                  10.5
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  20.0,
+                  10.5
+                ],
+                "to": [
+                  22.5,
+                  8.0
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  22.5,
+                  8.0
+                ],
+                "to": [
+                  23.0,
+                  8.0
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  23.0,
+                  8.0
+                ],
+                "to": [
+                  23.5,
+                  7.5
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  23.5,
+                  7.5
+                ],
+                "to": [
+                  24.0,
+                  7.5
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  24.0,
+                  7.5
+                ],
+                "to": [
+                  24.5,
+                  7.0
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  24.5,
+                  7.0
+                ],
+                "to": [
+                  25.5,
+                  7.0
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  25.5,
+                  7.0
+                ],
+                "to": [
+                  26.0,
+                  6.5
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  13.0,
+                  10.5
+                ],
+                "to": [
+                  13.5,
+                  11.197533516983748
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  13.5,
+                  11.197533516983748
+                ],
+                "to": [
+                  14.0,
+                  9.802466483016252
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  14.0,
+                  9.802466483016252
+                ],
+                "to": [
+                  14.5,
+                  11.197533516983748
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  14.5,
+                  11.197533516983748
+                ],
+                "to": [
+                  15.0,
+                  9.802466483016252
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  15.0,
+                  9.802466483016252
+                ],
+                "to": [
+                  15.5,
+                  11.197533516983748
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  15.5,
+                  11.197533516983748
+                ],
+                "to": [
+                  16.0,
+                  9.802466483016252
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  16.0,
+                  9.802466483016252
+                ],
+                "to": [
+                  16.5,
+                  11.197533516983748
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  16.5,
+                  11.197533516983748
+                ],
+                "to": [
+                  17.0,
+                  9.802466483016252
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  17.0,
+                  9.802466483016252
+                ],
+                "to": [
+                  17.5,
+                  11.197533516983748
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  17.5,
+                  11.197533516983748
+                ],
+                "to": [
+                  18.0,
+                  9.802466483016252
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  18.0,
+                  9.802466483016252
+                ],
+                "to": [
+                  18.5,
+                  11.197533516983748
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  18.5,
+                  11.197533516983748
+                ],
+                "to": [
+                  19.0,
+                  9.802466483016252
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  19.0,
+                  9.802466483016252
+                ],
+                "to": [
+                  19.5,
+                  11.197533516983748
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  19.5,
+                  11.197533516983748
+                ],
+                "to": [
+                  20.0,
+                  10.5
+                ],
+                "layer": "top",
+                "width_mm": 0.3
               }
             ],
             "vias": []
@@ -937,6 +1743,210 @@
                 ],
                 "to": [
                   45.0,
+                  12.0
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  27.95,
+                  23.0
+                ],
+                "to": [
+                  27.95,
+                  6.5
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  27.95,
+                  6.5
+                ],
+                "to": [
+                  30.95,
+                  6.5
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  30.95,
+                  6.5
+                ],
+                "to": [
+                  31.95,
+                  7.5
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  31.95,
+                  7.5
+                ],
+                "to": [
+                  35.45,
+                  7.5
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  35.45,
+                  7.5
+                ],
+                "to": [
+                  35.95,
+                  8.0
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  35.95,
+                  8.0
+                ],
+                "to": [
+                  36.45,
+                  8.0
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  36.45,
+                  8.0
+                ],
+                "to": [
+                  36.95,
+                  8.5
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  36.95,
+                  8.5
+                ],
+                "to": [
+                  37.45,
+                  8.5
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  37.45,
+                  8.5
+                ],
+                "to": [
+                  37.95,
+                  9.0
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  37.95,
+                  9.0
+                ],
+                "to": [
+                  38.45,
+                  9.0
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  38.45,
+                  9.0
+                ],
+                "to": [
+                  38.95,
+                  9.5
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  38.95,
+                  9.5
+                ],
+                "to": [
+                  39.95,
+                  9.5
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  39.95,
+                  9.5
+                ],
+                "to": [
+                  40.45,
+                  10.0
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  40.45,
+                  10.0
+                ],
+                "to": [
+                  41.95,
+                  10.0
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  41.95,
+                  10.0
+                ],
+                "to": [
+                  43.45,
+                  11.5
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  43.45,
+                  11.5
+                ],
+                "to": [
+                  44.45,
+                  11.5
+                ],
+                "layer": "top",
+                "width_mm": 0.3
+              },
+              {
+                "from": [
+                  44.45,
+                  11.5
+                ],
+                "to": [
+                  44.95,
                   12.0
                 ],
                 "layer": "top",
@@ -1607,6 +2617,1033 @@
           "op": "segment_remove",
           "net": "J1.signal",
           "index": 12
+        }
+      ]
+    },
+    {
+      "seq": 41,
+      "action": "net_options",
+      "stage": "rules",
+      "detail": {
+        "net": "J1.signal",
+        "width_mm": 0.3,
+        "length_group": "BUS"
+      },
+      "undo": [
+        {
+          "op": "net_options",
+          "net": "J1.signal",
+          "value": {
+            "width_mm": 0.3,
+            "length_group": "BUS"
+          }
+        }
+      ]
+    },
+    {
+      "seq": 42,
+      "action": "net_options",
+      "stage": "rules",
+      "detail": {
+        "net": "R1.pin2",
+        "width_mm": 0.3,
+        "length_group": "BUS"
+      },
+      "undo": [
+        {
+          "op": "net_options",
+          "net": "R1.pin2",
+          "value": {
+            "width_mm": 0.3,
+            "length_group": "BUS"
+          }
+        }
+      ]
+    },
+    {
+      "seq": 43,
+      "action": "add_plane",
+      "stage": "planes",
+      "detail": {
+        "name": "AGND",
+        "net": "GND",
+        "layer": "bottom"
+      },
+      "undo": [
+        {
+          "op": "plane",
+          "name": "AGND",
+          "value": {
+            "net": "GND",
+            "layer": "bottom"
+          }
+        }
+      ]
+    },
+    {
+      "seq": 44,
+      "action": "net_options",
+      "stage": "rules",
+      "detail": {
+        "net": "GND",
+        "plane": "AGND"
+      },
+      "undo": [
+        {
+          "op": "net_options",
+          "net": "GND",
+          "value": {
+            "plane": "AGND"
+          }
+        }
+      ]
+    },
+    {
+      "seq": 45,
+      "action": "place",
+      "stage": "placement",
+      "detail": {
+        "ref": "J1"
+      },
+      "undo": [
+        {
+          "op": "placement",
+          "ref": "J1",
+          "value": {
+            "x": 5,
+            "y": 15,
+            "rot": 0,
+            "layer": "top",
+            "locked": true,
+            "footprint": {
+              "w_mm": 8,
+              "h_mm": 8,
+              "pads": [
+                {
+                  "net": "J1.signal",
+                  "x": 0,
+                  "y": -3,
+                  "size_mm": 1.6
+                },
+                {
+                  "net": "GND",
+                  "x": 0,
+                  "y": 3,
+                  "size_mm": 1.6
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "seq": 46,
+      "action": "preplace",
+      "stage": "constraints",
+      "detail": {
+        "ref": "J1"
+      },
+      "undo": [
+        {
+          "op": "fixed",
+          "ref": "J1",
+          "value": {
+            "x": 5,
+            "y": 15,
+            "rot": 0,
+            "layer": "top"
+          }
+        }
+      ]
+    },
+    {
+      "seq": 47,
+      "action": "place",
+      "stage": "placement",
+      "detail": {
+        "ref": "J2"
+      },
+      "undo": [
+        {
+          "op": "placement",
+          "ref": "J2",
+          "value": {
+            "x": 45,
+            "y": 15,
+            "rot": 0,
+            "layer": "top",
+            "locked": true,
+            "footprint": {
+              "w_mm": 8,
+              "h_mm": 8,
+              "pads": [
+                {
+                  "net": "R1.pin2",
+                  "x": 0,
+                  "y": -3,
+                  "size_mm": 1.6
+                },
+                {
+                  "net": "GND",
+                  "x": 0,
+                  "y": 3,
+                  "size_mm": 1.6
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "seq": 48,
+      "action": "preplace",
+      "stage": "constraints",
+      "detail": {
+        "ref": "J2"
+      },
+      "undo": [
+        {
+          "op": "fixed",
+          "ref": "J2",
+          "value": {
+            "x": 45,
+            "y": 15,
+            "rot": 0,
+            "layer": "top"
+          }
+        }
+      ]
+    },
+    {
+      "seq": 49,
+      "action": "place",
+      "stage": "placement",
+      "detail": {
+        "ref": "R1"
+      },
+      "undo": [
+        {
+          "op": "placement",
+          "ref": "R1",
+          "value": {
+            "x": 26.313049516849972,
+            "y": 14.843475241575014,
+            "rot": 0,
+            "layer": "top",
+            "locked": false,
+            "footprint": {
+              "w_mm": 2,
+              "h_mm": 1,
+              "pads": [
+                {
+                  "net": "J1.signal",
+                  "x": -0.95,
+                  "y": 0,
+                  "size_mm": 0.8
+                },
+                {
+                  "net": "R1.pin2",
+                  "x": 0.95,
+                  "y": 0,
+                  "size_mm": 0.8
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "seq": 50,
+      "action": "place",
+      "stage": "placement",
+      "detail": {
+        "ref": "C1"
+      },
+      "undo": [
+        {
+          "op": "placement",
+          "ref": "C1",
+          "value": {
+            "x": 23.686950483150028,
+            "y": 16.156524758424986,
+            "rot": 0,
+            "layer": "top",
+            "locked": false,
+            "footprint": {
+              "w_mm": 2,
+              "h_mm": 1,
+              "pads": [
+                {
+                  "net": "R1.pin2",
+                  "x": -0.95,
+                  "y": 0,
+                  "size_mm": 0.8
+                },
+                {
+                  "net": "GND",
+                  "x": 0.95,
+                  "y": 0,
+                  "size_mm": 0.8
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "seq": 51,
+      "action": "route_net",
+      "stage": "routing",
+      "detail": {
+        "net": "GND"
+      },
+      "undo": [
+        {
+          "op": "net",
+          "net": "GND",
+          "value": {
+            "segments": [],
+            "vias": [
+              {
+                "x": 5.0,
+                "y": 18.0,
+                "drill_mm": 0.3,
+                "pad_mm": 0.6
+              },
+              {
+                "x": 45.0,
+                "y": 18.0,
+                "drill_mm": 0.3,
+                "pad_mm": 0.6
+              },
+              {
+                "x": 24.636950483150027,
+                "y": 16.156524758424986,
+                "drill_mm": 0.3,
+                "pad_mm": 0.6
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "seq": 52,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 13
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 13
+        }
+      ]
+    },
+    {
+      "seq": 53,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 14
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 14
+        }
+      ]
+    },
+    {
+      "seq": 54,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 15
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 15
+        }
+      ]
+    },
+    {
+      "seq": 55,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 16
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 16
+        }
+      ]
+    },
+    {
+      "seq": 56,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 17
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 17
+        }
+      ]
+    },
+    {
+      "seq": 57,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 18
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 18
+        }
+      ]
+    },
+    {
+      "seq": 58,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 19
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 19
+        }
+      ]
+    },
+    {
+      "seq": 59,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 20
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 20
+        }
+      ]
+    },
+    {
+      "seq": 60,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 21
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 21
+        }
+      ]
+    },
+    {
+      "seq": 61,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 22
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 22
+        }
+      ]
+    },
+    {
+      "seq": 62,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 23
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 23
+        }
+      ]
+    },
+    {
+      "seq": 63,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 24
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 24
+        }
+      ]
+    },
+    {
+      "seq": 64,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 12
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 12
+        }
+      ]
+    },
+    {
+      "seq": 65,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 13
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 13
+        }
+      ]
+    },
+    {
+      "seq": 66,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 14
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 14
+        }
+      ]
+    },
+    {
+      "seq": 67,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 15
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 15
+        }
+      ]
+    },
+    {
+      "seq": 68,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 16
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 16
+        }
+      ]
+    },
+    {
+      "seq": 69,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 17
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 17
+        }
+      ]
+    },
+    {
+      "seq": 70,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 18
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 18
+        }
+      ]
+    },
+    {
+      "seq": 71,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 19
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 19
+        }
+      ]
+    },
+    {
+      "seq": 72,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 20
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 20
+        }
+      ]
+    },
+    {
+      "seq": 73,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 21
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 21
+        }
+      ]
+    },
+    {
+      "seq": 74,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 22
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 22
+        }
+      ]
+    },
+    {
+      "seq": 75,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 23
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 23
+        }
+      ]
+    },
+    {
+      "seq": 76,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 24
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 24
+        }
+      ]
+    },
+    {
+      "seq": 77,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 25
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 25
+        }
+      ]
+    },
+    {
+      "seq": 78,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 26
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 26
+        }
+      ]
+    },
+    {
+      "seq": 79,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 27
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 27
+        }
+      ]
+    },
+    {
+      "seq": 80,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "R1.pin2",
+        "index": 28
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "R1.pin2",
+          "index": 28
+        }
+      ]
+    },
+    {
+      "seq": 81,
+      "action": "remove_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 17
+      },
+      "undo": [
+        {
+          "op": "segment",
+          "net": "J1.signal",
+          "index": 17,
+          "segment": {
+            "from": [
+              13.0,
+              10.5
+            ],
+            "to": [
+              20.0,
+              10.5
+            ],
+            "layer": "top",
+            "width_mm": 0.3
+          }
+        }
+      ]
+    },
+    {
+      "seq": 82,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 24
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 24
+        }
+      ]
+    },
+    {
+      "seq": 83,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 25
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 25
+        }
+      ]
+    },
+    {
+      "seq": 84,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 26
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 26
+        }
+      ]
+    },
+    {
+      "seq": 85,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 27
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 27
+        }
+      ]
+    },
+    {
+      "seq": 86,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 28
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 28
+        }
+      ]
+    },
+    {
+      "seq": 87,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 29
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 29
+        }
+      ]
+    },
+    {
+      "seq": 88,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 30
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 30
+        }
+      ]
+    },
+    {
+      "seq": 89,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 31
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 31
+        }
+      ]
+    },
+    {
+      "seq": 90,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 32
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 32
+        }
+      ]
+    },
+    {
+      "seq": 91,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 33
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 33
+        }
+      ]
+    },
+    {
+      "seq": 92,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 34
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 34
+        }
+      ]
+    },
+    {
+      "seq": 93,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 35
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 35
+        }
+      ]
+    },
+    {
+      "seq": 94,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 36
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 36
+        }
+      ]
+    },
+    {
+      "seq": 95,
+      "action": "add_segment",
+      "stage": "routing",
+      "detail": {
+        "net": "J1.signal",
+        "index": 37
+      },
+      "undo": [
+        {
+          "op": "segment_remove",
+          "net": "J1.signal",
+          "index": 37
         }
       ]
     }

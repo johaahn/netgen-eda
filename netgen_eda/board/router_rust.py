@@ -4,6 +4,15 @@ Build : cd rust && cargo build --release && cp target/release/libnetgen_rust.so 
 """
 
 import json
+
+
+def _uid_str(data):
+    uid = data.get("_board_uid")
+    if uid is None:
+        import uuid as _u
+        uid = str(_u.uuid4())
+        data["_board_uid"] = uid
+    return str(uid)
 import os
 
 try:
@@ -24,12 +33,8 @@ except ImportError:
         HAS_RUST = False
 
 
-def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
-                     allow_via=True, via_cost=5.0, max_expansions=2000000,
-                     soft=False, penalty=3.0, history=None, time_budget_ms=2000):
-    """A* en Rust. Retourne {"segments": [...], "vias": [...]} ou None."""
-    if not HAS_RUST:
-        return None
+def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, history=None):
+    """Payload commun (board, grille, obstacles statiques via prefill) pour un ou N nets."""
     from .drc import _bbox, _pad_positions, class_rules, clearance_between, ipc_rules, layer_order, via_span
     from .planes import region_of
     board = state.data["board"]
@@ -50,10 +55,12 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
                     pad_pts.append([pad["x"], pad["y"], pad["size_mm"] / 2 + clearance + 2 * grid_mm,
                                     L(pad["layer"])])
     boxes = []
+    unblock_boxes = []
     for ref, entry in state.data["placement"].items():
         if ref in target_pads:
-            continue
-        boxes.append(list(_bbox(entry)))
+            unblock_boxes.append(list(_bbox(entry)))  # débloquées côté Rust (dans la base)
+        else:
+            boxes.append(list(_bbox(entry)))
     for zone in state.data["constraints"]["keep_out"] + state.data["constraints"].get("routing_keep_out", []):
         boxes.append([zone["x0"], zone["y0"], zone["x1"], zone["y1"]])
     layer_boxes = []
@@ -63,9 +70,9 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
         if plane.get("layer", "bottom") not in order:
             continue  # couche inconnue du stackup : ignorée
         x0, y0, x1, y1 = region_of(plane, board)
-        c = float(plane.get("clearance_mm", clearance))
+        c = float(plane.get("clearance_mm", clearance)) + rules["trace_width_mm"] / 2
         layer_boxes.append([x0 - c, y0 - c, x1 + c, y1 + c, L(plane["layer"])])
-    segs = []
+    segs_all = []
     soft_segs = []
     for name, entry in state.data["routing"]["nets"].items():
         if name == net:
@@ -79,8 +86,8 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
             if soft:
                 soft_segs.append(row + [penalty])
             else:
-                segs.append(row)
-    circles = []
+                segs_all.append(row)
+    vias_all = []
     for name, entry in state.data["routing"]["nets"].items():
         if name == net:
             continue
@@ -89,32 +96,58 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
             mask = 0
             for l in range(i, j + 1):
                 mask |= 1 << l
-            circles.append([via["x"], via["y"], float(via.get("pad_mm", 0.6)) / 2 + clearance, mask])
-    # trous non métallisés (NPTH) et découpes internes : obstacles sur toutes les couches
-    from .geometry import cutout_polygons, npth_circle_obstacles, outline_polygon, polygon_circle_obstacles
-    full_mask = (1 << nl) - 1
-    for hole in board.get("npth") or []:
-        for cx, cy, r in npth_circle_obstacles(hole, step_mm=grid_mm):
-            circles.append([cx, cy, r + clearance, full_mask])
-    for cut in cutout_polygons(board):
-        for cx, cy, r in polygon_circle_obstacles(cut, step_mm=grid_mm):
-            circles.append([cx, cy, r + clearance, full_mask])
-    outline = outline_polygon(board) if board.get("outline") else []
+            vias_all.append([via["x"], via["y"], float(via.get("pad_mm", 0.6)) / 2 + clearance, mask])
+    # DELTA : seules les pistes/vias routées depuis le dernier appel sont envoyées
+    # (le marquage cumulatif ROUTED est conservé côté Rust entre les appels)
+    sent = state.data.setdefault("_routed_sent", {"segs": 0, "vias": 0})
+    segs = segs_all[sent["segs"]:]
+    vias = vias_all[sent["vias"]:]  # delta : écrits dans la grille ROUTED côté Rust
+    sent["segs"] = len(segs_all)
+    sent["vias"] = len(vias_all)
+    # la grille d'occupation (prefill) est la SEULE représentation des points interdits :
+    # contour, cutouts, NPTH, composants -> écrits dans la grille, lus en base côté Rust
+    import uuid as _uuid
+    uid = _uid_str(state.data)
+    occ = state.data.get("_occupancy_grid")
+    if (state.data.get("_grid_uid") != uid or occ is None
+            or abs(float(occ.get("grid_mm", 0)) - float(grid_mm)) > 1e-9):
+        from .placement import prefill_grid
+        prefill_grid(state, grid_mm=grid_mm)  # re-préremplit si la grille de routage diffère
     payload = {
+        "board_uid": uid,
         "width": board["width_mm"], "height": board["height_mm"],
-        "circles": circles,
-        "outline": [list(pt) for pt in outline],
-        "cutout_polys": [[list(pt) for pt in cut] for cut in cutout_polygons(board)],
         "grid": grid_mm, "clearance": clearance,
-        "boxes": boxes, "layer_boxes": layer_boxes, "segs": segs,
-        "start": list(start), "goal": list(goal),
-        "start_layer": L(layer),
+        "boxes": boxes, "layer_boxes": layer_boxes, "segs": segs, "unblock_boxes": unblock_boxes,
+        "vias": vias,
         "n_layers": nl, "layer_names": list(order),
-        "pad_pts": pad_pts, "via_cost": via_cost, "allow_via": allow_via,
-        "max_expansions": max_expansions,
+        "pad_pts": pad_pts,
         "soft_segs": soft_segs, "history": [list(h) for h in (history or [])],
-        "time_budget_ms": int(time_budget_ms),
     }
+    # id numérique du net routé (pour la grille owner : owner==net_id est déblocable)
+    net_ids = state.data.setdefault("_net_ids", {})
+    payload["net_id"] = net_ids.setdefault(net, len(net_ids) + 2) if net is not None else 0
+    # PAS de fenêtre de recherche : l'A* Rust couvre la carte entière (grille fixe,
+    # buffers statiques réutilisés, aucune allocation à l'exécution)
+    return payload, L, nl
+
+
+def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid_mm=0.1,
+                     allow_via=True, via_cost=5.0, max_expansions=2000000,
+                     soft=False, penalty=3.0, history=None, time_budget_ms=2000):
+    """A* en Rust. Retourne {"segments": [...], "vias": [...]} ou None."""
+    if not HAS_RUST:
+        return None
+    from .drc import class_rules, ipc_rules
+    rules = ipc_rules(state.data["board"].get("ipc_class", "2"))
+    payload, L, nl = build_base_payload(state, net=net, grid_mm=grid_mm, soft=soft,
+                                        penalty=penalty, history=history)
+    payload["start"] = list(start)
+    payload["goal"] = list(goal)
+    payload["start_layer"] = L(layer)
+    if goal_layer is not None:
+        payload["goal_layer"] = L(goal_layer)
+    payload["allow_via"] = allow_via
+    payload["via_cost"] = via_cost
     out = netgen_rust.astar_route(json.dumps(payload))
     if out == "null":
         return None
@@ -125,9 +158,40 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
         if entry is not None and "width_mm" in entry:
             width = entry["width_mm"]
     width = width or (class_rules(state, net)["trace_width_mm"] if net is not None else rules["trace_width_mm"])
+    # la largeur de piste se conforme à la grille : multiple de board.grid_mm
+    from .geometry import board_grid_mm
+    _g = board_grid_mm(state.data["board"])
+    import math as _m
+    from .geometry import snap_width_2n1
+    width = snap_width_2n1(width, _g, width)  # 2N+1 cellules, point au centre, jamais sous la largeur demandée
     for seg in data["segments"]:
         seg["width_mm"] = width
     for via in data["vias"]:
         via["drill_mm"] = rules["via_drill_mm"]
         via["pad_mm"] = rules["via_pad_mm"]
     return data
+
+
+def rust_route_all(state, jobs, grid_mm=0.1, progress_cb=None):
+    """Route une liste de nets EN UNE SEULE passe Rust. `jobs` = [(name, net_id, [(sx,sy,gx,gy,layer_idx), ...])].
+    Retourne [{name, ok, segments, vias, expansions, ms}]. `progress_cb(done, total, name)` appelé ~1/s."""
+    if not HAS_RUST:
+        return None
+    payload, L, nl = build_base_payload(state, net=None, grid_mm=grid_mm)
+    # pads de TOUS les nets du batch : à débloquer, et bboxes de leurs composants à débloquer
+    from .drc import _pad_positions, _bbox, ipc_rules as _ir
+    _clr = _ir(state.data["board"].get("ipc_class", "2"))["clearance_mm"]
+    job_nets = {j[0] for j in jobs}
+    for ref, entry in state.data["placement"].items():
+        pads = _pad_positions(ref, entry)
+        if any(p["net"] in job_nets for p in pads):
+            payload["unblock_boxes"].append(list(_bbox(entry)))
+            for p in pads:
+                if p["net"] in job_nets:
+                    payload["pad_pts"].append([p["x"], p["y"], p["size_mm"] / 2 + _clr + 2 * grid_mm, L(p["layer"])])
+    payload["nets"] = [{"name": name, "net_id": nid,
+                         "pairs": [[sx, sy, gx, gy, L(l) if isinstance(l, str) else l] for (sx, sy, gx, gy, l) in pairs]}
+                        for (name, nid, pairs) in jobs]
+    cb = progress_cb if progress_cb is not None else (lambda *a: None)
+    out = netgen_rust.route_all(json.dumps(payload), cb)
+    return json.loads(out)

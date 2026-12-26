@@ -4,3 +4,6 @@ examples/gerber*/
 *.net
 *_board.json
 __pycache__/
+*.so
+*.pyc
+/tmp/
