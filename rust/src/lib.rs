@@ -86,15 +86,63 @@ fn astar_route(payload: &str) -> PyResult<String> {
     // le déblocage des pads du net courant ne doit pas les effacer
     let idx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
     // contour de carte : bloque les cellules hors du contour (marge clearance) et
-    // à l'intérieur des découpes internes ; sans outline, la carte est le rectangle
+    // à l'intérieur des découpes internes. Remplissage par SCANLINE (pas de
+    // point_in_poly cellule par cellule) : pour chaque rangée y, intersections
+    // des arêtes avec la ligne horizontale -> intervalles intérieurs à remplir.
+    let clr_cells = (p.clearance / p.grid).ceil().max(0.0) as i64;
+    let mut xs: Vec<f64> = Vec::new(); // buffer réutilisé (aucune allocation dans la boucle)
     let mut block_outside = |poly: &[(f64, f64)], inside: bool| {
-        for x in 0..nx { for y in 0..ny {
-            let (px, py) = (x as f64 * p.grid, y as f64 * p.grid);
-            let in_poly = point_in_poly(px, py, poly);
-            if in_poly == inside || dist_point_poly(px, py, poly) < p.clearance {
-                for l in 0..nl { owner[idx(x, y, l)] = 1; }
+        if poly.len() < 3 { return; }
+        let (mut ymin, mut ymax) = (f64::INFINITY, f64::NEG_INFINITY);
+        for pt in poly { ymin = ymin.min(pt.1); ymax = ymax.max(pt.1); }
+        let cy0 = ((ymin / p.grid).floor() as i64 - clr_cells).max(0);
+        let cy1 = ((ymax / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
+        let n = poly.len();
+        // bord du polygone : on marche le long des arêtes, on bloque les cellules
+        // dans un rayon de clr_cells (en cellules) autour de chaque point d'arête
+        for i in 0..n {
+            let (ax, ay) = poly[i];
+            let (bx, by) = poly[(i + 1) % n];
+            let len = ((bx - ax).hypot(by - ay)).max(p.grid);
+            let steps = (len / (p.grid / 2.0)).ceil() as i64;
+            for s in 0..=steps {
+                let t = s as f64 / steps as f64;
+                let cx = ((ax + t * (bx - ax)) / p.grid).round() as i64;
+                let cy = ((ay + t * (by - ay)) / p.grid).round() as i64;
+                for dx in -clr_cells..=clr_cells {
+                    for dy in -clr_cells..=clr_cells {
+                        if dx * dx + dy * dy > clr_cells * clr_cells { continue; }
+                        let (xx, yy) = (cx + dx, cy + dy);
+                        if xx >= 0 && xx < nx && yy >= 0 && yy < ny {
+                            for l in 0..nl { owner[idx(xx, yy, l)] = 1; }
+                        }
+                    }
+                }
             }
-        }}
+        }
+        // remplissage scanline : intervalles intérieurs par rangée
+        for y in cy0..=cy1 {
+            let py = (y as f64 + 0.5) * p.grid;
+            xs.clear();
+            for i in 0..n {
+                let (ax, ay) = poly[i];
+                let (bx, by) = poly[(i + 1) % n];
+                if (ay <= py && by > py) || (by <= py && ay > py) {
+                    xs.push(ax + (py - ay) / (by - ay) * (bx - ax));
+                }
+            }
+            xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            for pair in xs.chunks_exact(2) {
+                let x0 = ((pair[0] / p.grid).ceil() as i64).max(0);
+                let x1 = ((pair[1] / p.grid).floor() as i64).min(nx - 1);
+                if inside { // découpe : l'intérieur est bloqué
+                    for x in x0..=x1 { for l in 0..nl { owner[idx(x, y, l)] = 1; } }
+                } else { // contour : l'extérieur est bloqué -> bloquer [0..x0) et (x1..nx)
+                    for x in 0..x0 { for l in 0..nl { owner[idx(x, y, l)] = 1; } }
+                    for x in (x1 + 1)..nx { for l in 0..nl { owner[idx(x, y, l)] = 1; } }
+                }
+            }
+        }
     };
     if !p.outline.is_empty() {
         block_outside(&p.outline, false); // hors contour -> bloqué
