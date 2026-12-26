@@ -268,22 +268,27 @@ def prefill_grid(state, grid_mm=None):
     nx = int(float(board["width_mm"]) / g) + 1
     ny = int(float(board["height_mm"]) / g) + 1
     owner = [0] * (nx * ny)
+    # d'abord les obstacles (1) : keep-out ET cellules hors contour / dans une découpe,
+    # pour que le pré-filtre sur-génère (une cellule de composant hors carte reste 1
+    # et sera signalée candidate, puis jugée exacte)
+    for x in range(nx):
+        for y in range(ny):
+            if not inside_board(state, x * g, y * g):
+                owner[x * ny + y] = 1
     for zone in state.data["constraints"].get("keep_out", []):
         for x in range(max(0, int(zone["x0"] / g)), min(nx, int(zone["x1"] / g) + 1)):
             for y in range(max(0, int(zone["y0"] / g)), min(ny, int(zone["y1"] / g) + 1)):
                 owner[x * ny + y] = 1
+    # ensuite les composants, seulement sur les cellules libres : un composant qui
+    # déborde garde des cellules à 1 -> candidat détecté
     refs = sorted(state.data["placement"])
     for i, ref in enumerate(refs):
         cid = i + 2
         x0, y0, x1, y1 = _bbox(state.data["placement"][ref])
         for x in range(max(0, int(x0 / g)), min(nx - 1, int(x1 / g)) + 1):
             for y in range(max(0, int(y0 / g)), min(ny - 1, int(y1 / g)) + 1):
-                owner[x * ny + y] = cid
-    # cellules hors contour / dans une découpe = 1
-    for x in range(nx):
-        for y in range(ny):
-            if owner[x * ny + y] == 0 and not inside_board(state, x * g, y * g):
-                owner[x * ny + y] = 1
+                if owner[x * ny + y] == 0:
+                    owner[x * ny + y] = cid
     state.data["_occupancy_grid"] = {"grid_mm": g, "nx": nx, "ny": ny, "owner": owner,
                                      "refs": refs}
     return state.data["_occupancy_grid"]
