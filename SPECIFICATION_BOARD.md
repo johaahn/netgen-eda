@@ -310,3 +310,16 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
   composants sont ajoutés aux outils `PLATED` de `drill.drl`.
 - E2E : `tests/test_e2e.py::TestLibWriteE2E` (lib Python -> fichiers KiCad ->
   relecture -> placement/routage -> Gerber re-parsé).
+
+### 22.1 Validation de compatibilité avec les outils KiCad existants
+
+- `tests/test_kicad_compat.py` : valide les fichiers écrits par `ng.lib().save()`
+  avec, au premier disponible : **kicad-library-tools** (officiel,
+  gitlab.com/kicad/libraries/kicad-library-tools, chemin via `KICAD_LIBRARY_TOOLS`),
+  **KiCadFiles** (`pip install kicadfiles`, `KicadSymbolLib.from_file(...)` +
+  round-trip `save_to_file`), **kiutils** (`pip install kiutils`,
+  `SymbolLib().from_file(...)`). Chaque backend est skippé proprement s'il
+  n'est pas installé.
+- `tests/validate_with_kicad.sh <lib.kicad_sym> [lib.pretty]` : validation par
+  le vrai KiCad headless (`kicad-cli sym export svg` / `fp export svg`) quand
+  kicad-cli est installé (CI), sinon sortie 0 avec avertissement.
