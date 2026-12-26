@@ -85,7 +85,10 @@ def _layer_gerber(state, layer):
         for pad in _pad_positions(ref, entry):
             if comp_layer != layer:
                 continue
-            num = _aperture_number(apertures, "C", pad["size_mm"])
+            if pad.get("shape") == "rect":
+                num = _aperture_number(apertures, "R", pad["w_mm"], pad["h_mm"])
+            else:
+                num = _aperture_number(apertures, "C", pad["size_mm"])
             body.append(f"D{num}*")
             body.append(f"X{_coord(pad['x'])}Y{_coord(pad['y'])}D03*")
     for name in sorted(state.data["routing"]["nets"]):

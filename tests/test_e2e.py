@@ -680,3 +680,30 @@ class TestFeaturesE2E(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFootprintDSLE2E(unittest.TestCase):
+    """E2E : footprints créés au niveau langage -> routage -> livrables re-parsés."""
+
+    def test_footprint_dsl_full_pipeline(self):
+        from netgen_eda.board import footprint, write_gerber
+        state = BoardState()
+        state.set_board(40, 20, layers=2, ipc_class="2")
+        fp = footprint(4, 2).pad("1", net="SIG", x=-2, size_mm=1.0) \
+                             .pad("2", net="GND", x=2, shape="rect", w_mm=1.6, h_mm=0.8)
+        state.place("R1", 8, 10, footprint=fp)
+        state.place("R2", 32, 10, footprint=fp)
+        self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
+        state.route_net("GND", segments=[{"from": [10, 10], "to": [34, 10], "layer": "bottom"}],
+                        vias=[{"x": 10, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6},
+                              {"x": 34, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6}])
+        violations = run_drc(state, expected_nets=["SIG", "GND"])
+        self.assertEqual(violations, [], f"DRC: {violations}")
+        with tempfile.TemporaryDirectory() as d:
+            write_gerber(state, d, check=True)
+            top = parse_gerber(os.path.join(d, "F.Cu.gbr"))
+            flashes = {(round(x, 4), round(y, 4)) for x, y, _d in top[1]}
+            self.assertIn((6.0, 10.0), flashes)   # pad rond R1.1
+            self.assertIn((10.0, 10.0), flashes)  # pad rect R1.2 (flash R)
+            drill = open(os.path.join(d, "drill.drl"), encoding="utf-8").read()
+            self.assertIn("C0.300", drill)
