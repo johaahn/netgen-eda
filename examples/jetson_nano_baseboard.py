@@ -781,9 +781,13 @@ for _v in list(globals()):
 # n'aura pas de gestion de paires différentielles / escape routing sous le SoM.
 # Bilan avec placement + empreintes REELS extraits du .kicad_pcb amont
 # (jetson_upstream_layout.py, grille carte 0.001 mm, 8 couches, fanout actif) :
-# 122/122 nets routes en routage net par net (grid 0.25). Le standby n'est
-# conserve que le temps de brancher route_all + DRC de placement (les
-# connecteurs en porte-a-faux declenchent encore board_outline).
+# 122/122 nets routes en routage net par net (grid 0.25).
+# Variante "connecteurs en preplace_edge (magnetique) + auto_place" avec les
+# memes empreintes reelles : 115/122 en pistes, les 7 restantes sont les rails
+# d'alim (GND/3V3_SYS/5V0_SYS/VIN_PROT/PWR_EN/3V3_EN) servis par les plans.
+# Le standby n'est conserve que le temps de brancher route_all + DRC de
+# placement (les connecteurs en porte-a-faux declenchent board_outline, plus
+# strict que KiCad ; auto_place exige une grille >= 0.05, 0.001 -> OOM Rust).
 # ng.route_all(grid_mm=0.25)
 print("Routage en standby (voir commentaire dans le script)")
 
