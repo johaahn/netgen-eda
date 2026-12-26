@@ -134,7 +134,7 @@ def repair_near(state):
     return moved
 
 
-def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300,
+def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
                init_positions=None):
     """Place automatiquement les composants non fixés (Rust). Retourne {ref: (x, y, rot)}.
 
@@ -147,6 +147,8 @@ def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300,
     dans le contour (hors `cutouts`) et le treillis de départ couvre la carte.
     """
     board = state.data["board"]
+    if grid_mm is None:
+        grid_mm = float(board.get("grid_mm", 0.05))  # grille unique et fixe de la carte
     w_board, h_board = float(board["width_mm"]), float(board["height_mm"])
     clearance = ipc_rules(board.get("ipc_class", "2"))["clearance_mm"]
     fixed = set(state.data["constraints"]["fixed_components"])
@@ -255,6 +257,29 @@ def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300,
     return placed
 
 
+def compute_grid_from_pitches(state):
+    """RÈGLE D'OR : la grille de routage se conforme aux composants — c'est le PGCD
+    des pas (distances centre-à-centre entre pads d'une même empreinte, arrondi au
+    1/100 mm) de tous les composants placés. Ex. pas en multiples de 0.1 -> 0.1.
+    Ne s'applique que si board.grid_mm n'a pas été posé explicitement."""
+    from math import gcd
+    from .drc import _pad_positions
+    pitches = []
+    for ref, entry in state.data["placement"].items():
+        pads = _pad_positions(ref, entry)
+        for i in range(len(pads)):
+            for j in range(i + 1, len(pads)):
+                d = math.hypot(pads[i]["x"] - pads[j]["x"], pads[i]["y"] - pads[j]["y"])
+                if d > 1e-9:
+                    pitches.append(round(d, 2))
+    if not pitches:
+        return None
+    g = 0
+    for p in pitches:
+        g = gcd(g, int(round(p * 100)))
+    return g / 100.0 if g else None
+
+
 def prefill_grid(state, grid_mm=None):
     """Pré-remplit la grille d'occupation (owner par cellule) après placement, à la
     grille commune `board.grid_mm` (RÈGLE D'OR, défaut 0,05 mm) : le tamponnage est fait
@@ -265,6 +290,8 @@ def prefill_grid(state, grid_mm=None):
     from .geometry import outline_polygon, cutout_polygons
     from .router_rust import netgen_rust, HAS_RUST
     board = state.data["board"]
+    if grid_mm is None and "grid_mm" not in board:
+        board["grid_mm"] = compute_grid_from_pitches(state) or 0.05
     g = float(grid_mm or board.get("grid_mm", 0.05))
     refs = sorted(state.data["placement"])
     boxes = [_bbox(state.data["placement"][r]) for r in refs]

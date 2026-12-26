@@ -203,7 +203,10 @@ class BoardState:
     # ------------------------------------------------------------------
 
     def set_board(self, width_mm, height_mm, layers=2, ipc_class="2", outline=None,
-                  ambient_pressure_hpa=1013.25, mask_swell_mm=0.1, paste_shrink_pct=0.0):
+                  ambient_pressure_hpa=1013.25, mask_swell_mm=0.1, paste_shrink_pct=0.0,
+                  grid_mm=0.05):
+        """grid_mm : grille UNIQUE et fixe de la carte (placement, occupation, routage),
+        choisie comme diviseur commun des pas des composants (règle d'or)."""
         old = copy.deepcopy(self.data["board"])
         self.data["board"].update(
             {
@@ -214,6 +217,7 @@ class BoardState:
                 "ambient_pressure_hpa": float(ambient_pressure_hpa),
                 "mask_swell_mm": float(mask_swell_mm),
                 "paste_shrink_pct": float(paste_shrink_pct),
+                "grid_mm": float(grid_mm),
             }
         )
         if outline is not None:

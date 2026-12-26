@@ -51,13 +51,15 @@ def default_footprint_for(comp):
 class BoardProject:
     def __init__(self, schematic, path="board_state.json", width_mm=100, height_mm=80,
                  layers=2, ipc_class="2", outline=None, ambient_pressure_hpa=1013.25,
-                 mask_swell_mm=0.1, paste_shrink_pct=0.0, auto_planes_from_schematic=True):
+                 mask_swell_mm=0.1, paste_shrink_pct=0.0, auto_planes_from_schematic=True,
+                 grid_mm=0.05):
         self.schematic = schematic
         self.state = BoardState(path)
         if not self.state.data["history"]:
             self.state.set_board(width_mm, height_mm, layers=layers, ipc_class=ipc_class,
                                  outline=outline, ambient_pressure_hpa=ambient_pressure_hpa,
-                                 mask_swell_mm=mask_swell_mm, paste_shrink_pct=paste_shrink_pct)
+                                 mask_swell_mm=mask_swell_mm, paste_shrink_pct=paste_shrink_pct,
+                                 grid_mm=grid_mm)
         if auto_planes_from_schematic and not self.state.data["planes"]:
             auto_planes(self.state, schematic)
 
@@ -367,18 +369,16 @@ class BoardProject:
             for net in singles:
                 results[net] = self.route(net, grid_mm=grid_mm,
                                           time_budget_ms=time_budget_ms)
-        # retry des nets toujours non connectes en grille de plus en plus fine
+        # retry des nets toujours non connectes À LA MÊME GRILLE (elle ne change jamais)
         from .drc import run_drc
         from .router import length_match_groups
-        for factor in (4,):
+        for factor in (1,):
             failing = sorted({v.net for v in run_drc(self.state, expected_nets=self.expected_nets)
                               if v.rule == "net_connectivity" and v.severity == "error"})
             if not failing:
                 break
             for net in failing:
-                # grille de retry : plus fine, mais jamais sous 0.05 mm (sinon la
-                # fenêtre A* explose en mémoire/temps sans résoudre le blocage)
-                results[net] = self.route(net, grid_mm=max(grid_mm / factor, 0.05),
+                results[net] = self.route(net, grid_mm=grid_mm,
                                           max_attempts=5, time_budget_ms=300)
         results["_length_matched"] = length_match_groups(self.state)
         return results

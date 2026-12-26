@@ -557,10 +557,10 @@ class TestPlacementGate(unittest.TestCase):
 
 
 class TestGridPitchRule(unittest.TestCase):
-    def test_grid_clamped_below_pad_pitch(self):
-        # la grille de routage doit rester < pitch des pads : connect_net la
-        # plafonne automatiquement à pitch/2
-        from netgen_eda.board.router import min_pad_pitch_mm
+    def test_grid_never_changes_size(self):
+        # RÈGLE : la grille ne change JAMAIS de taille — connect_net utilise la grille
+        # passée telle quelle (aucun clamp, aucun essai grid/2). Une grille incompatible
+        # des pas = no-go (échec), jamais de raffinement automatique.
         state = BoardState()
         state.set_board(30, 20, layers=2, ipc_class="2")
         fp = {"w_mm": 4, "h_mm": 2, "pads": [
@@ -568,18 +568,16 @@ class TestGridPitchRule(unittest.TestCase):
             {"net": "SIG", "x": 0.5, "y": 0, "size_mm": 1.0}]}  # pitch = 1.0 mm
         state.preplace("R1", 5, 10, footprint=fp)
         state.preplace("R2", 25, 10, footprint=fp)
-        self.assertAlmostEqual(min_pad_pitch_mm(state), 1.0)
         import contextlib, io
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            ok = connect_net(state, "SIG", grid_mm=0.8)  # 0.8 >= pitch 1.0 ? non, 0.8 < 1.0
+            ok = connect_net(state, "SIG", grid_mm=0.5)  # 0.5 divise le pitch 1.0 -> OK
         self.assertTrue(ok)
-        self.assertNotIn("affinée", buf.getvalue())  # pas de clamp ici
+        self.assertNotIn("affin", buf.getvalue())
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            ok = connect_net(state, "SIG", grid_mm=1.5)  # 1.5 >= pitch -> clamp à 0.5
-        self.assertTrue(ok)
-        self.assertIn("affinée", buf.getvalue())
+            ok = connect_net(state, "SIG", grid_mm=1.5)  # incompatible : échoue, pas de clamp
+        self.assertNotIn("affin", buf.getvalue())
 
 
 class TestNetlistObjects(unittest.TestCase):
