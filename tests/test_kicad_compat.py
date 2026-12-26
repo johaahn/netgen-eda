@@ -114,3 +114,62 @@ class TestKicadCompat(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestKicadPcbCompat(unittest.TestCase):
+    """Validation exhaustive du .kicad_pcb avec les librairies du web."""
+
+    def _pcb(self, d):
+        from netgen_eda.board import BoardState, write_kicad_pcb
+        state = BoardState()
+        state.set_board(40, 20, layers=2, ipc_class="2",
+                        outline=[[5, 0], [40, 0], [40, 20], [0, 20], [0, 5],
+                                 {"arc": {"to": [5, 0], "center": [0, 0], "clockwise": True}}])
+        state.add_npth(35, 15, diameter_mm=3.2)
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": "SIG", "x": -2, "y": 0, "size_mm": 1.0},
+            {"net": "GND", "x": 2, "y": 0, "size_mm": 1.0}]}
+        state.place("R1", 10, 10, footprint=fp)
+        state.place("R2", 30, 10, footprint=fp)
+        state.add_plane("GND", "GND", layer="bottom")
+        state.route_net("SIG", segments=[{"from": [8, 10], "to": [28, 10], "layer": "top", "width_mm": 0.3}])
+        state.route_net("GND", vias=[{"x": 12, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6}])
+        path = os.path.join(d, "board.kicad_pcb")
+        write_kicad_pcb(state, path)
+        return path
+
+    def test_kiutils_board(self):
+        try:
+            from kiutils.board import Board
+        except ImportError:
+            self.skipTest("pip install kiutils requis")
+        with tempfile.TemporaryDirectory() as d:
+            path = self._pcb(d)
+            board = Board().from_file(path)
+            self.assertEqual(len(board.footprints), 2)
+            self.assertEqual(len(board.segments), 1)
+            self.assertEqual(len(board.vias), 1)
+            self.assertGreaterEqual(len(board.zones), 1)
+            self.assertGreaterEqual(len(board.gr_lines) + len(board.gr_arcs) + len(board.gr_polys)
+                                    + len(board.gr_circles), 5)
+            # round-trip kiutils
+            out = os.path.join(d, "out.kicad_pcb")
+            board.to_file(out)
+            board2 = Board().from_file(out)
+            self.assertEqual(len(board2.footprints), 2)
+            self.assertEqual(len(board2.segments), 1)
+
+    def test_kicadfiles_pcb(self):
+        try:
+            from kicadfiles import KicadPcb
+        except ImportError:
+            self.skipTest("pip install kicadfiles requis")
+        with tempfile.TemporaryDirectory() as d:
+            path = self._pcb(d)
+            pcb = KicadPcb.from_file(path)
+            self.assertEqual(len(pcb.footprints), 2)
+            self.assertEqual(len(pcb.segments), 1)
+            out = os.path.join(d, "out.kicad_pcb")
+            pcb.save_to_file(out)
+            pcb2 = KicadPcb.from_file(out)
+            self.assertEqual(len(pcb2.footprints), 2)

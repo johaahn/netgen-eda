@@ -14,11 +14,19 @@ if ! command -v kicad-cli >/dev/null 2>&1; then
     exit 0
 fi
 
-kicad-cli sym export svg --output "$OUT/sym" "$SYM" || exit 1
-echo "symboles exportés en SVG: $(ls "$OUT/sym" | wc -l) fichier(s)"
-if [ -n "$PRETTY" ] && [ -d "$PRETTY" ]; then
-    kicad-cli fp export svg --output "$OUT/fp" "$PRETTY" || exit 1
-    echo "empreintes exportées en SVG: $(ls "$OUT/fp" | wc -l) fichier(s)"
-fi
+case "$SYM" in
+  *.kicad_pcb)
+    kicad-cli pcb export svg --output "$OUT/pcb" "$SYM" || exit 1
+    echo "PCB exporté en SVG: $(ls "$OUT/pcb" | wc -l) fichier(s)"
+    ;;
+  *)
+    kicad-cli sym export svg --output "$OUT/sym" "$SYM" || exit 1
+    echo "symboles exportés en SVG: $(ls "$OUT/sym" | wc -l) fichier(s)"
+    if [ -n "$PRETTY" ] && [ -d "$PRETTY" ]; then
+        kicad-cli fp export svg --output "$OUT/fp" "$PRETTY" || exit 1
+        echo "empreintes exportées en SVG: $(ls "$OUT/fp" | wc -l) fichier(s)"
+    fi
+    ;;
+esac
 rm -rf "$OUT"
-echo "OK: la librairie est lisible par KiCad"
+echo "OK: le fichier est lisible par KiCad"

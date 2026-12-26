@@ -332,3 +332,19 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
   couche, largeurs déduites ; `None` si aucun voisin étranger sur la couche).
 - Usage : audit rapide d'une carte (longueurs, largeurs, marges) depuis le JSON
   d'état, sans re-parzer les Gerber.
+
+## 24. Export .kicad_pcb + lancement GerbView
+
+- **`ng.kicad_pcb("board.kicad_pcb")`** / `write_kicad_pcb(state, path)` : export
+  KiCad 8 complet — `version/generator`, `layers`, table des `net`, `footprint`
+  (pads circle/rect, THT avec drill, nets), `segment`, `via`, `zone` (plans,
+  polygone), `gr_line`/`gr_arc`/`gr_poly`/`gr_circle` sur Edge.Cuts (contour avec
+  arcs, cutouts, NPTH). La carte s'ouvre directement dans KiCad.
+- **`ng.view("out/exotic")`** : lance `gerbview` sur le dossier de Gerber
+  (F.Cu, In*.Cu, B.Cu, Edge.Cuts, drill.drl dans l'ordre) sans taper la commande ;
+  `gerbview_command(dir)` renvoie l'argv (testable) ; sans gerbview installé,
+  `view()` renvoie None (fallback: `render_svg`).
+- **Validation exhaustive** : `tests/test_kicad_compat.py::TestKicadPcbCompat`
+  round-trip du `.kicad_pcb` via **kiutils** (`Board().from_file`/`to_file`) et
+  **KiCadFiles** (`KicadPcb.from_file`/`save_to_file`) ; `tests/validate_with_kicad.sh`
+  accepte aussi un `.kicad_pcb` (`kicad-cli pcb export svg`).

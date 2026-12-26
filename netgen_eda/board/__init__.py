@@ -20,6 +20,8 @@ from .gerber_export import write_gerber
 from .ipc2581 import write_ipc2581
 from .footprint import Footprint, footprint
 from .kicad_write import ComponentLib, lib, write_kicad_sym, write_kicad_mod
+from .kicad_pcb import write_kicad_pcb
+from .view import gerber_files, gerbview_command, view
 from .impedance import microstrip_impedance, stackup_of, width_for_impedance
 from .planes import apply_plane_strategy, auto_planes, in_region, region_of
 from .core_schematic import power_plans
