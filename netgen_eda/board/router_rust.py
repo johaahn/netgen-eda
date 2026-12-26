@@ -137,7 +137,10 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
     from .geometry import board_grid_mm
     _g = board_grid_mm(state.data["board"])
     import math as _m
-    width = _m.ceil(width / _g - 1e-9) * _g  # multiple de la grille, jamais sous la largeur min
+    _wc = _m.ceil(width / _g - 1e-9)
+    if _wc % 2 == 0:
+        _wc += 1  # largeur = 2N+1 cellules de grille, point d'avance au centre
+    width = _wc * _g
     for seg in data["segments"]:
         seg["width_mm"] = width
     for via in data["vias"]:

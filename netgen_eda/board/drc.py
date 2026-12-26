@@ -806,10 +806,11 @@ def run_drc(state, expected_nets=None):
     _g0 = board_grid_mm(board)
     if _g0 > 0:
         for _w in [float(e.get("width_mm")) for e in state.data["routing"]["nets"].values() if e.get("width_mm")]:
-            if abs(_w / _g0 - round(_w / _g0)) > 1e-6:
+            _wc = _w / _g0
+            if abs(_wc - round(_wc)) > 1e-6 or round(_wc) % 2 == 0:
                 violations.append(Violation(
                     type="grid_alignment", severity="error",
-                    message=f"largeur de piste {_w} mm non multiple de la grille {_g0} mm",
+                    message=f"largeur de piste {_w} mm doit être 2N+1 x grille ({_g0} mm)",
                     rule="trace_width_grid"))
                 break
 

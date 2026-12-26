@@ -151,7 +151,10 @@ fn astar_route(payload: &str) -> PyResult<String> {
     }
     // COULOIR en nombre ENTIER de cellules de grille : r_cells = ceil((w/2+clearance)/grid)
     for &(x1, y1, x2, y2, l, w) in &p.segs {
-        let r_cells = ((w / 2.0 + p.clearance) / p.grid).ceil().max(1.0) as i64;
+        // largeur 2N+1 cellules, point d'avance au centre : r = (w_cells-1)/2 + clr
+        let w_cells = (w / p.grid).round().max(1.0) as i64;
+        let w_cells = if w_cells % 2 == 0 { w_cells + 1 } else { w_cells };
+        let r_cells = (w_cells - 1) / 2 + clr_cells;
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for s in 0..=steps {
@@ -173,7 +176,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
     }
     // vias des autres nets (delta) : écrits directement dans la grille ROUTED
     for &(cx, cy, r, mask) in &p.vias {
-        let r_cells = (r / p.grid).ceil().max(1.0) as i64;
+        let r_cells = (((r / p.grid).ceil() as i64).max(1)) + clr_cells; // pad via + marge, en cellules
         let ccx = (cx / p.grid).round() as i64;
         let ccy = (cy / p.grid).round() as i64;
         let ix0 = (ccx - r_cells).max(0);
@@ -189,7 +192,9 @@ fn astar_route(payload: &str) -> PyResult<String> {
     }
     // segments "souples" (PathFinder) : pénalité au lieu de blocage dur
     for &(x1, y1, x2, y2, l, w, pen0) in &p.soft_segs {
-        let r_cells = ((w / 2.0 + p.clearance) / p.grid).ceil().max(1.0) as i64;
+        let w_cells = (w / p.grid).round().max(1.0) as i64;
+        let w_cells = if w_cells % 2 == 0 { w_cells + 1 } else { w_cells };
+        let r_cells = (w_cells - 1) / 2 + clr_cells;
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for s in 0..=steps {
