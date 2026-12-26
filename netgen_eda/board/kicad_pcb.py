@@ -22,8 +22,8 @@ def _kicad_layer(state, name):
     if name == "bottom" or name == order[-1]:
         return "B.Cu", 31
     if name in order:
-        i = order.index(name)
-        return f"In{i}.Cu", i  # L2 -> In1.Cu (id 1), L3 -> In2.Cu (id 2)...
+        i = order.index(name)  # L2 -> In1.Cu (id 1), L3 -> In2.Cu (id 2)...
+        return f"In{i}.Cu", i
     return "F.Cu", 0
 
 
@@ -55,9 +55,11 @@ def _layers_block(state):
              "F.CrtYd", "B.CrtYd", "F.Paste", "B.Paste"}
     for lname in order:
         names.add(_kicad_layer(state, lname)[0])
-    ids = {"F.Cu": 0, "In1.Cu": 1, "In2.Cu": 2, "In3.Cu": 3, "In4.Cu": 4,
-           "B.Cu": 31, "B.Paste": 34, "F.Paste": 35, "B.SilkS": 36, "F.SilkS": 37,
-           "B.Mask": 38, "F.Mask": 39, "Edge.Cuts": 44, "B.CrtYd": 46, "F.CrtYd": 47}
+    ids = {"F.Cu": 0, "B.Cu": 31, "B.Paste": 34, "F.Paste": 35, "B.SilkS": 36,
+           "F.SilkS": 37, "B.Mask": 38, "F.Mask": 39, "Edge.Cuts": 44,
+           "B.CrtYd": 46, "F.CrtYd": 47}
+    for i in range(1, 31):
+        ids[f"In{i}.Cu"] = i
     lines = ["  (layers"]
     for name in sorted(names, key=lambda n: ids.get(n, 99)):
         kind = "signal" if name.endswith(".Cu") else ("user" if name == "Edge.Cuts" else "user")

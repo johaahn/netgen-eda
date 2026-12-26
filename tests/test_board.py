@@ -1465,3 +1465,72 @@ class TestKicadPcbAndView(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaises(FileNotFoundError):
                 gerbview_command(d)
+
+
+class TestPlaneStrategyMultiLayer(unittest.TestCase):
+    def _state_with_rails(self, n=60):
+        from netgen_eda.board import BoardState
+        state = BoardState()
+        state.set_board(n, 40, layers=2, ipc_class="2")
+        state.add_plane("main", "GND", layer="bottom")
+        state.add_plane("vdd", "VDD", layer="bottom")
+        state.add_plane("vdda", "VDDA", layer="bottom")
+        state.data["planes"].clear()  # rails sans plans initiaux
+        state.data["planes"]["main"] = {"net": "GND", "layer": "bottom", "antipads": []}
+        state.data["planes"]["vdd"] = {"net": "VDD", "layer": "bottom", "antipads": []}
+        state.data["planes"]["vdda"] = {"net": "VDDA", "layer": "bottom", "antipads": []}
+        return state
+
+    def test_layer_order_6l_8l(self):
+        from netgen_eda.board.drc import layer_order
+        from netgen_eda.board import BoardState
+        s6 = BoardState(); s6.set_board(60, 40, layers=6)
+        self.assertEqual(layer_order(s6), ["L1", "L2", "L3", "L4", "L5", "L6"])
+        s8 = BoardState(); s8.set_board(60, 40, layers=8)
+        self.assertEqual(layer_order(s8)[-1], "L8")
+
+    def test_strategy_6l(self):
+        from netgen_eda.board.planes import apply_plane_strategy
+        from netgen_eda.board import run_drc
+        state = self._state_with_rails()
+        apply_plane_strategy(state, stackup="6L")
+        for k in ("main", "vdd", "vdda"):  # plans placeholder (rails) -> retirés
+            state.data["planes"].pop(k, None)
+        self.assertEqual(state.data["board"]["layers"], 6)
+        self.assertEqual(state.data["board"]["signal_layers"], ["L1", "L3", "L6"])
+        planes = state.data["planes"]
+        self.assertEqual(planes["AGND"]["layer"], "L2")
+        self.assertEqual(planes["AGND2"]["layer"], "L5")
+        pwr_layers = sorted(p["layer"] for p in planes.values() if p["net"] in ("VDD", "VDDA") and str(p["layer"]).startswith("L"))
+        self.assertEqual(pwr_layers, ["L4", "L4"])
+        self.assertFalse(any(v.rule == "plane_overlap" for v in run_drc(state)))
+
+    def test_strategy_8l(self):
+        from netgen_eda.board.planes import apply_plane_strategy
+        from netgen_eda.board import run_drc
+        state = self._state_with_rails()
+        apply_plane_strategy(state, stackup="8L")
+        for k in ("main", "vdd", "vdda"):
+            state.data["planes"].pop(k, None)
+        self.assertEqual(state.data["board"]["layers"], 8)
+        self.assertEqual(state.data["board"]["signal_layers"], ["L1", "L3", "L6", "L8"])
+        planes = state.data["planes"]
+        self.assertEqual(planes["AGND"]["layer"], "L2")
+        self.assertEqual(planes["AGND2"]["layer"], "L7")
+        pwr_layers = sorted(p["layer"] for p in planes.values() if p["net"] in ("VDD", "VDDA") and str(p["layer"]).startswith("L"))
+        self.assertEqual(pwr_layers, ["L4", "L5"])  # VDD sur L4, VDDA sur L5
+        self.assertFalse(any(v.rule == "plane_overlap" for v in run_drc(state)))
+
+    def test_6l_pcb_export_inner_layers(self):
+        from netgen_eda.board.planes import apply_plane_strategy
+        from netgen_eda.board import write_kicad_pcb
+        from netgen_eda.board.kicad_lib import parse_sexpr, _find, _find_all
+        state = self._state_with_rails()
+        apply_plane_strategy(state, stackup="6L")
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "b.kicad_pcb")
+            write_kicad_pcb(state, path)
+            tree = parse_sexpr(open(path, encoding="utf-8").read())
+        layernames = [str(c[1]).strip('"') for c in _find(tree, "layers")[1:] if isinstance(c, list)]
+        for name in ("F.Cu", "In1.Cu", "In2.Cu", "In3.Cu", "In4.Cu", "B.Cu"):
+            self.assertIn(name, layernames)

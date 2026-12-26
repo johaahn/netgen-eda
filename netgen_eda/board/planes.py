@@ -32,17 +32,33 @@ def auto_planes(state, schematic, layer="bottom"):
     return created
 
 
+def _split_power_regions(state, layer, power, gap=1.0):
+    """Un plan par rail d'alim sur `layer`, régions côte à côte (gap entre elles)."""
+    board = state.data["board"]
+    w = float(board["width_mm"])
+    n = len(power)
+    for i, net in enumerate(sorted(power)):
+        region = {"x0": w * i / max(1, n) + gap / 2, "y0": 0,
+                  "x1": w * (i + 1) / max(1, n) - gap / 2, "y1": board["height_mm"]}
+        state.add_plane(f"PWR_{net}", net, layer=layer, region=region, clearance_mm=gap)
+
+
 def apply_plane_strategy(state, schematic=None, stackup="4L"):
-    """Stratégie de plans selon le stackup :
+    """Stratégie de plans selon le stackup (bonnes pratiques layer/stackup :
+    chaque couche de signal est adjacente à un plan de référence ; stackup
+    symétrique en cuivre) :
 
     - "2L" : bottom = plan GND pleine carte ; top = signaux + régions d'alim.
-    - "4L" : L1/L4 = signaux ; L2 = plan GND pleine carte ; L3 = un plan par
-      rail d'alimentation (régions côte à côte si plusieurs rails).
+    - "4L" : L1/L4 = signaux ; L2 = plan GND pleine carte ; L3 = régions d'alim.
+    - "6L" : L1/L3/L6 = signaux (L3 orthogonal à L1) ; L2 et L5 = plans GND
+      pleine carte ; L4 = régions d'alim.
+    - "8L" : L1/L3/L6/L8 = signaux ; L2 et L7 = plans GND pleine carte ;
+      L4 et L5 = régions d'alim (rails répartis sur les deux couches, stackup
+      symétrique).
     Les rails viennent des `set_power(plan=...)` du schéma (ou des nets déjà
     déclarés comme plans). Retourne la liste des plans créés.
     """
     board = state.data["board"]
-    w = float(board["width_mm"])
     rails = {}
     if schematic is not None:
         from .core_schematic import power_plans
@@ -53,29 +69,36 @@ def apply_plane_strategy(state, schematic=None, stackup="4L"):
         for pname, plane in list(state.data["planes"].items()):
             rails.setdefault(pname, plane["net"])
     gnd_net = rails.pop("main", None) or next((n for p, n in rails.items() if "gnd" in n.lower()), None)
+    power = [n for p, n in rails.items() if n != gnd_net]
     if stackup == "2L":
         board["layers"] = 2
         if gnd_net:
             state.add_plane("AGND", gnd_net, layer="bottom")
-        power = [n for p, n in rails.items() if n != gnd_net]
-        n = len(power)
-        gap = 1.0
-        for i, net in enumerate(sorted(power)):
-            region = {"x0": w * i / max(1, n) + gap / 2, "y0": 0,
-                      "x1": w * (i + 1) / max(1, n) - gap / 2, "y1": board["height_mm"]}
-            state.add_plane(f"PWR{i}", net, layer="top", region=region, clearance_mm=gap)
+        _split_power_regions(state, "top", power)
         return list(state.data["planes"].values())
     if stackup == "4L":
         board["layers"] = 4
         board["signal_layers"] = ["L1", "L4"]
         if gnd_net:
             state.add_plane("AGND", gnd_net, layer="L2")
-        power = [n for p, n in rails.items() if n != gnd_net]
-        n = len(power)
-        gap = 1.0
-        for i, net in enumerate(sorted(power)):
-            region = {"x0": w * i / max(1, n) + gap / 2, "y0": 0,
-                      "x1": w * (i + 1) / max(1, n) - gap / 2, "y1": board["height_mm"]}
-            state.add_plane(f"PWR{i}", net, layer="L3", region=region, clearance_mm=gap)
+        _split_power_regions(state, "L3", power)
         return list(state.data["planes"].values())
-    raise ValueError(f"stackup inconnu: {stackup} (2L/4L)")
+    if stackup == "6L":
+        board["layers"] = 6
+        board["signal_layers"] = ["L1", "L3", "L6"]
+        if gnd_net:
+            state.add_plane("AGND", gnd_net, layer="L2")
+            state.add_plane("AGND2", gnd_net, layer="L5")
+        _split_power_regions(state, "L4", power)
+        return list(state.data["planes"].values())
+    if stackup == "8L":
+        board["layers"] = 8
+        board["signal_layers"] = ["L1", "L3", "L6", "L8"]
+        if gnd_net:
+            state.add_plane("AGND", gnd_net, layer="L2")
+            state.add_plane("AGND2", gnd_net, layer="L7")
+        half = (len(power) + 1) // 2
+        _split_power_regions(state, "L4", power[:half])
+        _split_power_regions(state, "L5", power[half:])
+        return list(state.data["planes"].values())
+    raise ValueError(f"stackup inconnu: {stackup} (2L/4L/6L/8L)")
