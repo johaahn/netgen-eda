@@ -239,6 +239,77 @@ class TestAutoPlace(unittest.TestCase):
         placed2 = auto_place(state2, sch, footprints=fps, iterations=600)
         self.assertEqual(placed, placed2)
 
+    def _rc_schematic(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from userlib.connectors import BNC
+        from userlib.parts import Capacitor0603_100n, Resistor0603_10k
+        sch = new_schematic("rc_auto")
+        J1 = BNC(role="input"); J2 = BNC(role="output")
+        R1 = Resistor0603_10k(value="10k"); C1 = Capacitor0603_100n(value="100n")
+        J1.signal = "SIG_IN"; R1.pin1 = "SIG_IN"
+        R1.pin2 = "SIG_OUT"; J2.signal = "SIG_OUT"; C1.pin1 = "SIG_OUT"
+        C1.pin2 = "GND"; J1.shield = "GND"; J2.shield = "GND"
+        return sch
+
+    def test_auto_place_l_outline_and_cutout(self):
+        from netgen_eda.board.placement import auto_place
+        from netgen_eda.board.geometry import outline_polygon, point_in_polygon, polygon_centroid
+        sch = self._rc_schematic()
+        # carte en L : 60x60 moins le carré haut-droite 30x30
+        L = [[0, 0], [60, 0], [60, 30], [30, 30], [30, 60], [0, 60]]
+        cut = [[25, 25], [35, 25], [35, 35], [25, 35]]
+        state = BoardState()
+        state.set_board(60, 60, ipc_class="2", outline=L)
+        state.add_cutout(cut)
+        poly = outline_polygon(state.data["board"])
+        # le barycentre de départ est le centroïde du polygone, pas le centre de la boîte
+        cx, cy = polygon_centroid(poly)
+        self.assertAlmostEqual(cx, 25.0)
+        self.assertAlmostEqual(cy, 25.0)
+        state.preplace("J1", 5, 5, footprint={"w_mm": 8, "h_mm": 8})
+        state.preplace("J2", 50, 20, rot=33, footprint={"w_mm": 8, "h_mm": 8})
+        fps = {"R1": {"w_mm": 6, "h_mm": 2}, "C1": {"w_mm": 6, "h_mm": 2}}
+        placed = auto_place(state, sch, footprints=fps, iterations=600)
+        self.assertEqual(set(placed), {"R1", "C1"})
+        for ref, (x, y, rot) in placed.items():
+            self.assertTrue(point_in_polygon(x, y, poly), ref)
+            self.assertFalse(point_in_polygon(x, y, cut), ref)
+        # rotation arbitraire du composant fixé conservée
+        self.assertEqual(state.data["placement"]["J2"]["rot"], 33)
+        self.assertEqual(run_drc(state), [])
+        # déterministe
+        state2 = BoardState()
+        state2.set_board(60, 60, ipc_class="2", outline=L)
+        state2.add_cutout(cut)
+        state2.preplace("J1", 5, 5, footprint={"w_mm": 8, "h_mm": 8})
+        state2.preplace("J2", 50, 20, rot=33, footprint={"w_mm": 8, "h_mm": 8})
+        placed2 = auto_place(state2, sch, footprints=fps, iterations=600)
+        self.assertEqual(placed, placed2)
+
+    def test_auto_place_arbitrary_rotation(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board.placement import auto_place
+        from userlib.parts import Resistor0603_10k
+        sch = new_schematic("dense")
+        rs = [Resistor0603_10k(value="10k") for _ in range(8)]
+        for i in range(7):
+            rs[i].pin1 = f"N{i}"; rs[i].pin2 = f"N{i+1}"; rs[i + 1].pin1 = f"N{i+1}"
+        rs[0].pin1 = "A"; rs[7].pin2 = "B"
+        state = BoardState()
+        state.set_board(30, 20, ipc_class="2")
+        fps = {r.designator: {"w_mm": 6, "h_mm": 2} for r in rs}
+        placed = auto_place(state, sch, footprints=fps, iterations=600)
+        self.assertEqual(len(placed), 8)
+        for ref, (x, y, rot) in placed.items():
+            self.assertGreaterEqual(rot, 0.0)
+            self.assertLess(rot, 360.0)
+            self.assertAlmostEqual(rot % 15, 0.0)  # pas de 15° de l'affinage
+        # au moins un composant a quitté les axes 0/90/180/270
+        self.assertTrue(any(rot % 90 != 0 for _, _, rot in placed.values()))
+        self.assertEqual(run_drc(state), [])
+
 
 class TestNetlistObjects(unittest.TestCase):
     def test_objects_instead_of_strings(self):

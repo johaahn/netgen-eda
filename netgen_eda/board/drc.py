@@ -254,9 +254,18 @@ def _footprint_of(entry):
 
 
 def _bbox(entry):
+    """Boîte englobante axis-aligned de l'empreinte tournée d'un angle quelconque :
+    w' = |w·cosθ| + |h·sinθ|, h' = |w·sinθ| + |h·cosθ| (identique à l'échange w/h
+    aux multiples de 90°)."""
     w, h = _footprint_of(entry)
-    if float(entry.get("rot", 0)) % 180 != 0:
-        w, h = h, w
+    rot = float(entry.get("rot", 0)) % 360
+    if rot % 90 == 0:
+        if rot % 180 != 0:
+            w, h = h, w
+    else:
+        r = math.radians(rot)
+        c, s = abs(math.cos(r)), abs(math.sin(r))
+        w, h = w * c + h * s, w * s + h * c
     x, y = float(entry["x"]), float(entry["y"])
     return x - w / 2, y - h / 2, x + w / 2, y + h / 2
 
@@ -267,6 +276,54 @@ def _box_distance(a, b):
     dx = max(0.0, max(ax0 - bx1, bx0 - ax1))
     dy = max(0.0, max(ay0 - by1, by0 - ay1))
     return math.hypot(dx, dy)
+
+
+def _obb_corners(x, y, w, h, rot_deg):
+    """4 coins de la boîte tournée (OBB) d'un composant placé."""
+    r = math.radians(rot_deg % 360)
+    c, s = math.cos(r), math.sin(r)
+    hw, hh = w / 2.0, h / 2.0
+    return [
+        (x + lx * c - ly * s, y + lx * s + ly * c)
+        for lx, ly in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))
+    ]
+
+
+def _obb_overlap(ax, ay, wa, ha, ra, bx, by, wb, hb, rb):
+    """Vrai si deux OBB se recouvrent (SAT sur les 4 axes locaux)."""
+    ca = _obb_corners(ax, ay, wa, ha, ra)
+    cb = _obb_corners(bx, by, wb, hb, rb)
+    for base in (ra, rb):
+        r = math.radians(base % 360)
+        axes = [(math.cos(r), math.sin(r)), (-math.sin(r), math.cos(r))]
+        for ux, uy in axes:
+            pa = [px * ux + py * uy for px, py in ca]
+            pb = [px * ux + py * uy for px, py in cb]
+            if min(max(pa), max(pb)) - max(min(pa), min(pb)) <= 0.0:
+                return False
+    return True
+
+
+def _component_dist(entry_a, entry_b, clearance):
+    """Distance entre deux composants placés. Si l'un est tourné d'un angle non
+    multiple de 90°, test SAT sur les OBB inflées du clearance (cohérent avec
+    le placeur Rust) : recouvrement -> 0.0, gap < clearance -> < clearance."""
+    ra = float(entry_a.get("rot", 0)) % 90
+    rb = float(entry_b.get("rot", 0)) % 90
+    if ra == 0 and rb == 0:
+        return _box_distance(_bbox(entry_a), _bbox(entry_b))
+    wa, ha = _footprint_of(entry_a)
+    wb, hb = _footprint_of(entry_b)
+    xa, ya = float(entry_a["x"]), float(entry_a["y"])
+    xb, yb = float(entry_b["x"]), float(entry_b["y"])
+    rota = float(entry_a.get("rot", 0))
+    rotb = float(entry_b.get("rot", 0))
+    if _obb_overlap(xa, ya, wa, ha, rota, xb, yb, wb, hb, rotb):
+        return 0.0
+    if _obb_overlap(xa, ya, wa + 2 * clearance, ha + 2 * clearance, rota,
+                    xb, yb, wb + 2 * clearance, hb + 2 * clearance, rotb):
+        return clearance / 2.0
+    return clearance
 
 
 def _point_seg_dist(px, py, x1, y1, x2, y2):
@@ -337,6 +394,10 @@ def _pad_positions(ref, entry):
             px, py = -px, -py
         elif rot == 270:
             px, py = py, -px
+        else:
+            r = math.radians(rot)
+            c, s = math.cos(r), math.sin(r)
+            px, py = px * c - py * s, px * s + py * c
         entry_pad = {
             "ref": ref,
             "net": pad.get("net"),
@@ -603,7 +664,7 @@ def run_drc(state, expected_nets=None):
     refs = sorted(placement)
     for i, ra in enumerate(refs):
         for rb in refs[i + 1 :]:
-            dist = _box_distance(bboxes[ra], bboxes[rb])
+            dist = _component_dist(placement[ra], placement[rb], clearance)
             if dist < clearance - _EPS:
                 violations.append(
                     Violation(

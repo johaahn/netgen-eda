@@ -100,6 +100,27 @@ def polygon_bbox(poly):
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def polygon_centroid(poly):
+    """Centroïde surfacique d'un polygone (formule du shoelace) ; repli sur la
+    moyenne des sommets si l'aire est nulle. Utilisé comme barycentre de départ
+    du placement automatique quand la carte a un contour complexe."""
+    n = len(poly)
+    if n == 0:
+        return 0.0, 0.0
+    a = cx = cy = 0.0
+    for i in range(n):
+        x0, y0 = poly[i]
+        x1, y1 = poly[(i + 1) % n]
+        cross = x0 * y1 - x1 * y0
+        a += cross
+        cx += (x0 + x1) * cross
+        cy += (y0 + y1) * cross
+    a *= 0.5
+    if abs(a) < _EPS:
+        return sum(p[0] for p in poly) / n, sum(p[1] for p in poly) / n
+    return cx / (6.0 * a), cy / (6.0 * a)
+
+
 def point_in_polygon(x, y, poly):
     """Ray casting ; un point sur le bord est considéré dedans."""
     n = len(poly)

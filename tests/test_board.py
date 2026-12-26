@@ -202,6 +202,63 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestArbitraryRotation(unittest.TestCase):
+    def test_bbox_arbitrary_angle(self):
+        import math
+        from netgen_eda.board.drc import _bbox
+        e = {"x": 10.0, "y": 10.0, "rot": 45, "footprint": {"w_mm": 10, "h_mm": 2}}
+        x0, y0, x1, y1 = _bbox(e)
+        exp = 10 * math.cos(math.radians(45)) + 2 * math.sin(math.radians(45))
+        self.assertAlmostEqual(x1 - x0, exp)
+        self.assertAlmostEqual(y1 - y0, exp)
+        # multiples de 90° : comportement historique (échange w/h à 90/270)
+        e90 = {"x": 10.0, "y": 10.0, "rot": 90, "footprint": {"w_mm": 10, "h_mm": 2}}
+        self.assertEqual(_bbox(e90), (9.0, 5.0, 11.0, 15.0))
+
+    def test_pad_positions_arbitrary_angle(self):
+        import math
+        from netgen_eda.board.drc import _pad_positions
+        e = {"x": 10.0, "y": 10.0, "rot": 90,
+             "footprint": {"w_mm": 10, "h_mm": 2, "pads": [{"x": 5, "y": 0}]}}
+        self.assertEqual(_pad_positions("R", e)[0]["x"], 10.0)
+        self.assertEqual(_pad_positions("R", e)[0]["y"], 15.0)
+        e45 = {"x": 0.0, "y": 0.0, "rot": 45,
+               "footprint": {"w_mm": 10, "h_mm": 2, "pads": [{"x": 5, "y": 0}]}}
+        p = _pad_positions("R", e45)[0]
+        self.assertAlmostEqual(p["x"], 5 * math.cos(math.radians(45)))
+        self.assertAlmostEqual(p["y"], 5 * math.sin(math.radians(45)))
+
+    def test_obb_overlap_and_clearance(self):
+        from netgen_eda.board.drc import _obb_overlap, _component_dist
+        # deux boîtes 6x2 horizontales qui se touchent : gap 0
+        a = {"x": 10.0, "y": 10.0, "rot": 0, "footprint": {"w_mm": 6, "h_mm": 2}}
+        b = {"x": 17.0, "y": 10.0, "rot": 0, "footprint": {"w_mm": 6, "h_mm": 2}}
+        self.assertFalse(_obb_overlap(10, 10, 6, 2, 0, 17, 10, 6, 2, 0))
+        self.assertEqual(_component_dist(a, b, 0.2), 1.0)  # gap 17-13-3... = 1.0
+        # rotation 45° : même centre -> recouvrement
+        self.assertTrue(_obb_overlap(10, 10, 6, 2, 45, 10, 10, 6, 2, 0))
+        # croix à 45° écartée : pas de recouvrement
+        self.assertFalse(_obb_overlap(10, 10, 6, 2, 45, 20, 10, 6, 2, 0))
+
+    def test_drc_arbitrary_rotation_no_false_overlap(self):
+        # R1 tourné à 45° dont la AABB englobe C1, mais dont l'OBB ne la touche pas
+        state = make_state()
+        state.place("R1", 20, 20, rot=45, footprint={"w_mm": 8, "h_mm": 2})
+        state.place("C1", 24, 24, footprint={"w_mm": 1, "h_mm": 1})
+        violations = [v for v in run_drc(state) if v.rule == "component_clearance"]
+        self.assertEqual(violations, [])
+
+    def test_polygon_centroid(self):
+        from netgen_eda.board.geometry import polygon_centroid
+        square = [[0, 0], [10, 0], [10, 10], [0, 10]]
+        self.assertEqual(polygon_centroid(square), (5.0, 5.0))
+        # L : 60x60 moins le carré haut-droite 30x30 -> centroïde (25, 25)
+        L = [[0, 0], [60, 0], [60, 30], [30, 30], [30, 60], [0, 60]]
+        cx, cy = polygon_centroid(L)
+        self.assertAlmostEqual(cx, 25.0)
+        self.assertAlmostEqual(cy, 25.0)
+
+
 class TestRender(unittest.TestCase):
     def test_render_svg_contains_elements(self):
         from netgen_eda.board import render_svg

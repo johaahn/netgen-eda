@@ -147,7 +147,17 @@ Exemple complet : `examples/rc_filter_bnc_board.py` (schéma + carte + `route_al
   (aussi via `BoardProject.auto_place(...)`) : force-directed **déterministe** depuis la
   netlist (attraction vers les voisins de nets, répulsion anti-recouvrement, grille,
   passe de séparation finale). Les composants fixés (`preplace`) restent en place.
-  Résultat journalisé via `place` (undoable).
+  Résultat journalisé via `place` (undoable). Retourne `{ref: (x, y, rot)}`.
+- **Rotation quelconque** (pas limitée aux pas de 90°) : la collision entre composants
+  utilise les boîtes tournées (OBB, test SAT) et chaque composant non fixé optimise
+  son angle par pas de 15° (2 passes d'affinage). `init_positions={ref: (x, y, rot)}`
+  fixe une rotation de départ arbitraire. Le DRC (`component_clearance`) et `_bbox`
+  sont cohérents : test SAT sur les OBB quand `rot % 90 != 0`.
+- **Forme de carte complexe** : si `board.outline` est défini, les composants sont
+  maintenus dans le contour (hors `cutouts`) — contrôle par AABB de la boîte tournée,
+  repli par bissection vers un point valide — et la spirale d'initialisation part du
+  **centroïde du polygone** (`polygon_centroid`, formule du shoelace), pas du centre de
+  la boîte englobante.
 
 ## 14. Ordre du script + options par net
 

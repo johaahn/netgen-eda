@@ -1,4 +1,5 @@
 import html
+import math
 
 _LAYER_COLORS = {
     "top": "#d42a2a",
@@ -111,8 +112,14 @@ def render_svg(state, path=None, scale=5.0, show_keep_out=True):
     for ref, entry in state.data["placement"].items():
         fp = entry.get("footprint") or {}
         fw, fh = float(fp.get("w_mm", 2.0)), float(fp.get("h_mm", 2.0))
-        if float(entry.get("rot", 0)) % 180 != 0:
-            fw, fh = fh, fw
+        rot = float(entry.get("rot", 0)) % 360
+        if rot % 90 == 0:
+            if rot % 180 != 0:
+                fw, fh = fh, fw
+        elif rot != 0:
+            r = math.radians(rot)
+            c, s = abs(math.cos(r)), abs(math.sin(r))
+            fw, fh = fw * c + fh * s, fw * s + fh * c
         x, y = float(entry["x"]) * scale - fw * scale / 2, float(entry["y"]) * scale - fh * scale / 2
         parts.append(
             f'<rect x="{x:.1f}" y="{y:.1f}" width="{fw * scale:.1f}" height="{fh * scale:.1f}" '
