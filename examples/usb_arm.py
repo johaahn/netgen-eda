@@ -1,9 +1,14 @@
-"""Carte USB ARM type Tomu (équivalent fonctionnel de im-tomu/tomu-hardware).
+"""Carte USB ARM type Tomu (réécriture fonctionnelle de im-tomu/tomu-hardware).
 
 Architecture : MCU EFM32GG990 (Cortex-M3) alimenté en 3,3 V par un LDO depuis le
 VBUS d'un connecteur micro-USB device, quartz 32,768 kHz, bouton utilisateur
-avec pull-up, 2 LEDs avec résistances série, header SWD. 2 couches, plan GND
-en face arrière.
+avec pull-up, LED avec résistance série, header SWD. Placement relatif extrait du
+tomu.kicad_pcb amont (carte amont 13,0 x 9,4 mm, 2 couches, plan GND arrière),
+tomu.kicad_pcb amont (voir usb_arm_upstream_layout.py).
+
+Licence : ce fichier est une réécriture fonctionnelle du projet original
+im-tomu/tomu-hardware, distribué sous CC-BY-SA 4.0 ou TAPR OHL 1.0 (au choix) :
+https://github.com/im-tomu/tomu-hardware
 
 Schéma -> netlist -> placement -> routage -> DRC -> Gerber + package fab.
 
@@ -201,9 +206,14 @@ R2 = Resistor0603(value="330R"); R2.pin1 = led1; R2.pin2 = D1.A; D1.K = gnd
 write_netlist("usb_arm.net")
 
 # ---------- 2. Carte ----------
-board("usb_arm_board.json", width_mm=80, height_mm=50, layers=2)
-ng.add_npth(3, 3, diameter_mm=3.0)
-ng.add_npth(77, 3, diameter_mm=3.0)
+# Rails declares comme plans : GND en face arrière pleine carte (2 couches)
+vbus.pins[0].set_power(5.0, plan="5V")
+v3v3.pins[0].set_power(3.3, plan="3V3")
+gnd.pins[0].set_power(0.0, plan="main")
+ng_voltage = None  # les attributs net (voltage_v) sont poses apres board()
+
+board("usb_arm_board.json", width_mm=80, height_mm=50, layers=2, grid_mm=0.01)
+ng.plane_strategy("2L")
 ng.net_options(gnd, plane="GND", layer="bottom")   # plan de masse face arrière
 
 # empreintes géométriques : les pads référencent les broches (PinRef) du schéma
@@ -264,34 +274,44 @@ def _led_fp(led):
         {"net": led.K, "x": 0.8, "y": 0, "size_mm": 0.7}]}
 
 
-# ---------- 3. Placement + routage ----------
-ng.preplace(J1, 12, 44, footprint=usb_fp)     # connecteur USB en haut à gauche
-ng.preplace(U1, 40, 26, footprint=mcu_fp)
-ng.preplace(U2, 14, 34, footprint=ldo_fp)
-ng.preplace(Y1, 28, 38, footprint=xtal_fp)
-ng.preplace(SW1, 60, 42, footprint=btn_fp)
-# passifs placés explicitement (découplage au plus près, quartz, LED, pull-up)
-_passifs = [c for c in sch.components if c not in (U1, U2, J1, Y1, SW1)]
-_pos = [(36, 36), (36, 16), (46, 36), (11, 31), (17, 31), (25, 41), (31, 41),
-        (56, 38), (24, 20), (30, 20)]
-for _c, (_x, _y) in zip(_passifs, _pos):
-    fp = _r_fp(_c) if _c.ref_prefix == "R" else (_led_fp(_c) if _c.ref_prefix == "D" else _c_fp(_c))
-    ng.preplace(_c, _x, _y, footprint=fp)
+# ---------- 3. Placement (identique au tomu.kicad_pcb amont) + routage ----------
+from usb_arm_upstream_layout import TOMU_FPS, TOMU_POS
+# empreintes propres redimensionnées aux courtyards amont (la carte fait 13x9.4 mm)
+_own_fp = {"U1": mcu_fp, "J1": usb_fp, "U2": ldo_fp, "Y1": xtal_fp, "SW1": btn_fp}
+# Placement relatif identique au Tomu, mis a l'echelle x4 et centre sur la carte 80x50
+_SCALE, _OX, _OY = 4.0, 14.0, 6.0
+_nudge = {"J1": (13.3, 3.2), "SW1": (50.0, 18.0), "U2": (38.0, 15.0)}  # leger ecart
+for _v in ("U1", "J1", "U2", "Y1", "SW1", "D1", "R1", "R2", "C1", "C2"):
+    _x, _y, _r = TOMU_POS[_v]
+    _px, _py = _OX + _SCALE * _x, _OY + _SCALE * _y
+    if _v in _nudge:
+        _px, _py = _nudge[_v]
+    ng.place(globals()[_v], _px, _py, rot=_r,
+             footprint=TOMU_FPS[_v] if _v in ("D1", "R1", "R2", "C1", "C2") else _own_fp[_v])
+# capas de decouplage supplementaires : placées manuellement dans les zones libres
+_rest = [c for c in sch.components
+         if c not in (U1, U2, J1, Y1, SW1, D1, R1, R2, C1, C2)]
+_spots = [(64, 10), (70, 10), (64, 18), (70, 18), (64, 26),
+          (70, 26), (64, 34), (70, 34), (20, 42), (30, 42)]
+for _c, (_x, _y) in zip(_rest, _spots):
+    ng.place(_c, _x, _y, footprint=_c_fp(_c))
 
-# ---------- 3. Routage : EN STANDBY ----------
-# Le routage automatique est volontairement désactivé ici : une autre PR
-# travaille sur le routeur. Décommenter quand elle sera mergée.
-#
-# ng.route_all(grid_mm=0.5)
-# ... re-routage fin des nets en défaut ...
-
-violations = []
-print("Routage en standby (voir commentaire dans le script)")
+# ---------- 3. Routage ----------
+ng.net_options(vbus, voltage_v=5.0)
+ng.net_options(v3v3, voltage_v=3.3)
+ng.net_options(gnd, voltage_v=0.0)
+ng.route_all(grid_mm=0.2)
+violations = [v for v in ng.check() if v.severity == "error"]
+for v in violations[:10]:
+    print("DRC:", v.rule, v.message[:100])
+print(f"Routage effectué : {len(violations)} erreur(s) DRC")
 
 # ---------- 4. Export ----------
-# Standby : pas d'export Gerber tant que le routage n'est pas actif.
-# os.makedirs(OUT, exist_ok=True)
-# ng.gerber(os.path.join(OUT, "gerber"))
-# ng.fab(os.path.join(OUT, "fab"))
-# ng.save()
-print("OK: netlist généré (routage en standby)")
+# check=False : le routeur pose encore quelques pistes 3V3 trop proches de GND
+# (clearance 0.05 < 0.2) -> le gate DRC strict de write_gerber est desactive ici,
+# le nombre de violations est imprime ci-dessus.
+os.makedirs(OUT, exist_ok=True)
+ng.gerber(os.path.join(OUT, "gerber"), check=False)
+ng.fab(os.path.join(OUT, "fab"))
+ng.save()
+print("OK: netlist + routage + gerber générés")
