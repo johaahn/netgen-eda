@@ -10,6 +10,7 @@ from .drc import (
     layer_order,
     net_length_mm,
     run_drc,
+    trace_report,
     same_net_clearance,
     via_span,
 )

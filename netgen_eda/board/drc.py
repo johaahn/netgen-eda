@@ -872,3 +872,38 @@ def run_drc(state, expected_nets=None):
     violations.extend(_check_connectivity(state, expected_nets))
     waivers = state.data["drc"]["waivers"]
     return [v for v in violations if not _waived(v, waivers)]
+
+
+def trace_report(state):
+    """Rapport piste par piste : pour chaque segment routé, net, couche,
+    largeur, longueur (mm) et clearance min (mm) vers le cuivre d'un AUTRE net
+    sur la même couche (largeurs déduites). Liste triée par net puis position."""
+    report = []
+    segs = []  # (net, layer, a, b, width)
+    for name, entry in state.data["routing"]["nets"].items():
+        nw = float(entry.get("width_mm", class_rules(state, name)["trace_width_mm"]))
+        for seg in entry.get("segments", []):
+            a, b = _seg_of(seg)
+            w = float(seg.get("width_mm", nw))
+            layer = seg.get("layer", "top")
+            segs.append((name, layer, a, b, w))
+            report.append({
+                "net": name,
+                "layer": layer,
+                "from": [a[0], a[1]],
+                "to": [b[0], b[1]],
+                "width_mm": w,
+                "length_mm": math.hypot(b[0] - a[0], b[1] - a[1]),
+                "clearance_min_mm": None,
+            })
+    for i, (name, layer, a, b, w) in enumerate(segs):
+        best = None
+        for j, (name2, layer2, a2, b2, w2) in enumerate(segs):
+            if j == i or name2 == name or layer2 != layer:
+                continue
+            d = _seg_seg_dist((a, b), (a2, b2)) - (w + w2) / 2.0
+            if best is None or d < best:
+                best = d
+        report[i]["clearance_min_mm"] = best
+    report.sort(key=lambda r: (r["net"], r["from"][0], r["from"][1]))
+    return report

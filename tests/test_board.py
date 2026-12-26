@@ -1371,3 +1371,24 @@ class TestKicadWrite(unittest.TestCase):
         self.assertIn(";TYPE=PLATED", drill)
         self.assertIn("C1.000", drill)
         self.assertIn("X13.0000Y10.0000", drill)
+
+
+class TestTraceReport(unittest.TestCase):
+    def test_trace_report_fields_and_clearance(self):
+        from netgen_eda.board import trace_report
+        state = make_state(width_mm=40, height_mm=20)
+        state.route_net("A", segments=[{"from": [0, 5], "to": [10, 5], "layer": "top", "width_mm": 0.4}])
+        state.route_net("B", segments=[{"from": [0, 7], "to": [10, 7], "layer": "top", "width_mm": 0.2}])
+        state.route_net("C", segments=[{"from": [0, 5], "to": [10, 5], "layer": "bottom"}])
+        rep = trace_report(state)
+        self.assertEqual(len(rep), 3)
+        ra = next(r for r in rep if r["net"] == "A")
+        self.assertEqual(ra["length_mm"], 10.0)
+        self.assertEqual(ra["width_mm"], 0.4)
+        # B est à 2 mm de A sur top, largeurs 0.4+0.2 -> clearance 2 - 0.3 = 1.7
+        self.assertAlmostEqual(ra["clearance_min_mm"], 1.7, places=6)
+        # C est sur bottom : pas de voisin foreign sur sa couche -> None
+        rc = next(r for r in rep if r["net"] == "C")
+        self.assertIsNone(rc["clearance_min_mm"])
+        # trié par net
+        self.assertEqual([r["net"] for r in rep], ["A", "B", "C"])
