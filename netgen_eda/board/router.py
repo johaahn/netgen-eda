@@ -19,7 +19,8 @@ if not HAS_RUST:
 
 import time as _time
 
-ROUTE_STATS = {"calls": 0, "timeouts": 0, "failures": 0, "ms_total": 0.0, "per_net_ms": {}}
+ROUTE_STATS = {"calls": 0, "timeouts": 0, "failures": 0, "ms_total": 0.0, "per_net_ms": {},
+               "failed_nets": []}  # [(net, raison)] : nets non routés (max_attempts ou impossible)
 
 
 def astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
@@ -134,8 +135,14 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
             routed = True
             break
         if not routed:
+            ROUTE_STATS["failed_nets"].append(
+                (net, "impossible : aucun chemin A* trouvé (obstacles)"))
             return False
-    return len(set(components())) == 1
+    if len(set(components())) > 1:
+        ROUTE_STATS["failed_nets"].append(
+            (net, f"max_attempts={max_attempts} atteint, net encore coupé"))
+        return False
+    return True
 
 
 def _net_conflicts(state, nets, grid_mm):

@@ -412,6 +412,13 @@ class BoardProject:
                 results[net] = self.route(net, grid_mm=grid_mm,
                                           max_attempts=5, time_budget_ms=300)
         results["_length_matched"] = length_match_groups(self.state)
+        from .router import ROUTE_STATS as _RS
+        failed = _RS.get("failed_nets", [])
+        if failed:
+            print("ROUTAGE ECHOUE sur %d net(s) :" % len(failed))
+            for net, why in failed:
+                print("  %s : %s" % (net, why))
+        results["_failed_nets"] = [n for n, _ in failed]
         return results
 
     def suggest_layers(self, utilization_max=0.45):
