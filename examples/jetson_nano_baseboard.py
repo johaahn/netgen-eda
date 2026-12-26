@@ -418,6 +418,7 @@ v3v3 = sch.net("3V3_SYS")
 v1v8 = sch.net("1V8_SYS")
 gnd = sch.net("GND")
 egn = sch.net("EGND")
+
 # contrôle alim
 pwr_en = sch.net("PWR_EN")
 pwr_good = sch.net("PWR_GOOD")
@@ -758,6 +759,13 @@ C3.pin1 = v3v3
 C3.pin2 = gnd
 
 write_netlist("jetson_nano_baseboard.net")
+
+# Rails d'alim declares comme plans (set_power) : plane_strategy("8L") en fera
+# des plans cuivre (GND sur L2/L7, rails sur L4/L5) -> servis par les plans,
+# pas routes en pistes.
+for _n, _v, _plan in ((gnd, 0.0, "main"), (v1v8, 1.8, "1V8"), (v3v3, 3.3, "3V3"),
+                      (v5, 5.0, "5V0"), (vin, 19.0, "VIN")):
+    _n.pins[0].set_power(_v, plan=_plan)
 
 # ---------- 2. Carte : contour 100x55 mm, 8 couches comme l'amont ----------
 board("jetson_nano_baseboard.json", width_mm=100.226, height_mm=55, layers=8, grid_mm=0.001)
