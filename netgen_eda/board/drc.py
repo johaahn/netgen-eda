@@ -520,7 +520,55 @@ def _check_connectivity(state, expected_nets):
     Un via connecte les deux couches ; un pad ne se connecte qu'aux segments
     de sa couche (ou à un via). Tout pad d'un net doit être dans la même
     composante connexe que les autres pads du net.
+
+    Calcul en Rust (union-find) quand l'extension est disponible, sinon repli Python.
     """
+    rust_viol = None
+    try:
+        from .router_rust import HAS_RUST, netgen_rust as _nr
+        import json as _json
+        if HAS_RUST:
+            board = state.data["board"]
+            pads = []
+            for ref, entry in state.data["placement"].items():
+                for pad in _pad_positions(ref, entry):
+                    pads.append({"ref_": ref, "net": pad["net"] or "",
+                                 "x": pad["x"], "y": pad["y"], "size": pad["size_mm"],
+                                 "layer": layer_index(state, pad["layer"]),
+                                 "drill": pad.get("drill_mm")})
+            segs = []
+            vias = []
+            for name, entry in state.data["routing"]["nets"].items():
+                for seg in entry.get("segments", []):
+                    a, b = _seg_of(seg)
+                    segs.append({"net": name, "layer": layer_index(state, seg.get("layer", "top")),
+                                 "x1": a[0], "y1": a[1], "x2": b[0], "y2": b[1],
+                                 "w": float(seg.get("width_mm", entry.get("width_mm", 0.2)))})
+                for v in entry.get("vias", []):
+                    i, j = via_span(state, v)
+                    vias.append({"net": name, "x": float(v["x"]), "y": float(v["y"]),
+                                 "pad": float(v.get("pad_mm", 0.6)), "lo": i, "hi": j})
+            planes = []
+            for pname, plane in state.data.get("planes", {}).items():
+                planes.append({"name": pname, "net": plane["net"],
+                               "layer": layer_index(state, plane["layer"]),
+                               "polygon": plane.get("polygon"),
+                               "region": ([plane["region"]["x0"], plane["region"]["y0"],
+                                           plane["region"]["x1"], plane["region"]["y1"]]
+                                          if plane.get("region") is not None else None)})
+            payload = {"pads": pads, "segs": segs, "vias": vias, "planes": planes,
+                       "expected_nets": list(expected_nets or []),
+                       "plane_nets": [pl["net"] for pl in state.data.get("planes", {}).values()],
+                       "board_w": float(board["width_mm"]), "board_h": float(board["height_mm"])}
+            rust_viol = _json.loads(_nr.drc_connectivity(_json.dumps(payload)))
+    except Exception:
+        rust_viol = None
+    if rust_viol is not None:
+        violations = [Violation(type=("unconnected" if v["rule"] == "net_connectivity" else "unrouted"),
+                                message=v["message"], rule=v["rule"], net=v["net"],
+                                x=v["x"], y=v["y"]) for v in rust_viol]
+        # le repli Python ci-dessous gère aussi net_routed ; ne le faire qu'en fallback
+        return violations
     violations = []
     pads_by_net = {}
     for ref, entry in state.data["placement"].items():

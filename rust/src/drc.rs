@@ -207,3 +207,241 @@ pub fn drc_check(payload: &str) -> PyResult<String> {
 
     Ok(serde_json::to_string(&out).unwrap())
 }
+
+// ---------------- connectivité (union-find) + net_routed ----------------
+
+#[derive(Deserialize)]
+struct PadIn {
+    ref_: String,
+    net: String,
+    x: f64,
+    y: f64,
+    size: f64,
+    layer: u8,
+    drill: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct ViaIn {
+    net: String,
+    x: f64,
+    y: f64,
+    pad: f64,
+    lo: u8,
+    hi: u8,
+}
+
+#[derive(Deserialize)]
+struct PlaneIn {
+    name: String,
+    net: String,
+    layer: u8,
+    polygon: Option<Vec<(f64, f64)>>,
+    region: Option<[f64; 4]>, // x0,y0,x1,y1 (None = carte entière)
+}
+
+#[derive(Deserialize)]
+struct ConnPayload {
+    pads: Vec<PadIn>,
+    segs: Vec<Seg>,
+    vias: Vec<ViaIn>,
+    planes: Vec<PlaneIn>,
+    expected_nets: Vec<String>,
+    plane_nets: Vec<String>,
+    board_w: f64,
+    board_h: f64,
+}
+
+struct UF {
+    parent: HashMap<String, String>,
+}
+impl UF {
+    fn new() -> Self {
+        UF { parent: HashMap::new() }
+    }
+    fn find(&mut self, x: &str) -> String {
+        let mut x = x.to_string();
+        loop {
+            let p = self.parent.get(&x).cloned().unwrap_or_else(|| x.clone());
+            if p == x {
+                return x;
+            }
+            x = p;
+        }
+    }
+    fn union(&mut self, a: &str, b: &str) {
+        let ra = self.find(a);
+        let rb = self.find(b);
+        if ra != rb {
+            self.parent.insert(ra, rb);
+        }
+    }
+}
+
+fn point_in_poly(x: f64, y: f64, poly: &[(f64, f64)]) -> bool {
+    let mut inside = false;
+    let n = poly.len();
+    let mut j = n - 1;
+    for i in 0..n {
+        let (xi, yi) = poly[i];
+        let (xj, yj) = poly[j];
+        if (yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+fn plane_contains(pl: &PlaneIn, bw: f64, bh: f64, x: f64, y: f64) -> bool {
+    if let Some(poly) = &pl.polygon {
+        return point_in_poly(x, y, poly);
+    }
+    match &pl.region {
+        Some([x0, y0, x1, y1]) => *x0 <= x && x <= *x1 && *y0 <= y && y <= *y1,
+        None => x >= 0.0 && x <= bw && y >= 0.0 && y <= bh,
+    }
+}
+
+#[pyfunction]
+pub fn drc_connectivity(payload: &str) -> PyResult<String> {
+    let p: ConnPayload = serde_json::from_str(payload)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let mut out: Vec<Viol> = Vec::new();
+    let eps = 1e-9;
+
+    // pads par net
+    let mut pads_by_net: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, pad) in p.pads.iter().enumerate() {
+        if !pad.net.is_empty() {
+            pads_by_net.entry(pad.net.clone()).or_default().push(i);
+        }
+    }
+    let segs_by_net: HashMap<&str, Vec<&Seg>> =
+        p.segs.iter().fold(HashMap::new(), |mut m, s| {
+            m.entry(s.net.as_str()).or_default().push(s);
+            m
+        });
+    let mut all_nets: Vec<String> = pads_by_net.keys().cloned().collect();
+    for s in &p.segs {
+        if !all_nets.contains(&s.net) {
+            all_nets.push(s.net.clone());
+        }
+    }
+    all_nets.sort();
+
+    for name in &all_nets {
+        let pads: Vec<usize> = pads_by_net.get(name).cloned().unwrap_or_default();
+        if pads.is_empty() {
+            continue;
+        }
+        let mut uf = UF::new();
+        // plans du net connectent les pads (même couche, dans la région)
+        for pl in &p.planes {
+            if pl.net != *name {
+                continue;
+            }
+            let pnode = format!("plane:{}", pl.name);
+            for &k in &pads {
+                let pad = &p.pads[k];
+                if pad.layer == pl.layer && plane_contains(pl, p.board_w, p.board_h, pad.x, pad.y) {
+                    uf.union(&format!("p{k}"), &pnode);
+                }
+            }
+        }
+        let segs = segs_by_net.get(name.as_str()).cloned().unwrap_or_default();
+        // endpoints des segments
+        let mut endpoints: Vec<(String, f64, f64, u8, f64)> = Vec::new();
+        for (i, s) in segs.iter().enumerate() {
+            let w = s.w;
+            endpoints.push((format!("s{i}a"), s.x1, s.y1, s.layer, w / 2.0));
+            endpoints.push((format!("s{i}b"), s.x2, s.y2, s.layer, w / 2.0));
+            uf.union(&format!("s{i}a"), &format!("s{i}b"));
+        }
+        // segments qui se touchent (même couche)
+        for i in 0..endpoints.len() {
+            for j in i + 1..endpoints.len() {
+                let (na, ax, ay, la, ha) = &endpoints[i];
+                let (nb, bx, by, lb, hb) = &endpoints[j];
+                if la != lb {
+                    continue;
+                }
+                if ((ax - bx).hypot(ay - by)) <= ha + hb + eps {
+                    uf.union(na, nb);
+                }
+            }
+        }
+        // vias du net
+        for (j, v) in p.vias.iter().enumerate() {
+            if v.net != *name {
+                continue;
+            }
+            let r = v.pad / 2.0;
+            for (node, ex, ey, _l, hw) in &endpoints {
+                if ((ex - v.x).hypot(ey - v.y)) <= r + hw + eps {
+                    uf.union(&format!("v{j}"), node);
+                }
+            }
+            for &k in &pads {
+                let pad = &p.pads[k];
+                if ((pad.x - v.x).hypot(pad.y - v.y)) <= pad.size / 2.0 + r + eps {
+                    uf.union(&format!("p{k}"), &format!("v{j}"));
+                }
+            }
+            for pl in &p.planes {
+                if pl.net != *name {
+                    continue;
+                }
+                if !(v.lo <= pl.layer && pl.layer <= v.hi) {
+                    continue;
+                }
+                if plane_contains(pl, p.board_w, p.board_h, v.x, v.y) {
+                    uf.union(&format!("v{j}"), &format!("plane:{}", pl.name));
+                }
+            }
+        }
+        // pads connectés aux segments de leur couche
+        for &k in &pads {
+            let pad = &p.pads[k];
+            for (node, ex, ey, l, hw) in &endpoints {
+                if *l != pad.layer {
+                    continue;
+                }
+                if ((ex - pad.x).hypot(ey - pad.y)) <= pad.size / 2.0 + hw + eps {
+                    uf.union(&format!("p{k}"), node);
+                }
+            }
+        }
+        let root0 = uf.find(&format!("p{}", pads[0]));
+        if pads.iter().any(|&k| uf.find(&format!("p{k}")) != root0) {
+            let orphan = pads.iter().find(|&&k| uf.find(&format!("p{k}")) != root0).unwrap();
+            let pad = &p.pads[*orphan];
+            out.push(Viol {
+                rule: "net_connectivity".to_string(),
+                net: name.clone(),
+                x: pad.x,
+                y: pad.y,
+                message: format!("net {} : le pad de {} n'est pas relié au reste du net", name, pad.ref_),
+            });
+        }
+    }
+
+    // net_routed : nets attendus non servis par un plan et sans segments
+    let plane_nets: std::collections::HashSet<&str> = p.plane_nets.iter().map(|s| s.as_str()).collect();
+    let has_segs: std::collections::HashSet<&str> = p.segs.iter().map(|s| s.net.as_str()).collect();
+    for name in &p.expected_nets {
+        if plane_nets.contains(name.as_str()) {
+            continue;
+        }
+        if !has_segs.contains(name.as_str()) {
+            out.push(Viol {
+                rule: "net_routed".to_string(),
+                net: name.clone(),
+                x: 0.0,
+                y: 0.0,
+                message: format!("net {} attendu par la netlist mais non routé", name),
+            });
+        }
+    }
+    Ok(serde_json::to_string(&out).unwrap())
+}
