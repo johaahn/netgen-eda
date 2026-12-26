@@ -137,6 +137,11 @@ teardrops, zones avec thermal reliefs, échange Specctra DSN avec routeurs exter
   `board_outline`) — marche sur toute forme (rectangle, polygone, anneau) ;
   `cutout=i` cible une découpe interne, `offset_mm` décale selon la normale
   (négatif = vers l'intérieur, pour garder les pads dans la zone routable).
+- **Règle `near`** : `add_near(ref_a, ref_b, max_mm)` (ou `p.near(a, b, max_mm=...)`) —
+  le placeur auto attire fortement la paire (poids 0.5) et le DRC vérifie la
+  distance centre à centre (violation `max_component_distance`, bloquante pour
+  `route_all` via la passe DRC de placement). Cas d'usage : capa de découplage
+  collée à sa LED / au pin d'alim de son IC.
 - **Stats** : `check()` affiche une ligne `stats:` (densité footprint = surface
   empreintes / surface carte contour-aware, HPWL estimé, pistes/vias/nets routés,
   gap min composants) ; `stats()` retourne le dict.

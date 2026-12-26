@@ -713,6 +713,27 @@ def run_drc(state, expected_nets=None):
                         )
                     )
 
+    # règles `near` (placement) : distance max entre deux composants
+    for rule in state.data["rules"]["custom_rules"]:
+        if rule.get("kind") != "near":
+            continue
+        ra, rb = rule.get("ref_a"), rule.get("ref_b")
+        if ra not in placement or rb not in placement:
+            continue
+        ea, eb = placement[ra], placement[rb]
+        d = math.hypot(float(ea["x"]) - float(eb["x"]), float(ea["y"]) - float(eb["y"]))
+        if d > float(rule["max_mm"]) + _EPS:
+            violations.append(
+                Violation(
+                    type="distance",
+                    message=f"near: {ra} et {rb} à {d:.3f} mm > {rule['max_mm']} mm max",
+                    rule="max_component_distance",
+                    ref=rb,
+                    x=eb["x"],
+                    y=eb["y"],
+                )
+            )
+
     # non-recouvrement + clearance entre composants
     refs = sorted(placement)
     for i, ra in enumerate(refs):

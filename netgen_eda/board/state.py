@@ -810,6 +810,22 @@ class BoardState:
         )
         return rule
 
+    def add_near(self, ref_a, ref_b, max_mm):
+        """Règle de placement `near` : ref_a et ref_b doivent être à moins de
+        `max_mm` (distance centre à centre). Le placeur auto les attire fortement
+        (poids dédié) et le DRC vérifie la règle (violation `max_component_distance`)."""
+        rule = {"name": f"near {ref_a} {ref_b}", "kind": "near",
+                "ref_a": str(ref_a), "ref_b": str(ref_b), "max_mm": float(max_mm)}
+        rules = self.data["rules"]["custom_rules"]
+        rules.append(rule)
+        self._log(
+            "add_near",
+            "rules",
+            {"ref_a": str(ref_a), "ref_b": str(ref_b), "max_mm": float(max_mm)},
+            [{"op": "custom_rule", "index": len(rules) - 1}],
+        )
+        return rule
+
     def add_custom_rule(self, name, kind, min_mm, net_a=None, net_b=None):
         """Règle custom (style KiCad custom rules / Allegro constraint manager).
 

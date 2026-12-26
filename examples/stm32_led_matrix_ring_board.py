@@ -104,7 +104,7 @@ for led in LEDS:
 write_netlist("stm32_led_matrix_ring_8x8.net")
 
 # ---------- 2. Carte anneau : contour circulaire + trou central ----------
-C, R_OUT, R_IN = 80.0, 78.0, 38.0  # centre, rayons extérieur/intérieur (bande 40 mm)
+C, R_OUT, R_IN = 80.0, 78.0, 30.0  # centre, rayons extérieur/intérieur (bande 44 mm)
 ring_outline = [
     [C + R_OUT, C],
     {"arc": {"to": [C - R_OUT, C], "center": [C, C], "clockwise": True}},
@@ -132,34 +132,58 @@ ng.plane_strategy("4L")   # L1/L4 = signaux, L2 = GND, L3 = rails d'alim
 # et on corrige juste la boîte englobante (le fallback serait trop gros,
 # ex. LQFP-32 -> 70x4 mm).
 from netgen_eda.board.project import default_footprint_for
+
+def _fp_with_pads(c, w, h):
+    """Empreinte avec les nets des broches, mais pads ramenés DANS la boîte w×h
+    (sinon les pads dépassent et tombent dans le trou central)."""
+    fp = dict(default_footprint_for(c))
+    fp["w_mm"], fp["h_mm"] = w, h
+    n = len(fp.get("pads", [])) or 1
+    for k, pad in enumerate(fp.get("pads", [])):
+        pad["x"] = max(-w / 2 + 0.6, min(w / 2 - 0.6, (k - (n - 1) / 2) * (w - 1.2) / max(n - 1, 1)))
+        pad["y"] = 0.0
+    return fp
+
 fps = {}
 for c in sch.components:
     ref = c.designator
-    fp = dict(default_footprint_for(c))  # pads + nets conservés
     if ref in {led.designator for led in LEDS}:
-        fp.update(w_mm=5.0, h_mm=5.0)     # WS2812B 5050
+        fps[c] = _fp_with_pads(c, 5.0, 5.0)     # WS2812B 5050
     elif ref.startswith("C"):
-        fp.update(w_mm=2.0, h_mm=1.6)     # 0603
+        fps[c] = _fp_with_pads(c, 2.0, 1.6)     # 0603
     elif ref.startswith("R"):
-        fp.update(w_mm=2.0, h_mm=1.0)     # 0603
+        fps[c] = _fp_with_pads(c, 2.0, 1.0)     # 0603
     elif ref == "U1":
-        fp.update(w_mm=7.0, h_mm=7.0)     # LQFP-32
+        fps[c] = _fp_with_pads(c, 7.0, 7.0)     # LQFP-32
     elif ref == "U2":
-        fp.update(w_mm=3.0, h_mm=3.0)     # SOT-23-5
+        fps[c] = _fp_with_pads(c, 3.0, 3.0)     # SOT-23-5
     elif ref == "U3":
-        fp.update(w_mm=5.0, h_mm=5.0)     # QFN-32
+        fps[c] = _fp_with_pads(c, 5.0, 5.0)     # QFN-32
     elif ref == "D3":
-        fp.update(w_mm=3.0, h_mm=2.0)     # TVS 2 canaux
-    fps[c] = fp
-ng.auto_place(iterations=800, footprints=fps)
+        fps[c] = _fp_with_pads(c, 3.0, 2.0)     # TVS 2 canaux
+    else:
+        fps[c] = dict(default_footprint_for(c))
+# règles `near` : chaque capa de découplage près de sa LED, le front USB (J1/D3/U3)
+# près du STM32, le LDO près du connecteur d'alim
+for led in LEDS:
+    ng.near(LED_CAPS[id(led)], led, max_mm=8.0)
+ng.near(J1, U3, max_mm=15.0)
+ng.near(J1, D3, max_mm=12.0)
+ng.near(U1, U3, max_mm=15.0)
+ng.near(J1, U2, max_mm=15.0)
 
-# vias de descente des pads d'alim vers les plans (L2/L3)
+ng.auto_place(iterations=1200, footprints=fps)
+
+# vias de descente des pads d'alim vers les plans (L2/L3) — seulement pour les
+# pads réellement dans la carte (hors trou central)
 from netgen_eda.board.drc import _pad_positions
+from netgen_eda.board.geometry import inside_board
 state = ng.current_board().state
 for net in {p["net"] for p in state.data["planes"].values()}:
     ng.route_net(net, vias=[{"x": p["x"], "y": p["y"], "drill_mm": 0.3, "pad_mm": 0.6}
                             for ref, e in state.data["placement"].items()
-                            for p in _pad_positions(ref, e) if p["net"] == net])
+                            for p in _pad_positions(ref, e)
+                            if p["net"] == net and inside_board(state, p["x"], p["y"], margin=0.4)])
 
 # ---------- 3. Routage (chaîne LED d'abord) + vérif + Gerber ----------
 for led in LEDS[:-1]:

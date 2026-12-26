@@ -268,6 +268,7 @@ struct PlacePayload {
     sizes: Vec<(f64, f64)>,                 // w,h par ref (même ordre que refs)
     neighbors: Vec<Vec<usize>>,             // indices de refs voisins (signaux)
     #[serde(default)] power_neighbors: Vec<Vec<usize>>, // voisins de même rail d'alim (attraction renforcée)
+    #[serde(default)] near_neighbors: Vec<Vec<usize>>,  // paires `near` (attraction forte, poids 0.5)
     init: Vec<(f64, f64)>,                 // position initiale par ref
     #[serde(default)] rots: Vec<f64>,      // rotation initiale (degrés) par ref
     #[serde(default)] outline: Vec<(f64, f64)>,   // contour aplati ; vide = rectangle width×height
@@ -453,7 +454,7 @@ fn auto_place(payload: &str) -> PyResult<String> {
     // Phase 2 : séparation exacte OBB (SAT), toutes paires par itération.
     // Boîtes inflées du clearance : un "overlap" SAT > 0 signifie gap < clearance.
     let mut separation = |pos: &mut Vec<(f64, f64)>, rots: &Vec<f64>| {
-        for _ in 0..600 {
+        for _ in 0..1000 {
             let mut delta = vec![(0.0, 0.0); n];
             let mut conflicts = 0usize;
             for i in 0..n {
@@ -506,6 +507,14 @@ fn auto_place(payload: &str) -> PyResult<String> {
                 let ny = pn.iter().map(|&j| pos[j].1).sum::<f64>() / pn.len() as f64;
                 fx += (nx - x) * 0.30;
                 fy += (ny - y) * 0.30;
+            }
+            // paires `near` (règles utilisateur) : attraction forte
+            let nn = p.near_neighbors.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
+            if !nn.is_empty() {
+                let nx = nn.iter().map(|&j| pos[j].0).sum::<f64>() / nn.len() as f64;
+                let ny = nn.iter().map(|&j| pos[j].1).sum::<f64>() / nn.len() as f64;
+                fx += (nx - x) * 0.50;
+                fy += (ny - y) * 0.50;
             }
             for j in 0..n {
                 if j == i { continue; }

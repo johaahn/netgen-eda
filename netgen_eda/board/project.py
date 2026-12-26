@@ -147,6 +147,11 @@ class BoardProject:
         return self.state.preplace(self.resolve_ref(ref), x, y, rot=rot,
                                     footprint=self._footprint_for(ref, footprint), **kw)
 
+    def near(self, ref_a, ref_b, max_mm):
+        """Règle de placement `near` : maintient ref_a et ref_b à moins de `max_mm`.
+        Le placeur auto les attire fortement ; le DRC vérifie (max_component_distance)."""
+        return self.state.add_near(self.resolve_ref(ref_a), self.resolve_ref(ref_b), max_mm)
+
     def preplace_edge(self, ref, t=0.5, cutout=None, offset_mm=0.0, rot=None, angle=None,
                       footprint=None, **kw):
         """Connecteur en bord de carte (voir BoardState.preplace_edge) : position sur
@@ -285,13 +290,34 @@ class BoardProject:
         return connect_net(self.state, net, grid_mm=grid_mm, max_attempts=max_attempts,
                            time_budget_ms=time_budget_ms)
 
+    PLACEMENT_RULES = ("board_outline", "cutout_clearance", "component_clearance",
+                       "keep_out", "npth_clearance", "max_component_distance")
+
+    def check_placement(self):
+        """Passe DRC de placement uniquement (contour, cutouts, recouvrements,
+        keep-out, NPTH) — erreurs bloquantes pour le routage. Retourne les
+        violations de placement en erreur."""
+        violations = run_drc(self.state)
+        bad = [v for v in violations
+               if v.severity == "error" and v.rule in self.PLACEMENT_RULES]
+        for v in bad:
+            print("PLACEMENT[%s] %s (ref=%s) : %s" % (v.rule, v.type, v.ref, v.message[:100]))
+        return bad
+
     def route_all(self, grid_mm=0.1, skip_plane_nets=True, use_pathfinder=False,
                   pathfinder_iter=12, time_budget_ms=500):
         """Route tous les nets de la netlist (sauf ceux servis par un plan).
 
         Les paires différentielles déclarées (diff_pair) sont routées via
         route_diff_pair (P puis M + length matching), les autres nets
-        individuellement."""
+        individuellement. **Refuse de router si le placement a des erreurs**
+        (passe DRC de placement en garde-fou)."""
+        bad = self.check_placement()
+        if bad:
+            raise ValueError(
+                f"route_all annulé : {len(bad)} erreur(s) de placement "
+                f"(voir ci-dessus) — corriger le placement d'abord "
+                f"(auto_place/preplace/move).")
         plane_nets = {p["net"] for p in self.state.data["planes"].values()}
         pairs = [r for r in self.state.data["rules"]["custom_rules"]
                  if r.get("kind") == "diff_pair"]

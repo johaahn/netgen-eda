@@ -534,6 +534,61 @@ class TestPowerAwarePlacementAndManualReroute(unittest.TestCase):
             self.assertIsInstance(rep, list)
 
 
+class TestNearRule(unittest.TestCase):
+    def test_near_drc_and_placer(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board.placement import auto_place
+        from userlib.parts import Resistor0603_10k
+        sch = new_schematic("near")
+        R1 = Resistor0603_10k(value="10k"); R2 = Resistor0603_10k(value="10k")
+        R1.pin1 = "A"; R1.pin2 = "B"; R2.pin1 = "C"; R2.pin2 = "D"
+        state = BoardState()
+        state.set_board(60, 40, ipc_class="2")
+        state.add_near("R1", "R2", max_mm=8.0)
+        # placement loin -> violation DRC
+        state.place("R1", 5, 20, footprint={"w_mm": 2, "h_mm": 1})
+        state.place("R2", 50, 20, footprint={"w_mm": 2, "h_mm": 1})
+        viol = run_drc(state)
+        self.assertTrue(any(v.rule == "max_component_distance" for v in viol))
+        # auto_place avec la règle near : R2 rejoint R1
+        state2 = BoardState()
+        state2.set_board(60, 40, ipc_class="2")
+        state2.add_near("R1", "R2", max_mm=8.0)
+        placed = auto_place(state2, sch, footprints={"R1": {"w_mm": 2, "h_mm": 1},
+                                                     "R2": {"w_mm": 2, "h_mm": 1}},
+                            iterations=300)
+        import math
+        d = math.hypot(placed["R1"][0] - placed["R2"][0], placed["R1"][1] - placed["R2"][1])
+        self.assertLessEqual(d, 8.0 + 0.6)
+        self.assertEqual([v for v in run_drc(state2) if v.rule == "max_component_distance"], [])
+
+
+class TestPlacementGate(unittest.TestCase):
+    def test_route_all_refuse_si_placement_en_erreur(self):
+        # garde-fou : pas de routage auto si le placement a des erreurs
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board.project import project
+        from userlib.connectors import BNC
+        from userlib.parts import Resistor0603_10k
+        sch = new_schematic("gate")
+        J1 = BNC(role="input"); R1 = Resistor0603_10k(value="10k")
+        J1.signal = R1.pin1 = "SIG"; J1.shield = R1.pin2 = "GND"
+        with tempfile.TemporaryDirectory() as d:
+            p = project(sch, os.path.join(d, "b.json"), width_mm=40, height_mm=20,
+                        layers=2, auto_planes_from_schematic=False)
+            fp = {"w_mm": 4, "h_mm": 2, "pads": [
+                {"net": "SIG", "x": -1.5, "y": 0, "size_mm": 1.0},
+                {"net": "GND", "x": 1.5, "y": 0, "size_mm": 1.0}]}
+            p.preplace("J1", 10, 10, footprint=dict(fp, w_mm=8, h_mm=8))
+            p.preplace("R1", 12, 10, footprint=fp)  # recouvre J1 -> erreur de placement
+            bad = p.check_placement()
+            self.assertTrue(any(v.rule == "component_clearance" for v in bad))
+            with self.assertRaises(ValueError):
+                p.route_all()
+
+
 class TestGridPitchRule(unittest.TestCase):
     def test_grid_clamped_below_pad_pitch(self):
         # la grille de routage doit rester < pitch des pads : connect_net la

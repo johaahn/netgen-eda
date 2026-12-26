@@ -122,6 +122,16 @@ def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300,
             for r in members:
                 power_neighbors[r].update(members)
 
+    # paires `near` (règles utilisateur) : attraction forte
+    near_neighbors = {r: set() for r in refs}
+    for rule in state.data["rules"]["custom_rules"]:
+        if rule.get("kind") != "near":
+            continue
+        ra, rb = rule.get("ref_a"), rule.get("ref_b")
+        if ra in idx and rb in idx:
+            near_neighbors[ra].add(rb)
+            near_neighbors[rb].add(ra)
+
     pos = {}
     init_rot = {}
     for ref, entry in state.data["placement"].items():
@@ -164,6 +174,7 @@ def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300,
         "sizes": [sizes[r] for r in refs],
         "neighbors": [sorted(idx[o] for o in neighbors[r] if o in idx) for r in refs],
         "power_neighbors": [sorted(idx[o] for o in power_neighbors[r] if o in idx) for r in refs],
+        "near_neighbors": [sorted(idx[o] for o in near_neighbors[r] if o in idx) for r in refs],
         "init": [pos[r] for r in refs],
         "rots": [init_rot.get(r, 0) for r in refs],
         "outline": [list(pt) for pt in outline],
