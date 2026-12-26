@@ -356,13 +356,15 @@ class BoardProject:
         return bad
 
     def route_all(self, grid_mm=None, skip_plane_nets=True, use_pathfinder=False,
-                  pathfinder_iter=12, time_budget_ms=500):
+                  pathfinder_iter=12, time_budget_ms=500, fanout=True, pth_multilayer=False):
         """Route tous les nets de la netlist (sauf ceux servis par un plan).
 
         Les paires différentielles déclarées (diff_pair) sont routées via
         route_diff_pair (P puis M + length matching), les autres nets
         individuellement. **Refuse de router si le placement a des erreurs**
         (passe DRC de placement en garde-fou)."""
+        self.state.data.setdefault("rules", {})["fanout"] = fanout
+        self.state.data["rules"]["pth_multilayer"] = pth_multilayer
         if grid_mm is None:
             grid_mm = board_grid_mm(self.state.data["board"])
         bad = self.check_placement()
