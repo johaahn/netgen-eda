@@ -164,6 +164,13 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
     vérifiés en subprocess ; **routage en standby** (autre PR routeur).
     Licence : réécriture fonctionnelle de antmicro/jetson-nano-baseboard, Apache-2.0
     (https://github.com/antmicro/jetson-nano-baseboard) ;
+  - `TestExampleOpenESC` : `examples/openesc_20x20.py` (équivalent fonctionnel
+    OpenDrone-hw/OpenESC-20x20, licence CERN-OHL-S-2.0 : un canal ESC 4-en-1 avec
+    MCU AT32F421G8U7, driver NSG2065Q, 6 MOSFET DOY180N03T, LDO TLV76733, JST SH,
+    ~30x30 mm, 6 couches, placement/empreintes extraits du 4in1-mini.kicad_pcb
+    amont, nets +BATT/+12V/+3V3/MotorA..C/GHA..GLC/CURR, **courants par net**
+    (+BATT 20 A, phases 10 A -> largeur de piste IPC-2221 et vias DRC)) ;
+    **routage en standby** ;
   - `TestExampleUsbArm` : `examples/usb_arm.py` (équivalent fonctionnel Tomu :
     EFM32GG990 + micro-USB + LDO 3,3 V + quartz 32,768 kHz + bouton + LED,
     2 couches, plan GND bottom) — schéma/netlist/placement vérifiés en subprocess ;
