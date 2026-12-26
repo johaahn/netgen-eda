@@ -572,6 +572,103 @@ class TestRoutingScenarios(unittest.TestCase):
         self.assertFalse(errs, [str(v) for v in errs])
 
 
+class TestRouterComplexity(unittest.TestCase):
+    """Essais illustrant la complexité du routeur (maze, grille, croisement, rip-up, keep-out, détour)."""
+
+    def _two_pads(self, width=40, height=20, layers=2):
+        state = make_state(width_mm=width, height_mm=height, layers=layers)
+        fp = {"w_mm": 2, "h_mm": 1,
+              "pads": [{"number": "1", "net": "SIG", "x": -1, "y": 0, "size_mm": 1.0},
+                       {"number": "2", "net": "SIG", "x": 1, "y": 0, "size_mm": 1.0}]}
+        state.place("R1", 5, height / 2, footprint=fp)
+        state.place("R2", width - 5, height / 2, footprint=fp)
+        return state
+
+    def _assert_clean(self, state, net="SIG"):
+        from netgen_eda.board import connect_net
+        self.assertTrue(connect_net(state, net, grid_mm=0.5))
+        errs = [v for v in run_drc(state) if v.severity == "error" and v.rule != "same_net_clearance"]
+        self.assertFalse(errs, [str(v) for v in errs])
+
+    def test_maze_single_passage(self):
+        state = self._two_pads(width=60, height=30)
+        # labyrinthe de murs BLK avec une seule ouverture en y=15
+        segs = []
+        for x in (15, 30, 45):
+            for (y0, y1) in ((0, 14), (16, 30)):
+                segs.append({"from": [x, y0], "to": [x, y1], "layer": "top", "width_mm": 0.2})
+        state.route_net("BLK", segments=segs)
+        self._assert_clean(state)
+
+    def test_dense_pad_grid_cross(self):
+        # 3x3 pads, net en croix : centre relié aux 4 bords
+        state = make_state(width_mm=30, height_mm=30)
+        fp = {"w_mm": 1.6, "h_mm": 1.6,
+              "pads": [{"number": "1", "net": "SIG", "x": 0, "y": 0, "size_mm": 0.8}]}
+        pos = [(5, 5), (15, 5), (25, 5), (5, 15), (15, 15), (25, 15), (5, 25), (15, 25), (25, 25)]
+        for i, (x, y) in enumerate(pos):
+            state.place("R%d" % (i + 1), x, y, footprint=fp)
+        # SIG relie les 4 milieux de bord au centre via des nets dédiés simulés :
+        # ici un seul net SIG sur 5 pads (centre + 4 milieux)
+        for i in (1, 3, 5, 7):
+            state.data["placement"]["R%d" % (i + 1)]["footprint"]["pads"][0]["net"] = "SIG"
+        state.data["placement"]["R5"]["footprint"]["pads"][0]["net"] = "SIG"
+        from netgen_eda.board import connect_net
+        self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
+
+    def test_crossing_nets_no_short(self):
+        state = make_state(width_mm=40, height_mm=20)
+        fp1 = {"w_mm": 2, "h_mm": 1, "pads": [{"number": "1", "net": "A", "x": -1, "y": 0, "size_mm": 1.0},
+                                              {"number": "2", "net": "A", "x": 1, "y": 0, "size_mm": 1.0}]}
+        fp2 = {"w_mm": 2, "h_mm": 1, "pads": [{"number": "1", "net": "B", "x": 0, "y": -1, "size_mm": 1.0},
+                                              {"number": "2", "net": "B", "x": 0, "y": 1, "size_mm": 1.0}]}
+        state.place("R1", 5, 10, footprint=fp1)
+        state.place("R2", 35, 10, footprint=fp1)
+        state.place("R3", 20, 4, footprint=fp2)
+        state.place("R4", 20, 16, footprint=fp2)
+        from netgen_eda.board import connect_net
+        self.assertTrue(connect_net(state, "A", grid_mm=0.5))
+        self.assertTrue(connect_net(state, "B", grid_mm=0.5))
+        errs = [v for v in run_drc(state) if v.severity == "error"]
+        self.assertFalse(errs, [str(v) for v in errs])
+
+    def test_ripup_and_reroute(self):
+        state = self._two_pads()
+        from netgen_eda.board import connect_net
+        self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
+        n0 = len(state.data["routing"]["nets"]["SIG"]["segments"])
+        # rip-up : on efface SIG et on re-route par-dessus un mur BLK
+        state.data["routing"]["nets"]["SIG"] = {"segments": [], "vias": []}
+        state.route_net("BLK", segments=[{"from": [20, 2], "to": [20, 18], "layer": "top", "width_mm": 0.2}])
+        self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
+        errs = [v for v in run_drc(state) if v.severity == "error" and v.rule != "same_net_clearance"]
+        self.assertFalse(errs, [str(v) for v in errs])
+
+    def test_isolated_pad_in_keepout_fails_cleanly(self):
+        from netgen_eda.board import connect_net
+        from netgen_eda.board.router import ROUTE_STATS
+        state = self._two_pads()
+        # keep-out circulaire autour du pad d'arrivée : aucun chemin possible
+        state.data["constraints"]["keep_out"].append({"x0": 33, "y0": 8, "x1": 37, "y1": 12})
+        ROUTE_STATS["failed_nets"] = []
+        self.assertFalse(connect_net(state, "SIG", grid_mm=0.5, max_attempts=3))
+        self.assertTrue(any(n == "SIG" for n, _ in ROUTE_STATS["failed_nets"]))
+
+    def test_detour_length_vs_straight(self):
+        import math
+        from netgen_eda.board import connect_net
+        from netgen_eda.board.drc import net_length_mm
+        state = self._two_pads(width=60, height=30)
+        # mur haut : oblige un détour par le bas
+        state.route_net("BLK", segments=[{"from": [10, 0], "to": [10, 20], "layer": "top", "width_mm": 0.2},
+                                        {"from": [50, 10], "to": [50, 30], "layer": "top", "width_mm": 0.2}])
+        self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
+        pads = [p for ref, e in state.data["placement"].items() for p in __import__("netgen_eda.board.drc", fromlist=["_pad_positions"])._pad_positions(ref, e) if p["net"] == "SIG"]
+        straight = math.hypot(pads[0]["x"] - pads[1]["x"], pads[0]["y"] - pads[1]["y"])
+        routed = net_length_mm(state, "SIG")
+        self.assertGreaterEqual(routed, straight - 1e-6)
+
+
 class TestRouter(unittest.TestCase):
     def _board(self):
         state = make_state(width_mm=30, height_mm=20, ipc_class="2")
