@@ -61,3 +61,18 @@ Règles de travail pour toute conception de schéma avec cette librairie (spec :
   dans la librairie livrée.
 - `examples/*.py` : scripts de conception, style DSL léger (`R1.pin1 = C1.pin2`,
   `set_power`, `new_schematic` implicite).
+
+## 4. Règle de travail de session (à suivre systématiquement)
+
+Avant TOUTE évolution/feature du code, suivre impérativement :
+
+1. **Présenter le plan d'abord** (quoi, API proposée, fichiers touchés, tests prévus) et
+   **attendre la validation de l'utilisateur** avant d'écrire du code ;
+2. **Spécification d'abord** : mettre à jour `SPECIFICATION_BOARD.md` (ou `SPECIFICATION.md`)
+   dans la même livraison que le code ;
+3. **Tests unitaires + e2e maintenus** : chaque feature a des tests unitaires et, quand
+   c'est un scénario exigé, un e2e jusqu'aux livrables re-parsés (`tests/test_e2e.py`) ;
+4. **Cadrage légal** : pour les normes (IPC…), formuler « conforme aux règles usuelles
+   inspirées de l'IPC-xxxx » — jamais de logo/marque ni de certification revendiquée,
+   jamais de reproduction verbatim des tables copyrightées ;
+5. Livraison par branche `vibe/<slug>-<suffix>` + PR draft, merge après validation.
