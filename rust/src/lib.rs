@@ -49,6 +49,8 @@ struct Payload {
     #[serde(default = "default_w")] heuristic_weight: f64, // w : f = g + w*h (w>1 = recherche plus gloutonne)
     #[serde(default)] board_uid: String, // carte courante : invalide BASE/ROUTED si changé
     #[serde(default)] unblock_boxes: Vec<(f64, f64, f64, f64)>, // bboxes des composants du net courant (débloquées)
+    #[serde(default)] comp_boxes: Vec<(f64, f64, f64, f64, u8)>, // bboxes composants (x0,y0,x1,y1,couche) : ne bloquent QUE leur couche
+    #[serde(default)] pad_layers: Vec<(f64, f64, f64, u32, u32)>, // pads (x,y,r,nid,mask) : SMD = sa couche, PTH = toutes
 }
 fn default_nl() -> usize { 2 }
 fn default_w() -> f64 { 2.0 }
@@ -123,15 +125,30 @@ fn astar_core(p: Payload) -> Option<Out> {
                         let o = gowner[x as usize * gny + y as usize];
                         if o == 1 {
                             for l in 0..nl { base[bidx(x, y, l)] = 1; }
-                        } else if o >= 1_000_000 {
-                            // pad : owner = 1M + net_id, interdit pour les autres nets
-                            for l in 0..nl { base[bidx(x, y, l)] = o; }
                         }
+                        // pads (o >= 1M) : PAS copiés depuis le GRID 2D, ils sont
+                        // écrits par pad_layers avec leur masque de couches propre
                         // composants (o>=2) : PAS dans la base, marquage dynamique (boxes)
                     }
                 }
             }
             drop(g);
+            // pads avec masque de couches : SMD -> sa couche, PTH -> toutes les couches
+            for &(px, py, pr, nid, mask) in &p.pad_layers {
+                let r_cells = ((pr + p.clearance) / p.grid).ceil().max(1.0) as i64;
+                let ccx = (px / p.grid).round() as i64;
+                let ccy = (py / p.grid).round() as i64;
+                for x in (ccx - r_cells).max(0)..=(ccx + r_cells).min(nx as i64 - 1) {
+                    for y in (ccy - r_cells).max(0)..=(ccy + r_cells).min(ny as i64 - 1) {
+                        let dx = x - ccx; let dy = y - ccy;
+                        if dx * dx + dy * dy <= r_cells * r_cells {
+                            for l in 0..nl {
+                                if mask & (1 << l) != 0 { base[bidx(x, y, l)] = 1_000_000 + nid; }
+                            }
+                        }
+                    }
+                }
+            }
             // plans (layer_boxes) : statiques -> dans la base
             for &(x0, y0, x1, y1, l) in &p.layer_boxes {
                 let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
@@ -155,7 +172,7 @@ fn astar_core(p: Payload) -> Option<Out> {
     macro_rules! wr_routed { ($i:expr) => { if routed[$i] == 0 { routed[$i] = 1; } } }
     // (ancien bloc scanline supprimé ci-dessous)
     let _ = (clr_cells,);
-    // boîtes (keepout hors prefill) : élargies du clearance, en cellules ENTIÈRES
+    // boîtes (keepout hors prefill) : élargies du clearance, en cellules ENTIÈRES, toutes couches
     for &(x0, y0, x1, y1) in &p.boxes {
         let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
         let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
@@ -163,6 +180,19 @@ fn astar_core(p: Payload) -> Option<Out> {
         let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             for l in 0..nl { wr!(s_own, owner, idx(x, y, l), 1); }
+        }}
+    }
+    // boîtiers des composants : ne bloquent QUE leur propre couche (un composant
+    // SMD n'existe physiquement que sur top ou bottom ; sinon un mur de boîtiers
+    // bloque toutes les couches internes et aucun chemin n'existe)
+    for &(x0, y0, x1, y1, bl) in &p.comp_boxes {
+        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
+        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
+        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
+        let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
+        let bl = (bl as usize).min(nl - 1);
+        for x in ix0..=ix1 { for y in iy0..=iy1 {
+            wr!(s_own, owner, idx(x, y, bl), 1);
         }}
     }
     // COULOIR en nombre ENTIER de cellules de grille : r_cells = ceil((w/2+clearance)/grid)
@@ -479,6 +509,13 @@ fn prefill_grid(payload: &str) -> PyResult<String> {
     let p: GridPayload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     let nx = (p.width / p.grid).round() as usize + 1;
     let ny = (p.height / p.grid).round() as usize + 1;
+    // garde-fou anti-OOM : la grille d'occupation est plafonnée côté Python
+    // (occupancy_grid_mm) ; ici on refuse proprement au-delà de 256 M cellules
+    // (100x55 mm à 0.001 mm = 5.5 G cellules x 4 o = 22 Go -> crash avant fix).
+    if nx.saturating_mul(ny) > 256_000_000 {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "prefill_grid: grille trop fine ({}x{} cellules) ; appeler occupancy_grid_mm", nx, ny)));
+    }
     let mut owner = vec![0u32; nx * ny];
     // obstacles d'abord (pré-filtre permissif) : hors contour / découpe / keep-out
     // marge en NOMBRE ENTIER de cellules : clr_cells = ceil(clearance / grid)

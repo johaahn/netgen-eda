@@ -567,6 +567,31 @@ class TestFanoutEscapeRouting(unittest.TestCase):
         self.assertIsNotNone(r, "pth_multilayer doit permettre d'atteindre le pad PTH depuis L3")
 
 
+class TestOccupancyGridCap(unittest.TestCase):
+    """La grille d'occupation Rust est plafonnee en nombre de cellules (anti-OOM)."""
+
+    def test_occupancy_grid_clamped(self):
+        from netgen_eda.board.placement import occupancy_grid_mm, MAX_OCCUPANCY_CELLS
+        board = {"width_mm": 100.226, "height_mm": 55.0, "grid_mm": 0.001}
+        g = occupancy_grid_mm(board)
+        nx = board["width_mm"] / g + 1
+        ny = board["height_mm"] / g + 1
+        self.assertLessEqual(nx * ny, MAX_OCCUPANCY_CELLS)
+        self.assertGreater(g, 0.001)  # 0.001 -> 5.5 G cellules, donc remonte
+
+    def test_prefill_grid_refuses_absurd_grid(self):
+        import json as _json
+        from netgen_eda.board.router_rust import netgen_rust, HAS_RUST
+        if not HAS_RUST:
+            self.skipTest("extension Rust requise")
+        payload = _json.dumps({"width": 100.0, "height": 55.0, "grid": 0.0001,
+                               "clearance": 0.2, "outline": [], "cutouts": [],
+                               "npth_circles": [], "pad_circles": [], "keep_out": [],
+                               "boxes": [], "refs": [], "board_uid": "t"})
+        with self.assertRaises(Exception):
+            netgen_rust.prefill_grid(payload)
+
+
 class TestRoutingScenarios(unittest.TestCase):
     """Petits scénarios de routage bout-en-bout."""
 

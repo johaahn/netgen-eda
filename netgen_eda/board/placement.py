@@ -159,7 +159,8 @@ def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
     """
     board = state.data["board"]
     if grid_mm is None:
-        grid_mm = board_grid_mm(board)  # grille unique et fixe de la carte
+        # grille de recherche plafonnée (meme plafond que la grille d'occupation)
+        grid_mm = occupancy_grid_mm(board)
     w_board, h_board = float(board["width_mm"]), float(board["height_mm"])
     clearance = ipc_rules(board.get("ipc_class", "2"))["clearance_mm"]
     fixed = set(state.data["constraints"]["fixed_components"])
@@ -298,6 +299,22 @@ def compute_grid_from_pitches(state, extra=()):
     return _gcd_of_pad_offsets([e.get("footprint") for e in state.data["placement"].values()], extra=extra)
 
 
+MAX_OCCUPANCY_CELLS = 64_000_000  # plafond de la grille d'occupation (auto_place/prefill)
+
+
+def occupancy_grid_mm(board, grid_mm=None):
+    """Grille de travail de la grille d'occupation : la grille demandée, mais
+    plafonnée pour que nx*ny reste <= MAX_OCCUPANCY_CELLS (meme esprit que le
+    routage, qui plafonne sa grille au pitch/2). La grille DRC des pads
+    (board.grid_mm) n'est PAS modifiee : seul le tampon Rust d'occupation est
+    concerne. evite l'OOM (100x55 mm a 0.001 mm = 5.5 G cellules x 4 o = 22 Go)."""
+    g = float(grid_mm if grid_mm is not None else board_grid_mm(board))
+    w, h = float(board["width_mm"]), float(board["height_mm"])
+    while (w / g + 1) * (h / g + 1) > MAX_OCCUPANCY_CELLS:
+        g *= 2.0
+    return g
+
+
 def prefill_grid(state, grid_mm=None):
     """Pré-remplit la grille d'occupation (owner par cellule) après placement, à la
     grille commune `board.grid_mm` (RÈGLE D'OR, défaut 0,05 mm) : le tamponnage est fait
@@ -311,11 +328,12 @@ def prefill_grid(state, grid_mm=None):
     from .drc import ipc_rules as _ir2
     pgcd = compute_grid_from_pitches(state, extra=[_ir2(board.get("ipc_class", "2"))["trace_width_mm"]])
     if grid_mm is not None:
-        g = float(grid_mm)
+        g = occupancy_grid_mm(board, grid_mm)
     elif board.get("grid_mm") is not None:
         # grille posée explicitement par l'utilisateur : autorisée si plus fine
-        # (diviseur du PGCD) ; un non-multiple sera bloqué par le no-go pad_grid_alignment
-        g = float(board["grid_mm"])
+        # (diviseur du PGCD) ; un non-multiple sera bloqué par le no-go pad_grid_alignment.
+        # Pour la grille d'OCCUPATION (tampon Rust), on plafonne pour eviter l'OOM.
+        g = occupancy_grid_mm(board, float(board["grid_mm"]))
     else:
         # RÈGLE : par défaut la grille = PGCD des offsets de pads des composants
         g = pgcd or 0.05
