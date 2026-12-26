@@ -768,8 +768,9 @@ for _n, _v, _plan in ((gnd, 0.0, "main"), (v1v8, 1.8, "1V8"), (v3v3, 3.3, "3V3")
     _n.pins[0].set_power(_v, plan=_plan)
 
 # ---------- 2. Carte : contour 100x55 mm, 8 couches comme l'amont ----------
-board("jetson_nano_baseboard.json", width_mm=100.226, height_mm=55, layers=8, grid_mm=0.001)
+board("jetson_nano_baseboard.json", width_mm=100.226, height_mm=55, layers=8, grid_mm=0.0001)
 ng.plane_strategy("8L")
+ng.state.data["board"]["component_clearance_mm"] = 0.0  # courtyards KiCad : clearance 0
 ng.net_options(gnd, plane="GND", layer="bottom")
 for _x, _y in ((4, 4), (96, 4), (4, 51), (96, 51)):
     ng.add_npth(_x, _y, diameter_mm=3.7)   # entretoises SP7 (3,7 mm upstream)
@@ -780,7 +781,8 @@ for _x, _y in ((4, 4), (96, 4), (4, 51), (96, 51)):
 for _v in list(globals()):
     if _v in UPSTREAM_POS and not _v.startswith("_"):
         _x, _y, _r, _l = UPSTREAM_POS[_v]
-        ng.place(globals()[_v], _x, _y, rot=_r, layer=_l, footprint=UPSTREAM_FPS[_v])
+        ng.place(globals()[_v], _x, _y, rot=_r, layer=_l, footprint=UPSTREAM_FPS[_v],
+                 on_edge=(_v != "J8"))  # connecteurs de bord (sauf M.2 interne)
 
 # ---------- 4. Routage : EN STANDBY ----------
 # Placement : connecteurs verrouillés en bord de carte, le reste en auto_place
@@ -796,8 +798,11 @@ for _v in list(globals()):
 # Le standby n'est conserve que le temps de brancher route_all + DRC de
 # placement (les connecteurs en porte-a-faux declenchent board_outline, plus
 # strict que KiCad ; auto_place exige une grille >= 0.05, 0.001 -> OOM Rust).
-# ng.route_all(grid_mm=0.25)
-print("Routage en standby (voir commentaire dans le script)")
+ng.route_all(grid_mm=0.25)
+_viol = [v for v in ng.check() if v.severity == "error"]
+for v in _viol[:10]:
+    print("DRC:", v.rule, v.message[:100])
+print(f"Routage effectué : {len(_viol)} erreur(s) DRC")
 
 # ---------- 5. Export ----------
-print("OK: netlist généré (routage en standby)")
+print("OK: netlist + routage générés")
