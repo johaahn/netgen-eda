@@ -373,6 +373,11 @@ class BoardProject:
         from .drc import trace_report
         return trace_report(self.state)
 
+    def ipc_report(self):
+        from .drc import ipc_compliance_report
+        self._sync_object_attrs()
+        return ipc_compliance_report(self.state, expected_nets=self.expected_nets)
+
     def kicad_pcb(self, path):
         from .kicad_pcb import write_kicad_pcb
         return write_kicad_pcb(self.state, path)

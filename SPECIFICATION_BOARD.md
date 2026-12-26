@@ -415,3 +415,33 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
   filets toe/heel/side (`land_pattern_2pin(body_w, body_h, pitch)`,
   `land_pattern_ic(...)`), pas tabulés.
 - Tests : `TestIPCStandards` (9592, 6012, 7351 + Gerber).
+
+## 29. Conformité aux règles usuelles IPC de la carte générée (exigence)
+
+> **Note légale** : les normes IPC sont des documents copyrightés (achetés, non
+> reproduits ici — nos tables sont des *valeurs usuelles publiques approchées*).
+> Dire « conforme » à une norme ne coûte aucun droit (contrairement à HDMI) ;
+> en revanche il ne faut PAS utiliser le logo/la marque IPC ni revendiquer une
+> *certification* IPC officielle. Formulation retenue partout : « conforme aux
+> règles usuelles inspirées de l'IPC-xxxx » — `ipc_report()["compliant"]` signifie
+> « 0 erreur selon NOTRE implémentation de ces règles », pas une certification IPC.
+
+- **La carte générée doit être 100 % conforme** (selon notre implémentation des
+  règles usuelles IPC) pour les règles implémentées :
+  `ng.ipc_report()` / `ipc_compliance_report(state)` retourne
+  `{compliant, rules_checked, violations_by_rule, n_errors, n_warnings}` ;
+  `compliant=True` ssi aucune violation de severity `error`.
+  `write_gerber(..., check=True)` refuse déjà l'export si le DRC a des erreurs.
+- **Isolation périphérie vs intérieur** :
+  - externe (L1/Ln, dans l'air) : `clearance_for_voltage(dV, p)` valeurs usuelles inspirées de l'IPC-2221 +
+    déclassement altitude (1013,25/p)^0,8 ; >500 V : règle usuelle inspirée de l'IPC-9592, 2,5 mm/kV × (1013,25/p)^1,0 ;
+  - interne (couches noyées dans le FR4) : `clearance_for_voltage(dV, internal=True)`
+    valeurs usuelles inspirées de la table interne IPC-2221 (~2× plus faible), **pas de déclassement en altitude** ;
+  - DRC `voltage_clearance` applique la bonne table selon la couche de la paire ;
+  - entre couches différentes : DRC `dielectric_withstand` — prepreg `stackup.h_mm`
+    ≥ |dV| / (rigidité FR4 20 kV/mm / marge 2).
+- Règles couvertes (`IPC_RULES`) : contour, keep-out, clearance, same-net,
+  voltage_clearance, dielectric_withstand, ampacité, courant composant, vias
+  (drill/pad/type/annular ring/aspect ratio), plans, NPTH, cutouts, length
+  matching, impédance, paires diff, routage/continuité.
+- Tests : `TestIPCIsolationFull`, e2e `TestIPCComplianceE2E`.

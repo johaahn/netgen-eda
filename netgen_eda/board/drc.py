@@ -48,32 +48,58 @@ def via_span(state, via):
     return min(i, j), max(i, j)
 
 
-# Table IPC-2221 (approximation, conducteurs externes non revêtus, niveau de la mer,
-# pollution degree 2) : tension de fonctionnement (V) -> espacement min (mm)
+# Valeurs usuelles PUBLIQUES inspirées de l'IPC-2221 (approximation, conducteurs
+# externes non revêtus, niveau de la mer, pollution degree 2) : tension (V) ->
+# espacement min (mm). Ce n'est PAS une reproduction de la norme copyrightée ni une
+# certification IPC.
 _VOLTAGE_TABLE = [
     (15, 0.13), (30, 0.25), (50, 0.40), (100, 0.50), (170, 0.60),
     (250, 0.80), (500, 1.50),
 ]
 
 
-def clearance_for_voltage(voltage_v, pressure_hpa=1013.25):
+# Conducteurs INTERNES (noyés dans le substrat FR4, valeurs usuelles inspirées de la
+# table interne IPC-2221) :
+# rigidité du FR4 ~20-40 kV/mm >> air, donc espacements ~2x plus faibles, et PAS de
+# déclassement en altitude (le substrat n'est pas de l'air).
+_VOLTAGE_TABLE_INTERNAL = [
+    (15, 0.06), (30, 0.13), (50, 0.20), (100, 0.25), (170, 0.30),
+    (250, 0.40), (500, 0.75),
+]
+
+# Rigidité diélectrique du FR4 (kV/mm) pour la tenue entre couches (withstand)
+FR4_DIELECTRIC_STRENGTH_KV_MM = 20.0
+
+
+def clearance_for_voltage(voltage_v, pressure_hpa=1013.25, internal=False):
     """Espacement mini (mm) entre deux conducteurs pour une différence de potentiel
-    `voltage_v` (V), à la pression ambiante `pressure_hpa` (hPa). Table IPC-2221
-    (niveau de la mer) majorée par le déclassement en altitude :
-    facteur (1013.25 / p) ^ 0.8 (Paschen approché)."""
+    `voltage_v` (V). `internal=False` : conducteurs externes, dans l'air, à la
+    pression `pressure_hpa` (hPa) — table IPC-2221 niveau de la mer + déclassement
+    altitude (1013.25/p)^0.8 ; au-delà de 500 V, IPC-9592 : 2,5 mm/kV, exposant 1.0.
+    `internal=True` : conducteurs internes noyés dans le FR4 — table interne
+    IPC-2221 (~2x plus faible), PAS de déclassement en altitude."""
     v = abs(float(voltage_v))
+    if internal:
+        base = _VOLTAGE_TABLE_INTERNAL[-1][1]
+        for limit, mm in _VOLTAGE_TABLE_INTERNAL:
+            if v <= limit:
+                base = mm
+                break
+        else:
+            base = 0.00125 * v  # 1,25 mm/kV en interne au-delà de 500 V
+        return base
     base = _VOLTAGE_TABLE[-1][1]
     for limit, mm in _VOLTAGE_TABLE:
         if v <= limit:
             base = mm
             break
     else:
-        base = 0.0025 * v  # au-delà de 500 V : 2.5 mm/kV
+        base = 0.0025 * v  # au-delà de 500 V : 2.5 mm/kV (air)
     p = float(pressure_hpa)
     if p <= 0:
         raise ValueError("pressure_hpa doit être > 0")
     if v > 500:
-        # IPC-9592 (haute tension) : 2,5 mm/kV en air au niveau de la mer,
+        # Règle usuelle inspirée de l'IPC-9592 (haute tension) : 2,5 mm/kV en air au niveau de la mer,
         # déclassement fort en altitude (rigidité de l'air ~ pression) : exposant 1.0
         return 0.0025 * v * (1013.25 / p) ** 1.0
     return base * (1013.25 / p) ** 0.8
@@ -130,7 +156,7 @@ IPC_CLASSES = {
         "trace_width_mm": 0.20,
         "via_drill_mm": 0.40,
         "via_pad_mm": 0.80,
-        "min_annular_ring_mm": 0.15,   # IPC-6012 classe 1
+        "min_annular_ring_mm": 0.15,   # valeur usuelle inspirée de l'IPC-6012 classe 1
         "max_aspect_ratio": 6.0,       # épaisseur / perçage
     },
     "2": {
@@ -138,7 +164,7 @@ IPC_CLASSES = {
         "trace_width_mm": 0.15,
         "via_drill_mm": 0.30,
         "via_pad_mm": 0.60,
-        "min_annular_ring_mm": 0.10,   # IPC-6012 classe 2
+        "min_annular_ring_mm": 0.10,   # valeur usuelle inspirée de l'IPC-6012 classe 2
         "max_aspect_ratio": 8.0,
     },
     "3": {
@@ -146,7 +172,7 @@ IPC_CLASSES = {
         "trace_width_mm": 0.10,
         "via_drill_mm": 0.20,
         "via_pad_mm": 0.40,
-        "min_annular_ring_mm": 0.05,   # IPC-6012 classe 3
+        "min_annular_ring_mm": 0.05,   # valeur usuelle inspirée de l'IPC-6012 classe 3
         "max_aspect_ratio": 10.0,
     },
 }
@@ -551,7 +577,7 @@ def run_drc(state, expected_nets=None):
                     )
                 )
 
-    # IPC-6012 : annular ring des pads traversants des composants
+    # Règle usuelle inspirée de l'IPC-6012 : annular ring des pads traversants des composants
     min_ar = rules.get("min_annular_ring_mm", 0.10)
     for ref, entry in placement.items():
         for pad in _pad_positions(ref, entry):
@@ -651,7 +677,7 @@ def run_drc(state, expected_nets=None):
                     violations.append(Violation(type="via_type", message=f"microvia de {name} : portée > 1 couche", rule="via_type", net=name))
             drill = float(via.get("drill_mm", 0.0))
             pad = float(via.get("pad_mm", 0.0))
-            # IPC-6012 : annular ring mini et aspect ratio (épaisseur / perçage)
+            # Règle usuelle inspirée de l'IPC-6012 : annular ring mini et aspect ratio
             ar = (pad - drill) / 2.0
             if ar < net_rules.get("min_annular_ring_mm", 0.10) - _EPS:
                 violations.append(
@@ -706,34 +732,65 @@ def run_drc(state, expected_nets=None):
         for nb in names[i + 1 :]:
             pair_clearance = clearance_between(state, na, nb)
             va, vb = _net_voltage(state, na), _net_voltage(state, nb)
-            if va is not None and vb is not None:
-                p_hpa = float(board.get("ambient_pressure_hpa", 1013.25))
-                pair_clearance = max(pair_clearance,
-                                     clearance_for_voltage(abs(va - vb), p_hpa))
             for layer_a, a1, b1, w1 in segs_by_net[na]:
                 for layer_b, a2, b2, w2 in segs_by_net[nb]:
                     if layer_a != layer_b:
                         continue
+                    seg_clearance = pair_clearance
+                    if va is not None and vb is not None:
+                        p_hpa = float(board.get("ambient_pressure_hpa", 1013.25))
+                        _order = layer_order(state)
+                        internal = layer_a not in (_order[0], _order[-1])
+                        seg_clearance = max(pair_clearance,
+                                            clearance_for_voltage(abs(va - vb), p_hpa, internal=internal))
                     dist = _seg_seg_dist((a1, b1), (a2, b2))
-                    if dist - (w1 + w2) / 2 < pair_clearance - _EPS:
+                    if dist - (w1 + w2) / 2 < seg_clearance - _EPS:
                         mx = (a1[0] + b1[0] + a2[0] + b2[0]) / 4
                         my = (a1[1] + b1[1] + a2[1] + b2[1]) / 4
                         va, vb = _net_voltage(state, na), _net_voltage(state, nb)
                         rule = "net_clearance"
                         if va is not None and vb is not None:
                             p_hpa = float(board.get("ambient_pressure_hpa", 1013.25))
-                            if clearance_for_voltage(abs(va - vb), p_hpa) > clearance_between(state, na, nb):
+                            _order = layer_order(state)
+                            internal = layer_a not in (_order[0], _order[-1])
+                            if clearance_for_voltage(abs(va - vb), p_hpa, internal=internal) > clearance_between(state, na, nb):
                                 rule = "voltage_clearance"
                         violations.append(
                             Violation(
                                 type="clearance",
-                                message=f"clearance entre {na} ({va} V) et {nb} ({vb} V) : {dist - (w1 + w2) / 2:.3f} mm < {pair_clearance} mm requis (tension/pression)",
+                                message=f"clearance entre {na} ({va} V) et {nb} ({vb} V) : {dist - (w1 + w2) / 2:.3f} mm < {seg_clearance:.3f} mm requis (tension/pression)",
                                 rule=rule,
                                 net=nb,
                                 x=mx,
                                 y=my,
                             )
                         )
+
+    # Tenue diélectrique ENTRE COUCHES (substrat FR4) : si le stackup est déclaré,
+    # l'épaisseur de prepreg entre couches doit tenir |dV| entre nets de couches
+    # différentes (rigidité FR4 ~20 kV/mm, marge x2 -> 10 kV/mm effectif)
+    st = stackup_of(state)
+    if st and st.get("h_mm"):
+        h_mm = float(st["h_mm"])
+        net_layers = {}
+        for name, segs in segs_by_net.items():
+            net_layers[name] = {la for la, *_ in segs}
+        names_v = [n for n in names if _net_voltage(state, n) is not None]
+        for i, na in enumerate(names_v):
+            for nb in names_v[i + 1 :]:
+                if net_layers.get(na, set()) & net_layers.get(nb, set()):
+                    continue  # même couche -> déjà couvert par voltage_clearance
+                dv = abs(float(_net_voltage(state, na)) - float(_net_voltage(state, nb)))
+                h_req = (dv / 1000.0) / (FR4_DIELECTRIC_STRENGTH_KV_MM / 2.0)
+                if h_mm < h_req - _EPS:
+                    violations.append(
+                        Violation(
+                            type="dielectric_withstand",
+                            message=f"entre {na} et {nb} sur couches différentes : prepreg {h_mm} mm < {h_req:.3f} mm requis pour {dv:.0f} V (FR4 {FR4_DIELECTRIC_STRENGTH_KV_MM} kV/mm, marge x2)",
+                            rule="dielectric_withstand",
+                            net=nb,
+                        )
+                    )
 
     # same-net spacing : segments d'un même net trop proches (sauf extrémités communes)
     for name, segs in segs_by_net.items():
@@ -1037,6 +1094,37 @@ def run_drc(state, expected_nets=None):
     violations.extend(_check_connectivity(state, expected_nets))
     waivers = state.data["drc"]["waivers"]
     return [v for v in violations if not _waived(v, waivers)]
+
+
+IPC_RULES = [
+    "board_outline", "plane_outline", "keep_out", "routing_keep_out",
+    "component_clearance", "min_trace_width", "net_clearance", "same_net_clearance",
+    "voltage_clearance", "dielectric_withstand", "trace_ampacity", "component_current",
+    "min_via_drill", "min_via_pad", "via_type", "annular_ring", "aspect_ratio",
+    "plane_overlap", "plane_via_clearance", "npth_clearance", "cutout_clearance",
+    "length_match", "impedance_mismatch", "diff_pair_skew", "diff_pair_width",
+    "net_routed", "net_connectivity",
+]
+
+
+def ipc_compliance_report(state, expected_nets=None):
+    """Rapport de conformité : toutes les règles DRC, violations groupées par règle.
+    `compliant` = aucune violation de severity 'error' -> carte conforme selon NOTRE
+    implémentation des règles usuelles inspirées des normes IPC (PAS une
+    certification IPC officielle ; aucun droit à payer pour dire « conforme »,
+    mais ne pas utiliser le logo/marque IPC)."""
+    violations = run_drc(state, expected_nets=expected_nets)
+    by_rule = {}
+    for v in violations:
+        by_rule.setdefault(v.rule, []).append(v.message)
+    errors = [v for v in violations if v.severity == "error"]
+    return {
+        "compliant": not errors,
+        "rules_checked": list(IPC_RULES),
+        "violations_by_rule": by_rule,
+        "n_errors": len(errors),
+        "n_warnings": len(violations) - len(errors),
+    }
 
 
 def trace_report(state):
