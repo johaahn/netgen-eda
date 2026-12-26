@@ -17,6 +17,7 @@ from .render import render_svg
 from .router import add_trombone, astar_route, connect_net
 from .gerber_export import write_gerber
 from .ipc2581 import write_ipc2581
+from .footprint import Footprint, footprint
 from .impedance import microstrip_impedance, stackup_of, width_for_impedance
 from .planes import apply_plane_strategy, auto_planes, in_region, region_of
 from .core_schematic import power_plans

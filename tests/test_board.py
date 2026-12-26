@@ -1238,3 +1238,45 @@ class TestExoticExtensions(unittest.TestCase):
         self.assertTrue(connect_net(state, "SIG"))
         v = run_drc(state)
         self.assertFalse(any(x.rule == "cutout_clearance" for x in v), [str(x) for x in v])
+
+
+class TestFootprintDSL(unittest.TestCase):
+    def test_builder_chainable_and_dict(self):
+        from netgen_eda.board import Footprint, footprint
+        fp = footprint(4.0, 2.0).pad("1", net="SIG", x=-2, y=0, size_mm=1.0) \
+                               .pad("2", net="GND", x=2, y=0, shape="rect", w_mm=1.6, h_mm=0.8)
+        self.assertIsInstance(fp, Footprint)
+        d = fp.to_dict()
+        self.assertEqual((d["w_mm"], d["h_mm"]), (4.0, 2.0))
+        self.assertEqual(len(d["pads"]), 2)
+        self.assertEqual(d["pads"][1]["shape"], "rect")
+        with self.assertRaises(ValueError):
+            footprint(-1, 2)
+        with self.assertRaises(ValueError):
+            footprint(2, 2).pad("1", shape="hex")
+        with self.assertRaises(ValueError):
+            footprint(2, 2).pad("1", shape="rect", w_mm=1)
+
+    def test_place_accepts_footprint_object(self):
+        from netgen_eda.board import footprint
+        state = make_state()
+        fp = footprint(4, 2).pad("1", x=-2, size_mm=1.0).pad("2", x=2, size_mm=1.0)
+        state.place("R1", 10, 10, footprint=fp)
+        self.assertEqual(state.data["placement"]["R1"]["footprint"]["w_mm"], 4.0)
+        v = run_drc(state)
+        self.assertEqual(v, [])
+        state.undo()
+        self.assertNotIn("R1", state.data["placement"])
+
+    def test_rect_pad_in_gerber(self):
+        from netgen_eda.board import footprint, write_gerber
+        state = make_state(width_mm=30, height_mm=20)
+        fp = footprint(4, 2).pad("1", net="A", x=-2, size_mm=1.0) \
+                           .pad("2", net="B", x=2, shape="rect", w_mm=1.6, h_mm=0.8)
+        state.place("U1", 15, 10, footprint=fp)
+        with tempfile.TemporaryDirectory() as d:
+            write_gerber(state, d, check=False)
+            top = open(os.path.join(d, "F.Cu.gbr"), encoding="utf-8").read()
+        self.assertIn("R,1.600000X0.800000", top)  # aperture rect
+        self.assertIn("C,1.000000", top)          # aperture ronde
+        self.assertEqual(top.count("D03*"), 2)     # 2 flashs de pads

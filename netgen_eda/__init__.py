@@ -46,6 +46,7 @@ def display_power():
 
 # --- DSL carte au niveau racine (contexte courant, comme display()/netlist()) ---
 from .board.project import board as _board, current_board as _current_board
+from .board.footprint import Footprint, footprint
 
 
 def board(path="board_state.json", **board_kwargs):

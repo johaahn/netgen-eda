@@ -277,3 +277,16 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
   (contour, arc, découpe, flashes NPTH, outils PTH/NPTH, trous, continuité des
   nets relue depuis le cuivre) + exécution en subprocess de
   `examples/exotic_board.py`.
+
+## 21. Footprints au niveau langage (`Footprint`)
+
+- `fp = ng.footprint(w_mm, h_mm)` : builder chaînable (encombrement du boîtier) ;
+  `fp.pad("1", net=R1.pin1, x=-2, y=0, size_mm=1.0)` (rond) ou
+  `fp.pad("2", net=gnd, x=2, shape="rect", w_mm=1.6, h_mm=0.8)` (rectangulaire) ;
+  `fp.to_dict()` produit la structure `footprint` standard.
+- `preplace`/`place` acceptent directement l'objet `Footprint`
+  (`footprint=fp`) comme un dict ; journalisé/undoable comme le reste.
+- Pads rectangulaires : DRC les traite via leur cercle englobant, export Gerber
+  en aperture `R` (flash), IPC-2581 en pad avec `w_mm`/`h_mm` implicites.
+- E2E : `tests/test_e2e.py::TestFootprintDSLE2E` (footprints DSL -> routage ->
+  DRC clean -> Gerber re-parsé : flashs ronds/rect + drill.drl).

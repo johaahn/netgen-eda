@@ -241,16 +241,19 @@ def _pad_positions(ref, entry):
             px, py = -px, -py
         elif rot == 270:
             px, py = py, -px
-        pads.append(
-            {
-                "ref": ref,
-                "net": pad.get("net"),
-                "x": cx + px,
-                "y": cy + py,
-                "size_mm": float(pad.get("size_mm", 1.0)),
-                "layer": entry.get("layer", "top"),
-            }
-        )
+        entry_pad = {
+            "ref": ref,
+            "net": pad.get("net"),
+            "x": cx + px,
+            "y": cy + py,
+            "size_mm": float(pad.get("size_mm", max(float(pad.get("w_mm", 1.0)), float(pad.get("h_mm", 1.0))))),
+            "layer": entry.get("layer", "top"),
+        }
+        if pad.get("shape") == "rect":
+            entry_pad["shape"] = "rect"
+            entry_pad["w_mm"] = float(pad["w_mm"])
+            entry_pad["h_mm"] = float(pad["h_mm"])
+        pads.append(entry_pad)
     return pads
 
 
