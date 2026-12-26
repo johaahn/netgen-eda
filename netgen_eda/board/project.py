@@ -160,6 +160,14 @@ class BoardProject:
         Le placeur auto les attire fortement ; le DRC vérifie (max_component_distance)."""
         return self.state.add_near(self.resolve_ref(ref_a), self.resolve_ref(ref_b), max_mm)
 
+    def priority(self, *nets):
+        """Priorité de routage : `ng.priority("CLK", "USB_DP", "USB_DM")` route ces
+        nets EN PREMIER, dans l'ordre déclaré (les plus critiques d'abord).
+        Appliqué par route_all."""
+        pr = [n if isinstance(n, str) else getattr(n, "name", str(n)) for n in nets]
+        self.state.data["rules"].setdefault("route_priority", []).extend(pr)
+        return pr
+
     def preplace_edge(self, ref, t=0.5, cutout=None, offset_mm=0.0, rot=None, angle=None,
                       footprint=None, **kw):
         """Connecteur en bord de carte (voir BoardState.preplace_edge) : position sur
@@ -388,7 +396,11 @@ class BoardProject:
         from ..core.io import IOType
         power_nets = {net.name for net in self.schematic.nets
                       if any(pin.io.type in (IOType.POWER, IOType.GROUND) for pin in net.pins)}
-        singles.sort(key=lambda n: (n not in power_nets, n))
+        # ordre de routage : priorités déclarées (ng.priority) d'abord dans l'ordre,
+        # puis rails d'alim, puis le reste par nom
+        pr = self.state.data["rules"].get("route_priority", [])
+        prank = {n: i for i, n in enumerate(pr)}
+        singles.sort(key=lambda n: (n not in prank, prank.get(n, 0), n not in power_nets, n))
         if use_pathfinder and singles:
             from .router import pathfinder_route_all
             ok = pathfinder_route_all(self.state, singles, grid_mm=grid_mm,

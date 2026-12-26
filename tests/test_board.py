@@ -891,6 +891,37 @@ SAMPLE_KICAD_SYM = '''(kicad_symbol_lib (version 20231120)
 )'''
 
 
+class TestRoutePriority(unittest.TestCase):
+    def test_priority_orders_route_all(self):
+        from netgen_eda.board.project import BoardProject
+        from netgen_eda import new_schematic, Component, IO, IOType
+
+        class U(Component):
+            ref_prefix = "U"
+            def __init__(self):
+                super().__init__(ios=[IO("A", IOType.PASSIVE, number="1"),
+                                      IO("B", IOType.PASSIVE, number="2"),
+                                      IO("C", IOType.PASSIVE, number="3")])
+
+        sch = new_schematic("t")
+        u = U(); u.A = "N_A"; u.B = "N_B"; u.C = "N_C"
+        prj = BoardProject(sch, None, width_mm=60, height_mm=40,
+                           auto_planes_from_schematic=False)
+        pads = [{"name": "1", "net": "N_A", "x": 2, "y": -2, "size_mm": 0.6},
+                {"name": "2", "net": "N_B", "x": 2, "y": 0, "size_mm": 0.6},
+                {"name": "3", "net": "N_C", "x": 2, "y": 2, "size_mm": 0.6}]
+        prj.state.place("U1", 10, 20, footprint={"w_mm": 4, "h_mm": 6, "pads": pads})
+        pads_j = [dict(p, x=-p["x"]) for p in pads]
+        prj.state.place("J1", 50, 20, footprint={"w_mm": 4, "h_mm": 6, "pads": pads_j})
+        prj.priority("N_C", "N_A")
+        self.assertEqual(prj.state.data["rules"]["route_priority"], ["N_C", "N_A"])
+        order = []
+        prj.route = lambda net, **kw: (order.append(net), True)[1]
+        prj.route_all(grid_mm=0.5)
+        self.assertEqual(order[:2], ["N_C", "N_A"])
+        self.assertIn("N_B", order)
+
+
 class TestKicadLib(unittest.TestCase):
     def test_parse_and_load_footprint(self):
         import tempfile, os

@@ -180,6 +180,10 @@ de la netlist, plans auto déduits des `set_power(plan=...)`). Délégation tran
 vers `BoardState` (`preplace`, `place`, `add_plane`, `add_net_class`, ...) + helpers
 `route(net)`, `route_all()`, `check()`, `gerber(dir)`.
 
+- **Priorité de routage** : `p.priority("CLK", "USB_DP", "USB_DM")` — les nets listés
+  sont routés **en premier** par `route_all`, dans l'ordre déclaré (critiques d'abord),
+  puis les rails d'alim, puis le reste. Stocké dans `rules.route_priority`.
+
 Exemple complet : `examples/rc_filter_bnc_board.py` (schéma + carte + `route_all` +
 `check` + `write_netlist` + `gerber`), testé en subprocess dans `tests/test_e2e.py`.
 
