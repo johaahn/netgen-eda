@@ -57,6 +57,10 @@ Règles de travail pour toute conception de schéma avec cette librairie (spec :
 ## 3. Organisation du dépôt
 
 - `SPECIFICATION.md` : spec vivante (modèle, DRC, formats, exemples).
+- `RFC_LANGUAGE.md` : **RFC-0001 du langage Python de conception de cartes** —
+  document de référence à donner à tout utilisateur de la librairie (humain ou
+  agent IA) : couches schéma/board, objets vs chaînes, placement, routage, DRC,
+  masque/sérigraphie/logo, exports et livraison EMS, exemple complet, checklist.
 - `examples/userlib/` : bibliothèques utilisateur (composants + mapping), jamais
   dans la librairie livrée.
 - `examples/*.py` : scripts de conception, style DSL léger (`R1.pin1 = C1.pin2`,
@@ -69,7 +73,8 @@ Avant TOUTE évolution/feature du code, suivre impérativement :
 1. **Présenter le plan d'abord** (quoi, API proposée, fichiers touchés, tests prévus) et
    **attendre la validation de l'utilisateur** avant d'écrire du code ;
 2. **Spécification d'abord** : mettre à jour `SPECIFICATION_BOARD.md` (ou `SPECIFICATION.md`)
-   dans la même livraison que le code ;
+   dans la même livraison que le code, **et** `RFC_LANGUAGE.md` (RFC-0001) dès qu'une
+   API du langage change (nouvelle fonction, option, comportement) ;
 3. **Tests unitaires + e2e maintenus** : chaque feature a des tests unitaires et, quand
    c'est un scénario exigé, un e2e jusqu'aux livrables re-parsés (`tests/test_e2e.py`) ;
 4. **Cadrage légal** : pour les normes (IPC…), formuler « conforme aux règles usuelles
