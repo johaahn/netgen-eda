@@ -27,6 +27,8 @@ class BoardState:
                 "height_mm": 80.0,
                 "layers": 2,
                 "ipc_class": "2",
+                "outline": None,
+                "npth": [],
             },
             "constraints": {"fixed_components": {}, "keep_out": [], "routing_keep_out": []},
             "placement": {},
@@ -85,6 +87,13 @@ class BoardState:
             kind = op["op"]
             if kind == "board":
                 self.data["board"] = op["value"]
+            elif kind == "npth":
+                holes = self.data["board"].setdefault("npth", [])
+                holes.insert(min(op["index"], len(holes)), op["hole"])
+            elif kind == "npth_remove":
+                holes = self.data["board"].setdefault("npth", [])
+                if op["index"] < len(holes):
+                    holes.pop(op["index"])
             elif kind == "placement":
                 if op["value"] is None:
                     self.data["placement"].pop(op["ref"], None)
@@ -176,7 +185,7 @@ class BoardState:
     # planches et contraintes
     # ------------------------------------------------------------------
 
-    def set_board(self, width_mm, height_mm, layers=2, ipc_class="2"):
+    def set_board(self, width_mm, height_mm, layers=2, ipc_class="2", outline=None):
         old = copy.deepcopy(self.data["board"])
         self.data["board"].update(
             {
@@ -186,12 +195,89 @@ class BoardState:
                 "ipc_class": str(ipc_class),
             }
         )
+        if outline is not None:
+            self.data["board"]["outline"] = self._validate_outline(outline)
         self._log(
             "set_board",
             "board",
-            {"width_mm": width_mm, "height_mm": height_mm, "ipc_class": ipc_class},
+            {"width_mm": width_mm, "height_mm": height_mm, "ipc_class": ipc_class,
+             "outline": outline},
             [{"op": "board", "value": old}],
         )
+
+    @staticmethod
+    def _validate_outline(points):
+        pts = [[float(x), float(y)] for x, y in points]
+        if len(pts) < 3:
+            raise ValueError("BoardState: outline = polygone d'au moins 3 points [x, y]")
+        return pts
+
+    def set_outline(self, points=None):
+        """Contour de carte exotique : polygone fermé de points [x, y] en mm
+        (couche Edge.Cuts). `points=None` revient au rectangle width x height.
+        `width_mm`/`height_mm` restent la boîte englobante (placement, plans)."""
+        old = copy.deepcopy(self.data["board"])
+        if points is None:
+            self.data["board"]["outline"] = None
+        else:
+            self.data["board"]["outline"] = self._validate_outline(points)
+        self._log(
+            "set_outline",
+            "board",
+            {"outline": self.data["board"]["outline"]},
+            [{"op": "board", "value": old}],
+        )
+        return self.data["board"]["outline"]
+
+    def add_npth(self, x, y, diameter_mm=None, shape=None):
+        """Trou non métallisé (NPTH). Formes :
+        - `add_npth(x, y, diameter_mm=3.2)` : trou rond ;
+        - `add_npth(x, y, shape={"type": "slot", "width_mm": 3, "length_mm": 8, "angle": 90})` ;
+        - `add_npth(x, y, shape={"type": "polygon", "points": [[...], ...]})` (relatifs à x, y).
+        """
+        if shape is None:
+            if diameter_mm is None:
+                raise ValueError("add_npth: indiquer diameter_mm=... ou shape=...")
+            shape = {"type": "circle", "diameter_mm": float(diameter_mm)}
+        else:
+            shape = dict(shape)
+            if shape.get("type") not in ("circle", "slot", "polygon"):
+                raise ValueError(f"add_npth: type de shape inconnu {shape.get('type')!r}")
+        if shape["type"] == "circle" and float(shape["diameter_mm"]) <= 0:
+            raise ValueError("add_npth: diameter_mm doit être > 0")
+        if shape["type"] == "slot" and (float(shape["width_mm"]) <= 0 or float(shape["length_mm"]) < float(shape["width_mm"])):
+            raise ValueError("add_npth: slot = width_mm > 0 et length_mm >= width_mm")
+        hole = {"x": float(x), "y": float(y), "shape": shape}
+        holes = self.data["board"].setdefault("npth", [])
+        holes.append(hole)
+        self._log(
+            "add_npth",
+            "board",
+            {"hole": hole},
+            [{"op": "npth_remove", "index": len(holes) - 1}],
+        )
+        return hole
+
+    def add_npth_slot(self, x, y, width_mm, length_mm, angle=0.0):
+        """Trou oblong (capsule) non métallisé, `length_mm` = longueur totale."""
+        return self.add_npth(
+            x, y,
+            shape={"type": "slot", "width_mm": float(width_mm),
+                   "length_mm": float(length_mm), "angle": float(angle)},
+        )
+
+    def remove_npth(self, index):
+        holes = self.data["board"].setdefault("npth", [])
+        if not 0 <= index < len(holes):
+            raise IndexError(f"remove_npth: index {index} hors de {len(holes)} trous")
+        hole = holes.pop(index)
+        self._log(
+            "remove_npth",
+            "board",
+            {"index": index, "hole": hole},
+            [{"op": "npth", "index": index, "hole": hole}],
+        )
+        return hole
 
     def add_keep_out(self, x0, y0, x1, y1, reason=None):
         zone = {"x0": x0, "y0": y0, "x1": x1, "y1": y1}

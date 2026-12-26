@@ -143,12 +143,15 @@ class TestEndToEnd(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as d:
             files = write_gerber(state, d, check=True)
-            self.assertEqual(len(files), 3)
+            self.assertEqual(len(files), 4)  # F.Cu, B.Cu, Edge.Cuts, drill.drl
             top = parse_gerber(os.path.join(d, "F.Cu.gbr"))
             bottom = parse_gerber(os.path.join(d, "B.Cu.gbr"))
             edge = open(os.path.join(d, "Edge.Cuts.gbr"), encoding="utf-8").read()
             self.assertIn("%MOMM*%", edge)
             self.assertIn("M02*", edge)
+            drill = open(os.path.join(d, "drill.drl"), encoding="utf-8").read()
+            self.assertIn("METRIC,TZ", drill)
+            self.assertIn("M30", drill)
 
             # 1 pad = 1 flash aux bonnes coordonnées sur F.Cu
             flashes_xy = {(round(x, 4), round(y, 4)) for x, y, _ in top[1]}

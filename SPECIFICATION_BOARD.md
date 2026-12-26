@@ -216,3 +216,27 @@ puis schéma -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + vias 
   nets sont des obstacles circulaires pour le routeur (Python et Rust).
 - Routeur A* accéléré en **Rust/pyo3** (`rust/`, `cargo build --release`, .so à côté),
   fallback Python automatique.
+
+## 20. Contour exotique et trous non métallisés (NPTH)
+
+- **Contour** : `ng.board("board.json", width_mm=..., height_mm=..., outline=[[x, y], ...])`
+  ou `ng.set_outline([[x, y], ...])` — polygone fermé (mm, couche Edge.Cuts) pour
+  toute forme de carte. Sans `outline`, la carte reste le rectangle
+  `width_mm x height_mm` ; `width_mm`/`height_mm` servent de boîte englobante
+  (placement auto, plans pleine carte). `set_outline(None)` revient au rectangle.
+  Journalé (undoable) comme toute mutation.
+- **Trous non métallisés** (NPTH, mécaniques) :
+  - `ng.add_npth(x, y, diameter_mm=3.2)` : trou rond ;
+  - `ng.add_npth_slot(x, y, width_mm=3, length_mm=10, angle=90)` : trou oblong
+    (`length_mm` = longueur totale, `angle` en degrés) ;
+  - `ng.add_npth(x, y, shape={"type": "polygon", "points": [[...], ...]})` : forme
+    quelconque (points relatifs à `x, y`) ;
+  - `ng.remove_npth(index)` ; tout est journalisé (undoable).
+- **DRC** : composants, pistes et plans doivent rester dans le polygone
+  (`board_outline` / `plane_outline`) ; aucun pad, piste, via ou boîtier ne doit
+  pénétrer un trou NPTH à moins du clearance IPC (`npth_clearance`).
+- **Routeur** : les NPTH sont des obstacles circulaires (toutes couches) pour le A*.
+- **Export** : `Edge.Cuts.gbr` trace le polygone ; nouveau fichier **Excellon
+  `drill.drl`** (métrique) : vias métallisés (`;TYPE=PLATED`) puis NPTH
+  (`;TYPE=NON_PLATED`, trous oblongs en commande `G85 X.. Y.. I.. J..`).
+- **Rendu** : `render_svg` dessine le polygone et les trous NPTH.
