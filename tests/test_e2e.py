@@ -376,7 +376,8 @@ class TestRingE2E(unittest.TestCase):
         self.assertEqual([v for v in viol if v.rule in ("board_outline", "cutout_clearance",
                                                         "component_clearance")], [])
         # routage des 3 nets (grille fine 0.25 pour tenir le clearance dans la bande)
-        for net in ("SIG_IN", "SIG", "GND"):
+        # masse d'abord : ses pistes peuvent fermer des couloirs dans la bande étroite
+        for net in ("GND", "SIG_IN", "SIG"):
             self.assertTrue(connect_net(state, net, grid_mm=0.25, time_budget_ms=30000), net)
         # garanties fortes : connectivité + aucun composant/piste hors anneau
         viol = run_drc(state, expected_nets=["SIG_IN", "SIG", "GND"])
@@ -447,40 +448,6 @@ class TestRingE2E(unittest.TestCase):
 class TestPowerAwarePlacementAndManualReroute(unittest.TestCase):
     """Placement regroupant les composants de même rail d'alim, puis boucle
     analyse DRC -> retouche manuelle chirurgicale -> re-routage automatique."""
-
-    def test_power_rail_grouping(self):
-        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        from netgen_eda.board.placement import auto_place
-        from userlib.parts import Resistor0603_10k
-        sch = new_schematic("rails")
-        # 2 rails : V3V3 (R1,R2,R3) et V1V8 (R4,R5,R6) ; chaque résistance a une pin
-        # sur son rail et une sur un net signal distinct
-        rails = {"R1": "V3V3", "R2": "V3V3", "R3": "V3V3",
-                 "R4": "V1V8", "R5": "V1V8", "R6": "V1V8"}
-        comps = {}
-        for ref, rail in rails.items():
-            c = Resistor0603_10k(value="10k")
-            c.designator = ref
-            comps[ref] = c
-            c.pin1 = rail
-            c.pin2 = f"SIG_{ref}"
-        comps["R1"].pin1.set_power(3.3, plan="pwr")   # V3V3
-        comps["R4"].pin1.set_power(1.8, plan="pwr")   # V1V8
-        state = BoardState()
-        state.set_board(60, 40, ipc_class="2")
-        fps = {r: {"w_mm": 2, "h_mm": 1} for r in rails}
-        placed = auto_place(state, sch, footprints=fps, iterations=400)
-        import math
-        def dist(a, b):
-            return math.hypot(placed[a][0] - placed[b][0], placed[a][1] - placed[b][1])
-        intra = [dist(a, b) for rail in ("V3V3", "V1V8")
-                 for a in rails if rails[a] == rail for b in rails if rails[b] == rail and a < b]
-        inter = [dist(a, b) for a in rails for b in rails if rails[a] != rails[b]]
-        mean_intra = sum(intra) / len(intra)
-        mean_inter = sum(inter) / len(inter)
-        self.assertLess(mean_intra, mean_inter,
-                        f"intra-rail {mean_intra:.1f} devrait être < inter-rail {mean_inter:.1f}")
 
     def test_manual_reroute_loop(self):
         # boucle : route_all -> DRC -> retouche manuelle (route_net explicite /

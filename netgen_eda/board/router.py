@@ -71,7 +71,20 @@ def connect_net(state, net, grid_mm=0.1, max_attempts=50, soft=False, penalty=3.
                 pads.append(pad)
     if len(pads) < 2:
         return True
-    pitch = min_pad_pitch_mm(state)
+    # pitch des composants touchés par CE net (pas le pitch global, dominé par le
+    # connecteur le plus fin — ex. USB 0.086 mm — qui forcerait sinon toutes les nets
+    # à une grille microscopique : A* interminable / OOM)
+    refs_in_net = {pad["ref"] for pad in pads}
+    pitch = None
+    for ref, entry in state.data["placement"].items():
+        if ref not in refs_in_net:
+            continue
+        rp = _pad_positions(ref, entry)
+        for i in range(len(rp)):
+            for j in range(i + 1, len(rp)):
+                d = math.hypot(rp[i]["x"] - rp[j]["x"], rp[i]["y"] - rp[j]["y"])
+                if d > 1e-9 and (pitch is None or d < pitch):
+                    pitch = d
     if pitch is not None and grid_mm >= pitch:
         print(f"route {net}: grille {grid_mm} mm >= pitch pads {pitch:.3f} mm -> affinée à {pitch / 2:.3f} mm")
         grid_mm = pitch / 2

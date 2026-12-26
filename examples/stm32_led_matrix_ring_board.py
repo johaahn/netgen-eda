@@ -46,7 +46,7 @@ def get_passive(kind, **kw):
 sch = new_schematic("stm32_led_matrix_ring_8x8")
 
 J1 = USBC()
-J1.VBUS.set_power(5.0, current_limit=3000)
+J1.VBUS.set_power(5.0, current_limit=3000, plan="vbus")
 J1.GND.set_power(0.0, plan="main")
 
 Rcc = get_passive("R", value="5k1")
@@ -172,7 +172,7 @@ ng.near(J1, D3, max_mm=12.0)
 ng.near(U1, U3, max_mm=15.0)
 ng.near(J1, U2, max_mm=15.0)
 
-ng.auto_place(iterations=1200, footprints=fps)
+ng.auto_place(iterations=2500, footprints=fps)
 
 # vias de descente des pads d'alim vers les plans (L2/L3) — seulement pour les
 # pads réellement dans la carte (hors trou central)

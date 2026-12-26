@@ -147,6 +147,11 @@ class BoardProject:
         return self.state.preplace(self.resolve_ref(ref), x, y, rot=rot,
                                     footprint=self._footprint_for(ref, footprint), **kw)
 
+    def repair_near(self):
+        """Répare les règles `near` non satisfaites (déjà appelé par auto_place)."""
+        from .placement import repair_near
+        return repair_near(self.state)
+
     def near(self, ref_a, ref_b, max_mm):
         """Règle de placement `near` : maintient ref_a et ref_b à moins de `max_mm`.
         Le placeur auto les attire fortement ; le DRC vérifie (max_component_distance)."""
@@ -277,7 +282,10 @@ class BoardProject:
         for c in self.schematic.components:
             ref = c.designator
             if ref in placed or ref in fixed:
-                continue  # déjà placé (ex. preplace)
+                # déjà placé (ex. preplace) : sa VRAIE taille compte pour les
+                # collisions, même s'il est fixe (sinon le Rust le voit en 2x2)
+                fps[ref] = placed[ref].get("footprint") or self._footprint_for(c, None)
+                continue
             f = (footprints or {}).get(c, (footprints or {}).get(ref))
             if f or getattr(c, "footprint", None):
                 fps[ref] = self._footprint_for(c, f)
@@ -319,6 +327,15 @@ class BoardProject:
                 f"(voir ci-dessus) — corriger le placement d'abord "
                 f"(auto_place/preplace/move).")
         plane_nets = {p["net"] for p in self.state.data["planes"].values()}
+        # un net est aussi "servi par un plan" s'il contient une broche set_power :
+        # le nommage tardif des nets peut ne pas correspondre au nom stocké dans le
+        # plan (sinon un rail entier serait routé en pistes, grille affinée au pitch
+        # des pads du connecteur -> A* interminable)
+        from ..core.io import IOType as _IOT
+        for net in self.schematic.nets:
+            if net.name and any(pin.io.type in (_IOT.POWER, _IOT.GROUND) and pin.io.plan
+                                 for pin in net.pins):
+                plane_nets.add(net.name)
         pairs = [r for r in self.state.data["rules"]["custom_rules"]
                  if r.get("kind") == "diff_pair"]
         paired_nets = {n for r in pairs for n in r.get("nets", [])}
@@ -332,6 +349,12 @@ class BoardProject:
                     results[n] = self.route(n, grid_mm=grid_mm)
         singles = [net for net in self.expected_nets
                    if not (skip_plane_nets and net in plane_nets) and net not in paired_nets]
+        # rails d'alim/masse d'abord : sur une forme contrainte (anneau) leurs pistes
+        # peuvent fermer des couloirs et bloquer les signaux routés après
+        from ..core.io import IOType
+        power_nets = {net.name for net in self.schematic.nets
+                      if any(pin.io.type in (IOType.POWER, IOType.GROUND) for pin in net.pins)}
+        singles.sort(key=lambda n: (n not in power_nets, n))
         if use_pathfinder and singles:
             from .router import pathfinder_route_all
             ok = pathfinder_route_all(self.state, singles, grid_mm=grid_mm,

@@ -10,5 +10,12 @@ def power_plans(schematic):
     for net in schematic.nets:
         for pin in net.pins:
             if pin.io.type in (IOType.POWER, IOType.GROUND) and pin.io.plan is not None:
-                plans.setdefault(pin.io.plan, set()).add(net.name or f"net_{id(net)}")
+                # nommer le net sur l'objet lui-même, avec la même règle que
+                # BoardProject.resolve_net (première broche) : un nom en f"net_{id}"
+                # ne correspondrait à rien ensuite (route_all ne reconnaîtrait pas
+                # le net comme servi par un plan)
+                if net.name is None:
+                    p0 = net.pins[0]
+                    net.name = f"{p0.component.designator}.{p0.io.name}"
+                plans.setdefault(pin.io.plan, set()).add(net.name)
     return plans

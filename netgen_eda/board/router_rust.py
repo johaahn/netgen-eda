@@ -115,6 +115,16 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
         "soft_segs": soft_segs, "history": [list(h) for h in (history or [])],
         "time_budget_ms": int(time_budget_ms),
     }
+    # fenêtre de recherche A* : bbox des extrémités (start/goal + pads du net) + marge.
+    # Sans fenêtre, une grille fine (pitch d'un connecteur) couvrirait tout le board
+    # en mémoire (OOM) ; avec, seules les cellules utiles sont allouées.
+    wpts = [start, goal] + [[p[0], p[1]] for p in pad_pts]
+    xs = [p[0] for p in wpts]
+    ys = [p[1] for p in wpts]
+    m = max(10.0, 0.3 * max(max(xs) - min(xs), max(ys) - min(ys)))
+    payload["window"] = [max(0.0, min(xs) - m), max(0.0, min(ys) - m),
+                        min(float(board["width_mm"]), max(xs) + m),
+                        min(float(board["height_mm"]), max(ys) + m)]
     out = netgen_rust.astar_route(json.dumps(payload))
     if out == "null":
         return None

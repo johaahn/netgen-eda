@@ -19,6 +19,7 @@ struct Payload {
     #[serde(default = "default_budget")] time_budget_ms: u64,
     #[serde(default)] outline: Vec<(f64, f64)>,          // contour aplati ; vide = rectangle width×height
     #[serde(default)] cutout_polys: Vec<Vec<(f64, f64)>>, // découpes internes
+    #[serde(default)] window: Option<(f64, f64, f64, f64)>, // fenêtre de recherche A* (x0,y0,x1,y1) : réduit la grille
 }
 fn default_budget() -> u64 { 2000 }
 fn default_nl() -> usize { 2 }
@@ -41,7 +42,35 @@ impl Ord for Node { fn cmp(&self, o: &Self) -> std::cmp::Ordering { o.f.to_bits(
 
 #[pyfunction]
 fn astar_route(payload: &str) -> PyResult<String> {
-    let p: Payload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let mut p: Payload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let (offx, offy) = (p.window.map(|w| w.0.clamp(0.0, p.width)).unwrap_or(0.0),
+                        p.window.map(|w| w.1.clamp(0.0, p.height)).unwrap_or(0.0));
+    // fenêtre de recherche : on translate toutes les coordonnées absolues pour que la
+    // fenêtre devienne [0..w]x[0..h] (la grille A* ne couvre que la fenêtre), et on
+    // ignore les obstacles entièrement hors fenêtre
+    if let Some((wx0, wy0, wx1, wy1)) = p.window {
+        let ox = wx0.clamp(0.0, p.width);
+        let oy = wy0.clamp(0.0, p.height);
+        p.width = (wx1 - ox).min(p.width - ox).max(p.grid);
+        p.height = (wy1 - oy).min(p.height - oy).max(p.grid);
+        for b in p.boxes.iter_mut() { b.0 -= ox; b.1 -= oy; b.2 -= ox; b.3 -= oy; }
+        for b in p.layer_boxes.iter_mut() { b.0 -= ox; b.1 -= oy; b.2 -= ox; b.3 -= oy; }
+        for s in p.segs.iter_mut() { s.0 -= ox; s.1 -= oy; s.2 -= ox; s.3 -= oy; }
+        for s in p.soft_segs.iter_mut() { s.0 -= ox; s.1 -= oy; s.2 -= ox; s.3 -= oy; }
+        p.start.0 -= ox; p.start.1 -= oy;
+        p.goal.0 -= ox; p.goal.1 -= oy;
+        for pp in p.pad_pts.iter_mut() { pp.0 -= ox; pp.1 -= oy; }
+        for c in p.circles.iter_mut() { c.0 -= ox; c.1 -= oy; }
+        for h in p.history.iter_mut() { h.0 -= ox; h.1 -= oy; }
+        for pt in p.outline.iter_mut() { pt.0 -= ox; pt.1 -= oy; }
+        for cut in p.cutout_polys.iter_mut() { for pt in cut.iter_mut() { pt.0 -= ox; pt.1 -= oy; } }
+        let (w, h) = (p.width, p.height);
+        p.boxes.retain(|b| b.2 >= 0.0 && b.0 <= w && b.3 >= 0.0 && b.1 <= h);
+        p.layer_boxes.retain(|b| b.2 >= 0.0 && b.0 <= w && b.3 >= 0.0 && b.1 <= h);
+        p.segs.retain(|s| s.2.max(s.0) >= 0.0 && s.0.min(s.2) <= w && s.3.max(s.1) >= 0.0 && s.1.min(s.3) <= h);
+        p.soft_segs.retain(|s| s.2.max(s.0) >= 0.0 && s.0.min(s.2) <= w && s.3.max(s.1) >= 0.0 && s.1.min(s.3) <= h);
+        p.circles.retain(|c| c.0 + c.2 >= 0.0 && c.0 - c.2 <= w && c.1 + c.2 >= 0.0 && c.1 - c.2 <= h);
+    }
     let nx = (p.width / p.grid).round() as i64 + 1;
     let ny = (p.height / p.grid).round() as i64 + 1;
     let nl = p.n_layers.max(1);
@@ -231,7 +260,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
         while j + 1 < path.len() && path[j + 1].2 == path[i].2 { j += 1; }
         let layer = lname(&p, path[i].2);
         // simplifie colinéaire
-        let pts: Vec<(f64, f64)> = (i..=j).map(|k| (path[k].0 as f64 * p.grid, path[k].1 as f64 * p.grid)).collect();
+        let pts: Vec<(f64, f64)> = (i..=j).map(|k| (offx + path[k].0 as f64 * p.grid, offy + path[k].1 as f64 * p.grid)).collect();
         let mut simp = vec![pts[0]];
         for k in 1..pts.len() - 1 {
             let (ax, ay) = *simp.last().unwrap();
@@ -244,7 +273,7 @@ fn astar_route(payload: &str) -> PyResult<String> {
             segments.push(Seg { from: [simp[k].0, simp[k].1], to: [simp[k + 1].0, simp[k + 1].1], layer: layer.clone(), width_mm: 0.2 });
         }
         if j + 1 < path.len() && path[j + 1].2 != path[i].2 {
-            vias.push(Via { x: path[j].0 as f64 * p.grid, y: path[j].1 as f64 * p.grid,
+            vias.push(Via { x: offx + path[j].0 as f64 * p.grid, y: offy + path[j].1 as f64 * p.grid,
                            from_layer: lname(&p, path[j].2), to_layer: lname(&p, path[j + 1].2) });
         }
         i = if j + 1 < path.len() && path[j + 1].2 != path[i].2 { j + 1 } else { j };
@@ -409,9 +438,12 @@ fn auto_place(payload: &str) -> PyResult<String> {
         if p.outline.is_empty() {
             return x >= hw && x <= p.width - hw && y >= hh && y <= p.height - hh;
         }
-        // les 4 coins de la AABB doivent être dans le contour, et hors des découpes
-        // avec au moins `clearance` de marge (cohérent avec le DRC cutout_clearance)
-        [(x - hw, y - hh), (x + hw, y - hh), (x + hw, y + hh), (x - hw, y + hh)]
+        // les 8 points remarquables de la AABB (4 coins + 4 milieux d'arêtes) doivent
+        // être dans le contour, et hors des découpes avec au moins `clearance` de marge
+        // (cohérent avec le DRC cutout_clearance ; les milieux couvrent le cas d'une
+        // découpe circulaire où le point le plus proche est au milieu d'une arête)
+        [(x - hw, y - hh), (x + hw, y - hh), (x + hw, y + hh), (x - hw, y + hh),
+         (x, y - hh), (x + hw, y), (x, y + hh), (x - hw, y)]
             .iter().all(|&(cx, cy)| {
                 point_in_poly(cx, cy, &p.outline)
                     && p.cutouts.iter().all(|cut| {
@@ -420,24 +452,33 @@ fn auto_place(payload: &str) -> PyResult<String> {
             })
     };
     // Point valide le plus proche du centre (anneaux croissants) ; None si aucun.
-    let find_valid_near = |i: usize, rot: f64| -> Option<(f64, f64)> {
-        if rect_contains(i, center.0, center.1, rot) { return Some(center); }
+    // Point valide le plus proche de (x, y) (anneaux croissants autour du centre,
+    // puis choix du candidat le plus proche de la requête à chaque rayon) ; None si aucun.
+    // Ne pas favoriser l'angle 0 : sur un anneau, rescaper systématiquement vers l'est
+    // collapsait tout le placement dans un seul secteur.
+    let find_valid_near = |i: usize, x: f64, y: f64, rot: f64| -> Option<(f64, f64)> {
+        if rect_contains(i, x, y, rot) { return Some((x, y)); }
         let max_r = p.width.hypot(p.height);
         let mut r = p.grid;
         while r < max_r {
+            let mut best: Option<(f64, f64, f64)> = None;
             for k in 0..16 {
                 let a = k as f64 * std::f64::consts::TAU / 16.0;
-                let (x, y) = (center.0 + r * a.cos(), center.1 + r * a.sin());
-                if rect_contains(i, x, y, rot) { return Some((x, y)); }
+                let (cx, cy) = (center.0 + r * a.cos(), center.1 + r * a.sin());
+                if rect_contains(i, cx, cy, rot) {
+                    let d2 = (cx - x) * (cx - x) + (cy - y) * (cy - y);
+                    if best.map_or(true, |(bd, _, _)| d2 < bd) { best = Some((d2, cx, cy)); }
+                }
             }
-            r += p.grid;
+            if let Some((_, bx, by)) = best { return Some((bx, by)); }
+            r = (r * 1.4).max(r + p.grid); // pas géométrique : ~15 anneaux au lieu de ~450
         }
         None
     };
     // Ramène (x, y) dans le contour valide par bissection vers un point valide (déterministe).
     let keep_inside = |i: usize, x: f64, y: f64, rot: f64| {
         if rect_contains(i, x, y, rot) { return (x, y); }
-        match find_valid_near(i, rot) {
+        match find_valid_near(i, x, y, rot) {
             Some((tx, ty)) => {
                 let (mut lo, mut hi) = (0.0, 1.0); // lo invalide, hi valide
                 for _ in 0..24 {
@@ -451,26 +492,50 @@ fn auto_place(payload: &str) -> PyResult<String> {
         }
     };
 
-    // Phase 2 : séparation exacte OBB (SAT), toutes paires par itération.
+    // Hash spatial uniforme : cell -> indices. Toute paire en interaction (recouvrement
+    // ou répulsion courte portée) est à moins de `cell` du centre de l'autre, donc dans
+    // les 9 cellules voisines : on passe de O(n²) à O(n·k) par itération.
+    let max_dim = p.sizes.iter().map(|(w, h)| w.hypot(*h)).fold(0.0, f64::max);
+    let build_hash = |pos: &Vec<(f64, f64)>, cell: f64| -> std::collections::HashMap<(i64, i64), Vec<usize>> {
+        let mut h = std::collections::HashMap::with_capacity(n * 2);
+        for (i, &(x, y)) in pos.iter().enumerate() {
+            h.entry(((x / cell).floor() as i64, (y / cell).floor() as i64))
+                .or_insert_with(Vec::new).push(i);
+        }
+        h
+    };
+
+    // Phase 2 : séparation exacte OBB (SAT), paires voisines seulement (hash spatial).
     // Boîtes inflées du clearance : un "overlap" SAT > 0 signifie gap < clearance.
+    let cell_sep = (max_dim + 2.0 * p.clearance + p.grid).max(4.0);
     let mut separation = |pos: &mut Vec<(f64, f64)>, rots: &Vec<f64>| {
         for _ in 0..1000 {
+            let hash = build_hash(pos, cell_sep);
             let mut delta = vec![(0.0, 0.0); n];
             let mut conflicts = 0usize;
             for i in 0..n {
-                for j in (i + 1)..n {
-                    if fixed.contains(&i) && fixed.contains(&j) { continue; }
-                    let (wa, ha) = p.sizes[i];
-                    let (wb, hb) = p.sizes[j];
-                    if let Some((mx, my)) = obb_mtv(pos[i].0, pos[i].1, wa + 2.0 * p.clearance, ha + 2.0 * p.clearance, rots[i],
-                                                   pos[j].0, pos[j].1, wb + 2.0 * p.clearance, hb + 2.0 * p.clearance, rots[j]) {
-                        conflicts += 1;
-                        let push = p.clearance * 0.5 + p.grid * 0.5;
-                        let l = (mx * mx + my * my).sqrt();
-                        let (ux, uy) = if l < 1e-9 { (1.0, 0.0) } else { (mx / l, my / l) };
-                        let m = (l + push) / 2.0;
-                        if !fixed.contains(&i) { delta[i].0 -= ux * m; delta[i].1 -= uy * m; }
-                        if !fixed.contains(&j) { delta[j].0 += ux * m; delta[j].1 += uy * m; }
+                let (x, y) = pos[i];
+                let (cx, cy) = ((x / cell_sep).floor() as i64, (y / cell_sep).floor() as i64);
+                for ddx in -1..=1i64 {
+                    for ddy in -1..=1i64 {
+                        if let Some(v) = hash.get(&(cx + ddx, cy + ddy)) {
+                            for &j in v {
+                                if j <= i { continue; }
+                                if fixed.contains(&i) && fixed.contains(&j) { continue; }
+                                let (wa, ha) = p.sizes[i];
+                                let (wb, hb) = p.sizes[j];
+                                if let Some((mx, my)) = obb_mtv(pos[i].0, pos[i].1, wa + 2.0 * p.clearance, ha + 2.0 * p.clearance, rots[i],
+                                                               pos[j].0, pos[j].1, wb + 2.0 * p.clearance, hb + 2.0 * p.clearance, rots[j]) {
+                                    conflicts += 1;
+                                    let push = p.clearance * 0.5 + p.grid * 0.5;
+                                    let l = (mx * mx + my * my).sqrt();
+                                    let (ux, uy) = if l < 1e-9 { (1.0, 0.0) } else { (mx / l, my / l) };
+                                    let m = (l + push) / 2.0;
+                                    if !fixed.contains(&i) { delta[i].0 -= ux * m; delta[i].1 -= uy * m; }
+                                    if !fixed.contains(&j) { delta[j].0 += ux * m; delta[j].1 += uy * m; }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -484,64 +549,223 @@ fn auto_place(payload: &str) -> PyResult<String> {
     };
 
     // Phase 1 : force-directed (positions), avec séparation intercalée pour
-    // désenchevêtrer les amas formés par l'attraction.
+    // désenchetrer les amas formés par l'attraction. Les forces de chaque composant
+    // sont calculées en parallèle (std::thread::scope, sans dépendance externe) à
+    // partir d'un snapshot des positions (Jacobi), puis appliquées séquentiellement.
     let every = (p.iterations / 10).max(1);
+    let nthreads = std::thread::available_parallelism().map(|v| v.get()).unwrap_or(1).min(8);
+    let r_rep = 20.0;
+    let cell_rep = (r_rep + max_dim + 2.0 * p.clearance).max(8.0);
+    let chunk = (n + nthreads - 1) / nthreads;
     for it in 0..p.iterations {
         let temp = (1.0 - it as f64 / p.iterations as f64).max(0.05);
-        let mut moved = false;
-        for i in 0..n {
-            if fixed.contains(&i) { continue; }
-            let (x, y) = pos[i];
-            let (mut fx, mut fy) = (0.0, 0.0);
-            let nb = &p.neighbors[i];
-            if !nb.is_empty() {
-                let nx = nb.iter().map(|&j| pos[j].0).sum::<f64>() / nb.len() as f64;
-                let ny = nb.iter().map(|&j| pos[j].1).sum::<f64>() / nb.len() as f64;
-                fx += (nx - x) * 0.15;
-                fy += (ny - y) * 0.15;
+        let pos_snap = pos.clone();
+        let rots_snap = rots.clone();
+        let hash = build_hash(&pos_snap, cell_rep);
+        let deltas: Vec<(f64, f64)> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..nthreads).map(|t| {
+                let lo = (t * chunk).min(n);
+                let hi = ((t + 1) * chunk).min(n);
+                let fixed_ref = &fixed;
+                let p_ref = &p;
+                let pos_ref = &pos_snap;
+                let rots_ref = &rots_snap;
+                let hash_ref = &hash;
+                s.spawn(move || {
+                    let fixed = fixed_ref;
+                    let p = p_ref;
+                    let pos_snap = pos_ref;
+                    let rots_snap = rots_ref;
+                    let hash = hash_ref;
+                    let mut out = vec![(0.0f64, 0.0f64); hi - lo];
+                    for i in lo..hi {
+                        if fixed.contains(&i) { continue; }
+                        let (x, y) = pos_snap[i];
+                        let (mut fx, mut fy) = (0.0, 0.0);
+                        let nb = &p.neighbors[i];
+                        if !nb.is_empty() {
+                            let nx = nb.iter().map(|&j| pos_snap[j].0).sum::<f64>() / nb.len() as f64;
+                            let ny = nb.iter().map(|&j| pos_snap[j].1).sum::<f64>() / nb.len() as f64;
+                            fx += (nx - x) * 0.15;
+                            fy += (ny - y) * 0.15;
+                        }
+                        // composants partageant un rail d'alim : regroupés pour se servir du plan
+                        let pn = p.power_neighbors.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
+                        if !pn.is_empty() {
+                            let nx = pn.iter().map(|&j| pos_snap[j].0).sum::<f64>() / pn.len() as f64;
+                            let ny = pn.iter().map(|&j| pos_snap[j].1).sum::<f64>() / pn.len() as f64;
+                            fx += (nx - x) * 0.30;
+                            fy += (ny - y) * 0.30;
+                        }
+                        // paires `near` (règles utilisateur) : attraction forte, mais jamais au
+                        // point de provoquer un recouvrement avec le partenaire (sinon un composant
+                        // fixé sur le bord, ex. connecteur, se fait attirer dans le composant `near`)
+                        let nn = p.near_neighbors.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
+                        if !nn.is_empty() {
+                            let (wa, ha) = p.sizes[i];
+                            let free: Vec<usize> = nn.iter().copied().filter(|&j| {
+                                let (wb, hb) = p.sizes[j];
+                                obb_mtv(x, y, wa + 2.0 * p.clearance, ha + 2.0 * p.clearance, rots_snap[i],
+                                        pos_snap[j].0, pos_snap[j].1, wb + 2.0 * p.clearance, hb + 2.0 * p.clearance, rots_snap[j]).is_none()
+                            }).collect();
+                            if !free.is_empty() {
+                                let nx = free.iter().map(|&j| pos_snap[j].0).sum::<f64>() / free.len() as f64;
+                                let ny = free.iter().map(|&j| pos_snap[j].1).sum::<f64>() / free.len() as f64;
+                                fx += (nx - x) * 1.5;
+                                fy += (ny - y) * 1.5;
+                            }
+                        }
+                        // paires voisines uniquement (hash spatial 3x3)
+                        let (wa, ha) = p.sizes[i];
+                        let (cx, cy) = ((x / cell_rep).floor() as i64, (y / cell_rep).floor() as i64);
+                        for ddx in -1..=1i64 {
+                            for ddy in -1..=1i64 {
+                                if let Some(v) = hash.get(&(cx + ddx, cy + ddy)) {
+                                    for &j in v {
+                                        if j == i { continue; }
+                                        let (ox, oy) = pos_snap[j];
+                                        let (wb, hb) = p.sizes[j];
+                                        // répulsion par recouvrement OBB réel (boîtes inflées du clearance)
+                                        if let Some((mx, my)) = obb_mtv(x, y, wa + 2.0 * p.clearance, ha + 2.0 * p.clearance, rots_snap[i],
+                                                                        ox, oy, wb + 2.0 * p.clearance, hb + 2.0 * p.clearance, rots_snap[j]) {
+                                            let l = (mx * mx + my * my).sqrt();
+                                            let (ux, uy) = if l < 1e-9 { (1.0, 0.0) } else { (mx / l, my / l) };
+                                            let push = l * 1.5;
+                                            fx -= ux * push;
+                                            fy -= uy * push;
+                                        }
+                                        // répulsion courte portée entre toutes les paires : sans elle, le nuage
+                                        // se contracte en un seul amas (l'attraction de chaîne ne le répartit pas,
+                                        // surtout sur une forme en anneau où il faut occuper tout le pourtour).
+                                        let dx = x - ox;
+                                        let dy = y - oy;
+                                        let d2 = dx * dx + dy * dy;
+                                        if d2 < r_rep * r_rep && d2 > 1e-9 {
+                                            let d = d2.sqrt();
+                                            let f = 6.0 * (r_rep - d) / r_rep;
+                                            fx += dx / d * f;
+                                            fy += dy / d * f;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        out[i - lo] = (fx, fy);
+                    }
+                    out
+                })
+            }).collect();
+            let mut d = vec![(0.0f64, 0.0f64); n];
+            for (t, h) in handles.into_iter().enumerate() {
+                let out = h.join().unwrap();
+                let lo = (t * chunk).min(n);
+                let hi = ((t + 1) * chunk).min(n);
+                d[lo..hi].copy_from_slice(&out);
             }
-            // composants partageant un rail d'alim : regroupés pour se servir du plan
-            let pn = p.power_neighbors.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
-            if !pn.is_empty() {
-                let nx = pn.iter().map(|&j| pos[j].0).sum::<f64>() / pn.len() as f64;
-                let ny = pn.iter().map(|&j| pos[j].1).sum::<f64>() / pn.len() as f64;
-                fx += (nx - x) * 0.30;
-                fy += (ny - y) * 0.30;
+            d
+        });
+        let old_pos = pos.clone();
+        let new_pos: Vec<(f64, f64)> = std::thread::scope(|s2| {
+            let handles: Vec<_> = (0..nthreads).map(|t| {
+                let lo = (t * chunk).min(n);
+                let hi = ((t + 1) * chunk).min(n);
+                let deltas_ref = &deltas;
+                let old_ref = &old_pos;
+                let fixed_ref = &fixed;
+                let rots_ref = &rots_snap;
+                s2.spawn(move || {
+                    let rots = rots_ref;
+                    let mut out = vec![(0.0f64, 0.0f64); hi - lo];
+                    for i in lo..hi {
+                        if fixed_ref.contains(&i) { out[i - lo] = old_ref[i]; continue; }
+                        let (fx, fy) = deltas_ref[i];
+                        let (x, y) = old_ref[i];
+                        let (nx, ny) = keep_inside(i, x + fx * temp * p.grid * 2.0, y + fy * temp * p.grid * 2.0, rots[i]);
+                        let nx = (nx / p.grid).round() * p.grid;
+                        let ny = (ny / p.grid).round() * p.grid;
+                        let (nx, ny) = keep_inside(i, nx, ny, rots[i]);
+                        out[i - lo] = (nx, ny);
+                    }
+                    out
+                })
+            }).collect();
+            let mut d = vec![(0.0f64, 0.0f64); n];
+            for (t, h) in handles.into_iter().enumerate() {
+                let out = h.join().unwrap();
+                let lo = (t * chunk).min(n);
+                let hi = ((t + 1) * chunk).min(n);
+                d[lo..hi].copy_from_slice(&out);
             }
-            // paires `near` (règles utilisateur) : attraction forte
-            let nn = p.near_neighbors.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
-            if !nn.is_empty() {
-                let nx = nn.iter().map(|&j| pos[j].0).sum::<f64>() / nn.len() as f64;
-                let ny = nn.iter().map(|&j| pos[j].1).sum::<f64>() / nn.len() as f64;
-                fx += (nx - x) * 0.50;
-                fy += (ny - y) * 0.50;
-            }
-            for j in 0..n {
-                if j == i { continue; }
-                let (ox, oy) = pos[j];
-                let (wa, ha) = p.sizes[i];
-                let (wb, hb) = p.sizes[j];
-                // répulsion par recouvrement OBB réel (boîtes inflées du clearance)
-                if let Some((mx, my)) = obb_mtv(x, y, wa + 2.0 * p.clearance, ha + 2.0 * p.clearance, rots[i],
-                                                ox, oy, wb + 2.0 * p.clearance, hb + 2.0 * p.clearance, rots[j]) {
-                    let l = (mx * mx + my * my).sqrt();
-                    let (ux, uy) = if l < 1e-9 { (1.0, 0.0) } else { (mx / l, my / l) };
-                    let push = l * 1.5;
-                    fx -= ux * push;
-                    fy -= uy * push;
-                }
-            }
-            let (nx, ny) = keep_inside(i, x + fx * temp * p.grid * 2.0, y + fy * temp * p.grid * 2.0, rots[i]);
-            let nx = (nx / p.grid).round() * p.grid;
-            let ny = (ny / p.grid).round() * p.grid;
-            let (nx, ny) = keep_inside(i, nx, ny, rots[i]);
-            if (nx, ny) != pos[i] { pos[i] = (nx, ny); moved = true; }
-        }
+            d
+        });
+        let moved = new_pos.iter().zip(old_pos.iter()).any(|(a, b)| a != b);
+        pos = new_pos;
         if it % every == every - 1 {
             separation(&mut pos, &rots);
         }
         if !moved && it > p.iterations / 2 { break; }
     }
+
+    // Phase 2b : réparation déterministe des recouvrements résiduels (ex. composant
+    // `near` attiré du mauvais côté d'un connecteur fixé en bord de carte) : on déplace
+    // chaque composant mobile en conflit vers le point valide le plus proche (anneaux
+    // autour de sa position courante) qui respecte contour, découpes ET clearance.
+    let overlaps_any = |pos: &Vec<(f64, f64)>, rots: &Vec<f64>, i: usize| -> bool {
+        let (wa, ha) = p.sizes[i];
+        (0..n).any(|j| {
+            if j == i { return false; }
+            let (wb, hb) = p.sizes[j];
+            obb_mtv(pos[i].0, pos[i].1, wa + 2.0 * p.clearance, ha + 2.0 * p.clearance, rots[i],
+                    pos[j].0, pos[j].1, wb + 2.0 * p.clearance, hb + 2.0 * p.clearance, rots[j]).is_some()
+        })
+    };
+    let find_free_spot = |i: usize, x: f64, y: f64, rot: f64, pos: &Vec<(f64, f64)>, rots: &Vec<f64>| -> Option<(f64, f64)> {
+        if rect_contains(i, x, y, rot) && !overlaps_any(pos, rots, i) { return Some((x, y)); }
+        let max_r = p.width.hypot(p.height);
+        let mut r = p.grid;
+        while r < max_r {
+            let mut best: Option<(f64, f64, f64)> = None;
+            for k in 0..16 {
+                let a = k as f64 * std::f64::consts::TAU / 16.0;
+                let (cx, cy) = (x + r * a.cos(), y + r * a.sin());
+                if rect_contains(i, cx, cy, rot) {
+                    let mut free = true;
+                    for j in 0..n {
+                        if j == i { continue; }
+                        let (wb, hb) = p.sizes[j];
+                        if obb_mtv(cx, cy, p.sizes[i].0 + 2.0 * p.clearance, p.sizes[i].1 + 2.0 * p.clearance, rot,
+                                  pos[j].0, pos[j].1, wb + 2.0 * p.clearance, hb + 2.0 * p.clearance, rots[j]).is_some() {
+                            free = false;
+                            break;
+                        }
+                    }
+                    if free {
+                        let d2 = (cx - x) * (cx - x) + (cy - y) * (cy - y);
+                        if best.map_or(true, |(bd, _, _)| d2 < bd) { best = Some((d2, cx, cy)); }
+                    }
+                }
+            }
+            if let Some((_, bx, by)) = best { return Some((bx, by)); }
+            r = (r * 1.4).max(r + p.grid); // pas géométrique : ~15 anneaux au lieu de ~450
+        }
+        None
+    };
+    let mut repair_overlaps = |pos: &mut Vec<(f64, f64)>, rots: &Vec<f64>| {
+        for _ in 0..10 {
+            let mut any = false;
+            for i in 0..n {
+                if fixed.contains(&i) { continue; }
+                if overlaps_any(pos, rots, i) {
+                    if let Some((fx, fy)) = find_free_spot(i, pos[i].0, pos[i].1, rots[i], pos, rots) {
+                        pos[i] = (fx, fy);
+                        any = true;
+                    }
+                }
+            }
+            if !any { break; }
+        }
+    };
+    repair_overlaps(&mut pos, &rots);
 
     // Phase 3 : affinage de la rotation (angles quelconques, pas de 15°), 2 passes.
     for _ in 0..2 {
@@ -573,6 +797,7 @@ fn auto_place(payload: &str) -> PyResult<String> {
         separation(&mut pos, &rots);
     }
     separation(&mut pos, &rots);
+    repair_overlaps(&mut pos, &rots);
 
     Ok(serde_json::to_string(&PlaceOut { pos, rots }).unwrap())
 }
