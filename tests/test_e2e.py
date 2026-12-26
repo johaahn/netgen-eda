@@ -485,3 +485,90 @@ class TestExoticE2E(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPlanesE2E(unittest.TestCase):
+    """E2E des scénarios exigés §9 (plans MCU/ADC et isolation USB) : routage ->
+    DRC clean -> Gerber + drill.drl -> re-parse des livrables."""
+
+    def _mcu_board(self):
+        state = BoardState()
+        state.set_board(60, 40, layers=2, ipc_class="2")
+        state.add_plane("AGND", "GND", layer="bottom")
+        state.add_plane("VDD", "VDD", layer="top", region={"x0": 0, "y0": 20, "x1": 29.5, "y1": 40})
+        state.add_plane("VDDA", "VDDA", layer="top", region={"x0": 30.5, "y0": 20, "x1": 60, "y1": 40},
+                        clearance_mm=0.5)
+        mcu = {"w_mm": 10, "h_mm": 10, "pads": [
+            {"net": "VDD", "x": -3, "y": -3, "size_mm": 1.0},
+            {"net": "VDDA", "x": 3, "y": -3, "size_mm": 1.0},
+            {"net": "GND", "x": 0, "y": 3, "size_mm": 1.0},
+        ]}
+        state.place("U1", 28, 30, layer="top", footprint=mcu)
+        sig = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": "SIG", "x": -2, "y": 0, "size_mm": 1.0},
+            {"net": "SIG", "x": 2, "y": 0, "size_mm": 1.0},
+        ]}
+        state.place("R1", 10, 10, footprint=sig)
+        state.place("R2", 50, 10, footprint=sig)
+        state.route_net("GND", vias=[{"x": 28, "y": 33, "drill_mm": 0.3, "pad_mm": 0.6}])
+        return state
+
+    def test_mcu_planes_full_pipeline(self):
+        state = self._mcu_board()
+        self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
+        state.waive("plane_via_clearance")  # via GND sous plan VDD : anti-pad géré par le DRC
+        violations = run_drc(state, expected_nets=["SIG", "VDD", "VDDA", "GND"])
+        self.assertEqual(violations, [], f"DRC: {violations}")
+        with tempfile.TemporaryDirectory() as d:
+            files = write_gerber(state, d, check=True)
+            self.assertEqual(len(files), 4)
+            top = open(os.path.join(d, "F.Cu.gbr"), encoding="utf-8").read()
+            bottom = open(os.path.join(d, "B.Cu.gbr"), encoding="utf-8").read()
+            self.assertIn("G36*", top)     # plans VDD/VDDA en régions sur F.Cu
+            self.assertIn("G36*", bottom)  # plan AGND sur B.Cu
+            drill = open(os.path.join(d, "drill.drl"), encoding="utf-8").read()
+            self.assertIn(";TYPE=PLATED", drill)   # via GND métallisé
+            self.assertIn("C0.300", drill)
+            # continuité du net SIG relue depuis le cuivre exporté
+            tp = parse_gerber(os.path.join(d, "F.Cu.gbr"))
+            bp = parse_gerber(os.path.join(d, "B.Cu.gbr"))
+            vias = {(round(v["x"], 6), round(v["y"], 6)) for v in state.data["routing"]["nets"]["GND"]["vias"]}
+            uf, top_p, _bottom_p = gerber_connectivity(tp, bp, vias)
+            from netgen_eda.board.drc import _pad_positions
+            nodes = []
+            for ref in ("R1", "R2"):
+                for pad in _pad_positions(ref, state.data["placement"][ref]):
+                    if pad["net"] != "SIG":
+                        continue
+                    hit = next((("top", "f", i) for i, (x, y, _d) in enumerate(top_p[1])
+                                if abs(x - pad["x"]) < 1e-4 and abs(y - pad["y"]) < 1e-4), None)
+                    self.assertIsNotNone(hit)
+                    nodes.append(uf.find(hit))
+            self.assertEqual(len(set(nodes)), 1, "SIG non connecté dans le Gerber")
+
+    def test_usb_isolation_full_pipeline(self):
+        state = BoardState()
+        state.set_board(60, 40, layers=2, ipc_class="2")
+        state.add_plane("GND", "GND", layer="bottom", region={"x0": 0, "y0": 0, "x1": 28, "y1": 40})
+        state.add_plane("GND_ISO", "GND_ISO", layer="bottom",
+                        region={"x0": 32, "y0": 0, "x1": 60, "y1": 40}, clearance_mm=3.0)
+        adum = {"w_mm": 8, "h_mm": 6, "pads": [
+            {"net": "GND", "x": -3, "y": -2, "size_mm": 1.0},
+            {"net": "GND_ISO", "x": 3, "y": -2, "size_mm": 1.0},
+            {"net": "VDD", "x": -3, "y": 2, "size_mm": 1.0},
+            {"net": "VDD_ISO", "x": 3, "y": 2, "size_mm": 1.0},
+        ]}
+        state.place("U1", 30, 20, layer="top", footprint=adum)
+        violations = run_drc(state)
+        self.assertFalse(any(v.rule == "plane_overlap" for v in violations), f"DRC: {violations}")
+        with tempfile.TemporaryDirectory() as d:
+            write_gerber(state, d, check=False)
+            bottom = open(os.path.join(d, "B.Cu.gbr"), encoding="utf-8").read()
+            # les deux plans de masse (partitions isolées) sont tracés en régions
+            self.assertGreaterEqual(bottom.count("G36*"), 2)
+            self.assertIn("X28000000", bottom)
+            self.assertIn("X32000000", bottom)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -40,17 +40,16 @@ def _plane_draws(state, apertures, layer):
     """Dessine les plans de `layer` : région en polarité dark, anti-pads
     (zones de clearance) en polarité clear -> vrais trous dans le cuivre."""
     from .drc import layer_index, layer_order, sync_plane_antipads
+    from .planes import region_of
     sync_plane_antipads(state)
     body = []
     order = layer_order(state)
+    board = state.data["board"]
     for pname in sorted(state.data["planes"]):
         plane = state.data["planes"][pname]
         if plane["layer"] != layer:
             continue
-        region = plane.get("region")
-        if not region:
-            continue
-        x0, y0, x1, y1 = region["x0"], region["y0"], region["x1"], region["y1"]
+        x0, y0, x1, y1 = region_of(plane, board)
         body.append("%LPD*%")
         body.append("G36*")
         body.append(f"X{_coord(x0)}Y{_coord(y0)}D02*")
