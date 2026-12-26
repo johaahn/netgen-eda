@@ -97,6 +97,11 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
   grille au pitch/2. `board.grid_mm` (DRC d'alignement des pads) n'est pas
   modifiée. Sans ce plafond, 100x55 mm à 0.001 mm = 5,5 G cellules x 4 o = 22 Go
   -> OOM. Côté Rust, `prefill_grid` refuse proprement au-delà de 256 M cellules.
+- **Obstacles couche-propres** : un boîtier de composant ne bloque que sa propre
+  couche (top/bottom) dans la grille A*, et un pad SMD ne bloque que sa couche ;
+  seuls les pads PTH (`drill_mm`) bloquent toutes les couches (trou métallisé).
+  Avant, les boîtiers bloquaient toutes les couches : un mur de boîtiers rendait
+  toute route interne impossible. Les keep-out restent multi-couches.
 - **Escape routing (fanout dogbone)** : si la route directe pad→pad échoue,
   `connect_net` tente un fanout automatique : courte piste depuis le pad dans la
   direction opposée au centre du composant, via placée dans l'interstice

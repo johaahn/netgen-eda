@@ -61,15 +61,26 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
                             pad_pts.append([pad["x"], pad["y"], pr, li])
                     else:
                         pad_pts.append([pad["x"], pad["y"], pr, L(pad["layer"])])
-    boxes = []
+    boxes = []          # keep-out uniquement : bloque TOUTES les couches
+    comp_boxes = []     # boîtiers composants : ne bloquent QUE leur propre couche
     unblock_boxes = []
     for ref, entry in state.data["placement"].items():
+        b = list(_bbox(entry))
         if ref in target_pads:
-            unblock_boxes.append(list(_bbox(entry)))  # débloquées côté Rust (dans la base)
+            unblock_boxes.append(b)  # débloquées côté Rust (dans la base)
         else:
-            boxes.append(list(_bbox(entry)))
+            comp_boxes.append(b + [L(entry.get("layer", "top"))])
     for zone in state.data["constraints"]["keep_out"] + state.data["constraints"].get("routing_keep_out", []):
         boxes.append([zone["x0"], zone["y0"], zone["x1"], zone["y1"]])
+    # pads de TOUS les composants avec masque de couches : SMD -> sa couche, PTH -> toutes
+    pad_layers = []
+    _nid_all = state.data.setdefault("_net_ids", {})
+    for ref, entry in state.data["placement"].items():
+        pl = L(entry.get("layer", "top"))
+        for pad in _pad_positions(ref, entry):
+            nid = _nid_all.setdefault(pad["net"], len(_nid_all) + 2)
+            mask = (1 << nl) - 1 if pad.get("drill_mm") else (1 << pl)
+            pad_layers.append([pad["x"], pad["y"], pad["size_mm"] / 2, nid, mask])
     layer_boxes = []
     for pname, plane in state.data.get("planes", {}).items():
         if net is not None and plane["net"] == net:
@@ -125,6 +136,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
         "width": board["width_mm"], "height": board["height_mm"],
         "grid": grid_mm, "clearance": clearance,
         "boxes": boxes, "layer_boxes": layer_boxes, "segs": segs, "unblock_boxes": unblock_boxes,
+        "comp_boxes": comp_boxes, "pad_layers": pad_layers,
         "vias": vias,
         "n_layers": nl, "layer_names": list(order),
         "pad_pts": pad_pts,
