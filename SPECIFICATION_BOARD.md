@@ -91,6 +91,18 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
   net est plafonnée à `pitch_min(net)/2` (pitch des composants touchés par le net) ;
   la fenêtre de recherche A* est la bbox du net + marge (les obstacles hors fenêtre
   sont ignorés, la grille est allouée en un seul buffer plat pour toutes les couches).
+- **Escape routing (fanout dogbone)** : si la route directe pad→pad échoue,
+  `connect_net` tente un fanout automatique : courte piste depuis le pad dans la
+  direction opposée au centre du composant, via placée dans l'interstice
+  (distances 0,75–4 mm, 12 directions, couches médianes hors plans), puis route
+  de la via vers la cible. Option `fanout=False` dans `route_all(...)` pour
+  désactiver. Comme dans le projet KiCad amont (antmicro/jetson-nano-baseboard) :
+  pas de via-in-pad sur les connecteurs SMD — fanout sur la couche externe puis
+  vias traversantes entre les pads.
+- **Pads traversants multi-couches (option)** : `route_all(...,
+  pth_multilayer=True)` débloque les pads avec `drill_mm` (PTH) sur toutes les
+  couches cuivre — le trou métallisé connecte toutes les couches. Par défaut
+  `False` (comportement strict : un pad n'existe que sur sa couche).
 - **LLM** : `BoardAgent` (LangChain optionnel via `default_llm`, tout callable
   accepté) boucle prompt → patch JSON → `apply_patch` → DRC par étage
   (`run_stage("placement"|"routing")`), checkpoint auto si DRC clean.

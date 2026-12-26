@@ -516,6 +516,57 @@ class TestNetClassRules(unittest.TestCase):
         self.assertEqual(state.data["rules"]["custom_rules"], [])
 
 
+class TestFanoutEscapeRouting(unittest.TestCase):
+    """Escape routing : fanout dogbone pad -> via -> cible, et option pth_multilayer."""
+
+    def _dense_conn_state(self, layers=4):
+        state = make_state(width_mm=40, height_mm=20, layers=layers)
+        pads1 = [{"number": str(i + 1), "net": "N0" if i == 0 else "X",
+                  "x": i * 0.5, "y": 0, "size_mm": 0.4} for i in range(8)]
+        state.place("J1", 5, 10, footprint={"w_mm": 4, "h_mm": 2, "pads": pads1})
+        state.place("J2", 35, 10, footprint={"w_mm": 2, "h_mm": 1,
+                   "pads": [{"number": "1", "net": "N0", "x": 0, "y": 0, "size_mm": 1.0}]})
+        return state
+
+    def test_fanout_dogbone_places_via(self):
+        from netgen_eda.board.router import _fanout_route
+        state = self._dense_conn_state()
+        a = {"ref": "J1", "x": 5.0, "y": 10.0, "layer": "top"}
+        b = {"ref": "J2", "x": 35.0, "y": 10.0, "layer": "top"}
+        ok = _fanout_route(state, a, b, "N0", 0.25, False, 3.0, None, 200000, 800, False)
+        self.assertTrue(ok, "fanout dogbone devrait connecter pad -> via -> cible")
+        vias = state.data["routing"]["nets"]["N0"].get("vias", [])
+        self.assertTrue(vias, "le fanout doit poser au moins une via")
+        # la via est proche du pad de départ (dans l'interstice), pas au milieu du trajet
+        d = min((v["x"] - a["x"]) ** 2 + (v["y"] - a["y"]) ** 2 for v in vias) ** 0.5
+        self.assertLess(d, 5.0)
+
+    def test_fanout_disabled_by_rule(self):
+        from netgen_eda.board import connect_net
+        state = self._dense_conn_state()
+        state.data.setdefault("rules", {})["fanout"] = False
+        # pas de fanout : le filet reste routable en direct ici, on vérifie juste
+        # que l'option est lue sans erreur et route
+        self.assertTrue(connect_net(state, "N0", grid_mm=0.25, max_attempts=2,
+                                    time_budget_ms=500, fanout=False))
+
+    def test_pth_multilayer_option(self):
+        from netgen_eda.board.router import astar_route
+        state = make_state(width_mm=40, height_mm=20, layers=4)
+        # pad traversant (drill) sur L1
+        fp = {"w_mm": 2, "h_mm": 2, "pads": [
+            {"number": "1", "net": "SIG", "x": 0, "y": 0, "size_mm": 1.0, "drill_mm": 0.4}]}
+        state.place("J1", 10, 10, footprint=fp)
+        state.place("R1", 30, 10, footprint={"w_mm": 2, "h_mm": 1,
+                   "pads": [{"number": "1", "net": "SIG", "x": 0, "y": 0, "size_mm": 1.0}]})
+        # arrivée sur une couche interne : sans l'option, le pad n'est débloqué
+        # que sur L1 -> pas de chemin direct depuis L3 ; avec l'option, via-in-pad
+        r = astar_route(state, (10, 10), (30, 10), net="SIG", layer="L3",
+                        goal_layer="L1", grid_mm=0.25, allow_via=True,
+                        pth_multilayer=True)
+        self.assertIsNotNone(r, "pth_multilayer doit permettre d'atteindre le pad PTH depuis L3")
+
+
 class TestRoutingScenarios(unittest.TestCase):
     """Petits scénarios de routage bout-en-bout."""
 

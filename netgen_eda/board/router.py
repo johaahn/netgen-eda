@@ -25,7 +25,8 @@ ROUTE_STATS = {"calls": 0, "timeouts": 0, "failures": 0, "ms_total": 0.0, "per_n
 
 def astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid_mm=0.1,
                 allow_via=True, via_cost=5.0, max_expansions=200000,
-                soft=False, penalty=3.0, history=None, time_budget_ms=2000):
+                soft=False, penalty=3.0, history=None, time_budget_ms=2000,
+                pth_multilayer=False):
     """Route A* (Rust) entre deux points. Retourne {"segments", "vias"} ou None.
     soft=True : les pistes des autres nets ne bloquent pas, elles coutent
     `penalty` de plus (congestion négociée PathFinder) ; `history` est une
@@ -35,7 +36,8 @@ def astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid
                          allow_via=allow_via, via_cost=via_cost,
                          max_expansions=max_expansions * 10,
                          soft=soft, penalty=penalty, history=history,
-                         time_budget_ms=time_budget_ms, goal_layer=goal_layer)
+                         time_budget_ms=time_budget_ms, goal_layer=goal_layer,
+                         pth_multilayer=pth_multilayer)
     dt = (_time.perf_counter() - t0) * 1000.0
     ROUTE_STATS["calls"] += 1
     ROUTE_STATS["ms_total"] += dt
@@ -96,8 +98,77 @@ def _pad_components(state, net, pads):
     return [uf.find(f"p{k}") for k in range(len(pads))]
 
 
+def _fanout_target_layers(state, net, pad_layer):
+    """Couches candidates pour la via de fanout : ni la couche du pad, ni les
+    plans servant d'autres nets. Couches médianes d'abord."""
+    from .drc import layer_order, layer_index
+    order = layer_order(state)
+    plane_layers = set()
+    for plane in state.data.get("planes", {}).values():
+        if plane.get("net") != net:
+            ln = plane.get("layer", "bottom")
+            if ln in order:
+                plane_layers.add(layer_index(state, ln))
+    skip = layer_index(state, pad_layer)
+    targets = [i for i in range(len(order)) if i != skip and i not in plane_layers]
+    targets.sort(key=lambda i: (abs(i - (len(order) - 1) / 2), i))
+    return order, targets
+
+
+def _fanout_route(state, a, b, net, grid_mm, soft, penalty, history,
+                  max_expansions, time_budget_ms, pth_multilayer, max_tries=48):
+    """Fanout dogbone (escape routing) : pad a -> via placée dans l'interstice,
+    direction opposee au centre du composant -> pad b. Retourne True si connecte."""
+    order, targets = _fanout_target_layers(state, net, a["layer"])
+    if not targets:
+        return False
+    entry = state.data["placement"].get(a["ref"])
+    if entry is None:
+        return False
+    comp_pads = _pad_positions(a["ref"], entry)
+    if len(comp_pads) >= 2:
+        cx = sum(p["x"] for p in comp_pads) / len(comp_pads)
+        cy = sum(p["y"] for p in comp_pads) / len(comp_pads)
+    else:
+        cx, cy = a["x"], a["y"]
+    base = math.atan2(a["y"] - cy, a["x"] - cx)
+    tries = 0
+    for dist in (0.75, 0.9, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 3.5, 4.0):
+        for dang in (0, 20, -20, 40, -40, 60, -60, 90, -90, 135, -135, 180):
+            ang = math.radians(dang) + base
+            vx = round((a["x"] + dist * math.cos(ang)) / grid_mm) * grid_mm
+            vy = round((a["y"] + dist * math.sin(ang)) / grid_mm) * grid_mm
+            for t in targets[:3]:
+                tries += 1
+                if tries > max_tries:
+                    return False
+                r1 = astar_route(state, (a["x"], a["y"]), (vx, vy), net=net,
+                                 layer=a["layer"], goal_layer=order[t], grid_mm=grid_mm,
+                                 allow_via=True, via_cost=8.0, soft=soft, penalty=penalty,
+                                 history=history, max_expansions=max_expansions,
+                                 time_budget_ms=time_budget_ms, pth_multilayer=pth_multilayer)
+                if r1 is None:
+                    continue
+                for seg in r1["segments"]:
+                    state.add_segment(net, seg)
+                for via in r1["vias"]:
+                    state.add_via(net, via)
+                r2 = astar_route(state, (vx, vy), (b["x"], b["y"]), net=net,
+                                 layer=order[t], goal_layer=b["layer"], grid_mm=grid_mm,
+                                 allow_via=True, soft=soft, penalty=penalty, history=history,
+                                 max_expansions=max_expansions, time_budget_ms=time_budget_ms,
+                                 pth_multilayer=pth_multilayer)
+                if r2 is not None:
+                    for seg in r2["segments"]:
+                        state.add_segment(net, seg)
+                    for via in r2["vias"]:
+                        state.add_via(net, via)
+                    return True
+    return False
+
+
 def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3.0, history=None,
-                max_expansions=200000, time_budget_ms=2000):
+                max_expansions=200000, time_budget_ms=2000, fanout=None, pth_multilayer=None):
     """Connecte entre eux tous les pads d'un net (A* Rust + vias), journalisé.
 
     La grille effective est plafonnée à la moitié du plus petit pitch de pads
@@ -113,6 +184,11 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
     pads.sort(key=lambda p: (p["ref"], p["x"], p["y"]))
     if len(pads) < 2:
         return True
+    rules = state.data.get("rules", {})
+    if fanout is None:
+        fanout = rules.get("fanout", True)
+    if pth_multilayer is None:
+        pth_multilayer = rules.get("pth_multilayer", False)
 
     components = lambda: _pad_components(state, net, pads)
 
@@ -133,7 +209,15 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
                                     net=net, layer=a["layer"], goal_layer=b["layer"], grid_mm=g,
                                     soft=soft, penalty=penalty, history=history,
                                     max_expansions=max_expansions,
-                                    time_budget_ms=time_budget_ms)
+                                    time_budget_ms=time_budget_ms,
+                                    pth_multilayer=pth_multilayer)
+                if result is None and fanout and not soft:
+                    # escape routing : pad -> via dans l'interstice -> cible
+                    if (_fanout_route(state, a, b, net, g, soft, penalty, history,
+                                      max_expansions, time_budget_ms, pth_multilayer)
+                            or _fanout_route(state, b, a, net, g, soft, penalty, history,
+                                             max_expansions, time_budget_ms, pth_multilayer)):
+                        result = {"segments": [], "vias": []}  # marqué routé
                 if result is not None:
                     break
             if result is None:

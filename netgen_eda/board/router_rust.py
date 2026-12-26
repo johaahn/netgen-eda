@@ -33,7 +33,8 @@ except ImportError:
         HAS_RUST = False
 
 
-def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, history=None):
+def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, history=None,
+                       pth_multilayer=False):
     """Payload commun (board, grille, obstacles statiques via prefill) pour un ou N nets."""
     from .drc import _bbox, _pad_positions, class_rules, clearance_between, ipc_rules, layer_order, via_span
     from .planes import region_of
@@ -52,8 +53,14 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
             for pad in _pad_positions(ref, entry):
                 if pad["net"] == net:
                     target_pads.add(ref)
-                    pad_pts.append([pad["x"], pad["y"], pad["size_mm"] / 2 + clearance + 2 * grid_mm,
-                                    L(pad["layer"])])
+                    pr = pad["size_mm"] / 2 + clearance + 2 * grid_mm
+                    if pth_multilayer and pad.get("drill_mm"):
+                        # pad traversant : le trou métallisé connecte toutes les
+                        # couches cuivre -> pad déblocable sur chaque couche
+                        for li in range(nl):
+                            pad_pts.append([pad["x"], pad["y"], pr, li])
+                    else:
+                        pad_pts.append([pad["x"], pad["y"], pr, L(pad["layer"])])
     boxes = []
     unblock_boxes = []
     for ref, entry in state.data["placement"].items():
@@ -133,14 +140,16 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
 
 def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid_mm=0.1,
                      allow_via=True, via_cost=5.0, max_expansions=2000000,
-                     soft=False, penalty=3.0, history=None, time_budget_ms=2000):
+                     soft=False, penalty=3.0, history=None, time_budget_ms=2000,
+                     pth_multilayer=False):
     """A* en Rust. Retourne {"segments": [...], "vias": [...]} ou None."""
     if not HAS_RUST:
         return None
     from .drc import class_rules, ipc_rules
     rules = ipc_rules(state.data["board"].get("ipc_class", "2"))
     payload, L, nl = build_base_payload(state, net=net, grid_mm=grid_mm, soft=soft,
-                                        penalty=penalty, history=history)
+                                        penalty=penalty, history=history,
+                                        pth_multilayer=pth_multilayer)
     payload["start"] = list(start)
     payload["goal"] = list(goal)
     payload["start_layer"] = L(layer)
