@@ -755,6 +755,31 @@ def run_drc(state, expected_nets=None):
                     )
                 )
 
+    # alignement des pads sur la grille commune (board.grid_mm, défaut 0.05 mm) :
+    # avec des rotations en multiples de 90° et des centres snappés sur la grille de
+    # placement, les pads ne sont sur la grille que si leurs offsets d'empreinte le
+    # sont aussi — sinon le routeur peut manquer les centres de pads
+    grid = float(board.get("grid_mm", 0.05))
+    if grid > 0:
+        for ref in sorted(placement):
+            for pad in _pad_positions(ref, placement[ref]):
+                for coord in (pad["x"], pad["y"]):
+                    if abs(coord / grid - round(coord / grid)) > 1e-6:
+                        violations.append(
+                            Violation(
+                                type="grid_alignment",
+                                severity="warning",
+                                message=(f"pad de {ref} hors grille {grid} mm "
+                                         f"(coord {coord:.4f} mm) — pas d'empreinte "
+                                         f"compatible ou rotation non multiple de 90°"),
+                                rule="pad_grid_alignment",
+                                ref=ref,
+                                x=pad["x"],
+                                y=pad["y"],
+                            )
+                        )
+                        break
+
     # routage : largeur, contour, vias, clearance inter-nets
     nets = state.data["routing"]["nets"]
     segs_by_net = {}

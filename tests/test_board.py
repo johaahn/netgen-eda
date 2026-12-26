@@ -2038,3 +2038,23 @@ class TestSvgLogo(unittest.TestCase):
         state.add_logo(tri_hit, 7.0, 9.0)
         v = run_drc(state)
         self.assertTrue(any(x.rule == "silk_on_pad" and x.severity == "warning" for x in v))
+
+
+class TestPadGridAlignment(unittest.TestCase):
+    def test_pad_off_grid_warns_and_aligned_ok(self):
+        state = make_state(width_mm=100, height_mm=80)
+        state.data["board"]["grid_mm"] = 0.1
+        fp_ok = {"w_mm": 4, "h_mm": 2, "pads": [{"net": "A", "x": -0.5, "y": 0, "size_mm": 0.4},
+                                                 {"net": "B", "x": 0.5, "y": 0, "size_mm": 0.4}]}
+        state.place("R1", 10.0, 10.0, rot=0, footprint=fp_ok)
+        self.assertEqual([v for v in run_drc(state) if v.rule == "pad_grid_alignment"], [])
+        # pad décalé de 0.05 mm (pas un multiple de 0.1) -> warning
+        fp_off = {"w_mm": 4, "h_mm": 2, "pads": [{"net": "A", "x": -0.55, "y": 0, "size_mm": 0.4}]}
+        state.place("R2", 20.0, 10.0, rot=0, footprint=fp_off)
+        viol = [v for v in run_drc(state) if v.rule == "pad_grid_alignment"]
+        self.assertEqual(len(viol), 1)
+        self.assertEqual(viol[0].ref, "R2")
+        self.assertEqual(viol[0].severity, "warning")
+        # rotation 90° : les offsets restent sur la grille si le centre y est
+        state.place("R3", 30.5, 10.5, rot=90, footprint=fp_ok)
+        self.assertEqual([v for v in run_drc(state) if v.rule == "pad_grid_alignment" and v.ref == "R3"], [])

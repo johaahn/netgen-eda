@@ -497,6 +497,9 @@ class BoardState:
         (x, y), normal = outline_point_at(self.data["board"], t=t, cutout=cutout)
         if rot is None:
             rot = normal
+        # rotations en multiples de 90° uniquement : les pads restent alignés
+        # sur la grille commune (pas de rotation quelconque)
+        rot = round(float(rot) / 90.0) * 90.0
         r = math.radians(normal)
         return self.preplace(ref, x + offset_mm * math.cos(r), y + offset_mm * math.sin(r),
                              rot=rot, layer=layer, footprint=footprint, on_edge=True)

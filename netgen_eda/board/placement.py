@@ -140,11 +140,11 @@ def auto_place(state, schematic, footprints=None, grid_mm=0.5, iterations=300,
 
     `footprints` : {designator: {"w_mm","h_mm", ...}} ; défaut 2x2 mm.
     `init_positions` : {designator: (x, y) ou (x, y, rot)} positions de départ figées.
-    La rotation n'est pas limitée aux pas de 90° : les boîtes tournées (OBB) sont
-    gérées en collision (SAT) et chaque composant non fixé optimise son angle par
-    pas de 15°. Si `board.outline` est défini (forme complexe), les composants sont
-    maintenus dans le contour (hors `cutouts`) et la spirale de départ part du
-    centroïde du polygone.
+    Les rotations sont des multiples de 90° uniquement : les pads restent ainsi
+    alignés sur la grille commune (les boîtes tournées sont gérées en collision
+    OBB/SAT et chaque composant non fixé optimise son angle par pas de 90°). Si
+    `board.outline` est défini (forme complexe), les composants sont maintenus
+    dans le contour (hors `cutouts`) et le treillis de départ couvre la carte.
     """
     board = state.data["board"]
     w_board, h_board = float(board["width_mm"]), float(board["height_mm"])

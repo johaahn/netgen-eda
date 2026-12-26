@@ -121,7 +121,7 @@ def rust_astar_route(state, start, goal, net=None, layer="top", grid_mm=0.1,
     wpts = [start, goal] + [[p[0], p[1]] for p in pad_pts]
     xs = [p[0] for p in wpts]
     ys = [p[1] for p in wpts]
-    m = max(10.0, 0.3 * max(max(xs) - min(xs), max(ys) - min(ys)))
+    m = max(20.0, 0.5 * max(max(xs) - min(xs), max(ys) - min(ys)))
     payload["window"] = [max(0.0, min(xs) - m), max(0.0, min(ys) - m),
                         min(float(board["width_mm"]), max(xs) + m),
                         min(float(board["height_mm"]), max(ys) + m)]

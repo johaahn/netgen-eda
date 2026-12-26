@@ -133,19 +133,29 @@ ng.plane_strategy("4L")   # L1/L4 = signaux, L2 = GND, L3 = rails d'alim
 # ex. LQFP-32 -> 70x4 mm).
 from netgen_eda.board.project import default_footprint_for
 
+GRID_MM = 0.1  # grille commune : la grille de routage s'aligne sur le pas minimum
+
+
 def _fp_with_pads(c, w, h):
-    """Empreinte avec les nets des broches, mais pads ramenés DANS la boîte w×h
-    (sinon les pads dépassent et tombent dans le trou central)."""
+    """Empreinte avec les nets des broches, pads ramenés DANS la boîte w×h.
+
+    Les pads sont fixés par l'empreinte : on ne touche ni leur taille ni leur
+    position relatives. Pour que pads et grille de routage soient alignés sur la
+    grille commune GRID_MM, le pas est arrondi au multiple de GRID_MM ; si le pas
+    résultant est trop fin (< 0.5 mm, couloirs impossibles au clearance), le
+    composant est remplacé par un boîtier plus grand (w élargi) pour retomber
+    sur un pas compatible."""
     fp = dict(default_footprint_for(c))
-    fp["w_mm"], fp["h_mm"] = w, h
     n = len(fp.get("pads", [])) or 1
     pitch = (w - 1.2) / max(n - 1, 1)
+    snapped = max(GRID_MM, round(pitch / GRID_MM) * GRID_MM)
+    if snapped < 0.5:  # pas trop fin -> boîtier plus grand (composant remplacé)
+        snapped = 0.5
+        w = 1.2 + snapped * max(n - 1, 1)
+    fp["w_mm"], fp["h_mm"] = w, h
     for k, pad in enumerate(fp.get("pads", [])):
-        pad["x"] = max(-w / 2 + 0.6, min(w / 2 - 0.6, (k - (n - 1) / 2) * pitch))
+        pad["x"] = (k - (n - 1) / 2) * snapped
         pad["y"] = 0.0
-        # taille de pad réaliste : 0.7 x pitch max, sinon les pads se chevauchent
-        # (size 1.0 sur pitch 0.187) et aucun couloir de sortie n'existe entre les pads
-        pad["size_mm"] = min(float(pad.get("size_mm", 1.0)), max(0.2, 0.7 * pitch))
     return fp
 
 fps = {}
@@ -191,12 +201,12 @@ for net in {p["net"] for p in state.data["planes"].values()}:
 
 # ---------- 3. Routage (chaîne LED d'abord) + vérif + Gerber ----------
 for led in LEDS[:-1]:
-    ng.route(led.DOUT, grid_mm=0.25)
-ng.route(LEDS[0].DIN, grid_mm=0.25)
+    ng.route(led.DOUT, grid_mm=GRID_MM)
+ng.route(LEDS[0].DIN, grid_mm=GRID_MM)
 import time as _t
 from netgen_eda.board.router import ROUTE_STATS
 _t0 = _t.time()
-ng.route_all(grid_mm=0.5, time_budget_ms=500)
+ng.route_all(grid_mm=GRID_MM, time_budget_ms=500)
 print("route_all: %.1fs, appels A*: %d, echecs: %d, ms A* total: %.1fs" % (
     _t.time() - _t0, ROUTE_STATS["calls"], ROUTE_STATS["failures"], ROUTE_STATS["ms_total"] / 1000))
 for _n, _ms in sorted(ROUTE_STATS["per_net_ms"].items(), key=lambda kv: -kv[1])[:8]:

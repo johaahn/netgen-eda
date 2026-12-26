@@ -767,7 +767,7 @@ fn auto_place(payload: &str) -> PyResult<String> {
     };
     repair_overlaps(&mut pos, &rots);
 
-    // Phase 3 : affinage de la rotation (angles quelconques, pas de 15°), 2 passes.
+    // Phase 3 : affinage de la rotation (multiples de 90° seulement, pour garder les pads sur la grille), 2 passes.
     for _ in 0..2 {
         for i in 0..n {
             if fixed.contains(&i) { continue; }
@@ -790,7 +790,7 @@ fn auto_place(payload: &str) -> PyResult<String> {
                 let da = da.min(360.0 - da);
                 cost += 0.01 * da;
                 if cost < best_cost { best_cost = cost; best_rot = a; }
-                a += 15.0;
+                a += 90.0; // rotations en multiples de 90° uniquement : les pads restent alignés sur la grille
             }
             rots[i] = best_rot;
         }
