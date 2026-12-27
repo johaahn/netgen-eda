@@ -1,4 +1,4 @@
-# NetGen-EDA — Spécification d'architecture
+# PCBC — Spécification d'architecture
 
 Génération programmatique de schémas électroniques et de netlists en Python.
 
@@ -150,7 +150,7 @@ Le mapping (empreintes, références fabricant, connecteurs spécifiques) est un
 utilisateur peuvent coexister et être chargées dans le même schéma.
 
 ```
-netgen_eda/                     # LIBRAIRIE LIVRÉE (installable)
+pcbc/                     # LIBRAIRIE LIVRÉE (installable)
 ├── core/
 │   ├── io.py                   #   IOType, IO
 │   ├── net.py                  #   Net
@@ -189,7 +189,7 @@ examples/
 ### 4.1 Chargement de plusieurs bibliothèques utilisateur
 
 ```python
-from netgen_eda.core.library import register_library
+from pcbc.core.library import register_library
 
 register_library("userlib")            # bibliothèque par défaut de l'utilisateur
 register_library("userlib_haute_tension")  # une seconde bibliothèque ; en cas de conflit
@@ -197,7 +197,7 @@ register_library("userlib_haute_tension")  # une seconde bibliothèque ; en cas 
 ```
 
 Dépendances unidirectionnelles : `components` → `core` ; les bibliothèques utilisateur
-→ `netgen_eda`. Le script utilisateur importe le core et enregistre ses bibliothèques,
+→ `pcbc`. Le script utilisateur importe le core et enregistre ses bibliothèques,
 il ne modifie jamais le code livré.
 
 ## 5. Formats de netlist (KiCad, legacy + S-expression)
@@ -286,8 +286,8 @@ Exemple sexpr équivalent (extrait) :
 ## 6. Exemple de script utilisateur
 
 ```python
-from netgen_eda import display, new_schematic, write_netlist
-from netgen_eda.components.ics import MCU_STM32F103
+from pcbc import display, new_schematic, write_netlist
+from pcbc.components.ics import MCU_STM32F103
 from userlib.connectors import Alim2P
 from userlib.parts import Resistor0603_1k
 
@@ -325,7 +325,7 @@ Bibliothèque utilisateur (`examples/userlib/`) :
 Script (`examples/rc_filter_bnc.py`) :
 
 ```python
-from netgen_eda import display, new_schematic, write_netlist
+from pcbc import display, new_schematic, write_netlist
 from userlib.connectors import BNC
 from userlib.parts import Resistor0603_10k, Capacitor0603_100n
 
@@ -384,7 +384,7 @@ Bandes : fc haut ≈ 1/(2π·R1·C1) = 159 Hz, fc bas ≈ 1/(2π·R2·C2) = 10,6
 Script (`examples/filtre_actif_ada4004.py`) :
 
 ```python
-from netgen_eda import display, new_schematic, write_netlist
+from pcbc import display, new_schematic, write_netlist
 from userlib.connectors import Alim2P, BNC
 from userlib.ics import ADA4004_2
 from userlib.parts import Capacitor0603, Resistor0603
@@ -523,7 +523,7 @@ Bibliothèques utilisateur :
 Script (`examples/stm32_led_matrix.py`) :
 
 ```python
-from netgen_eda import display, display_bom, display_power, new_schematic, write_netlist
+from pcbc import display, display_bom, display_power, new_schematic, write_netlist
 from userlib.esd import TVS_2CH
 from userlib.leds import WS2812B
 from userlib.mcu import STM32L053
@@ -657,7 +657,7 @@ Vérifications d'usage (alimentations) :
 
 ## 12. État de carte, historique et DRC géométrique (module `board`)
 
-Le module `netgen_eda.board` gère la **géométrie de la carte** (placement, routage)
+Le module `pcbc.board` gère la **géométrie de la carte** (placement, routage)
 dans un fichier JSON indépendant du script de schéma (`BoardState`), rejouable à
 chaque exécution pour ne reprendre que l'étage courant.
 

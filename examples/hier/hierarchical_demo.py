@@ -11,8 +11,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import netgen_eda as ng
-from netgen_eda import Component, IO, IOType, new_schematic, write_netlist
+import pcbc as ng
+from pcbc import Component, IO, IOType, new_schematic, write_netlist
 from pcbc import design, placement, routing
 
 from power_stage import PowerStage

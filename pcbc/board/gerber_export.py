@@ -19,7 +19,7 @@ def _aperture_number(apertures, shape, *dims):
 
 def _gerber_header(apertures, layer_name, function):
     lines = [
-        "G04 netgen-eda board export*",
+        "G04 pcbc board export*",
         "%MOMM*%",
         "%FSLAX46Y46*%",
         f"%TF.FileFunction,{function}*%",
@@ -283,7 +283,7 @@ def _drill_file(state):
     npth_tools = sorted({d for d, _x, _y in npth_circles} | {w for w, *_ in npth_slots})
     lines = [
         "M48",
-        "; netgen-eda drill file (Excellon, métrique)",
+        "; pcbc drill file (Excellon, métrique)",
         "FMAT,2",
         "METRIC,TZ",
     ]

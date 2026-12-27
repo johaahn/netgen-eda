@@ -1,4 +1,4 @@
-# Spécification — Génération de PCB (module `netgen_eda.board`)
+# Spécification — Génération de PCB (module `pcbc.board`)
 
 Exigences fonctionnelles et de vérification pour la chaîne **schéma → placement →
 routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateur.
@@ -125,7 +125,7 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
   pas de via-in-pad sur les connecteurs SMD — fanout sur la couche externe puis
   vias traversantes entre les pads.
 - **Plafond dur de 60 s sur chaque appel de routage** : `TIME_BUDGET_CAP_MS = 60_000`
-  (`netgen_eda/board/router.py`) — tout `time_budget_ms` demandé est ramené sous ce
+  (`pcbc/board/router.py`) — tout `time_budget_ms` demandé est ramené sous ce
   plafond (`_cap_budget`), dans `astar_route`, `connect_net` et le payload Rust.
   La durée ne résout pas les problèmes de design : un net qui ne passe pas en 60 s
   est un problème de source (obstacles, ordre, escape), pas de budget.
@@ -241,7 +241,7 @@ teardrops, zones avec thermal reliefs, échange Specctra DSN avec routeurs exter
 
 ## 12. Spécification du routage depuis le script de schéma (code minimal)
 
-`netgen_eda.board.project(schematic, "board.json", width_mm=..., height_mm=...)` :
+`pcbc.board.project(schematic, "board.json", width_mm=..., height_mm=...)` :
 `BoardProject` adosse un `BoardState` au schéma courant (nets attendus = nets nommés
 de la netlist, plans auto déduits des `set_power(plan=...)`). Délégation transparente
 vers `BoardState` (`preplace`, `place`, `add_plane`, `add_net_class`, ...) + helpers
@@ -292,7 +292,7 @@ Comme `new_schematic()`/`display()` pour le schéma, la carte a son **contexte c
 courant (dernier créé ; on peut aussi passer le schematic en keyword via `project(sch, ...)`).
 Ensuite, plus de variable : `brd.preplace(...)`, `brd.auto_place(...)`, `brd.route_all()`,
 `brd.check()`, `brd.gerber(...)`, `brd.net_options(...)`... visent la carte courante
-(délégation de `netgen_eda.board` vers `current_board()`).
+(délégation de `pcbc.board` vers `current_board()`).
 
 ## 16. Objets netlist au lieu de strings
 
@@ -304,8 +304,8 @@ avec `{"net": R1.pin1, ...}`. Les nets anonymes sont nommés d'après leur premi
 
 ## 17. Fusion au niveau racine
 
-Plus besoin de `import netgen_eda.board as brd` : le DSL carte est exposé sur
-`netgen_eda` lui-même, avec le même contexte courant que `display()`/`write_netlist()` :
+Plus besoin de `import pcbc.board as brd` : le DSL carte est exposé sur
+`pcbc` lui-même, avec le même contexte courant que `display()`/`write_netlist()` :
 `ng.board(...)`, `ng.preplace(...)`, `ng.auto_place(...)`, `ng.route_all()`,
 `ng.check()`, `ng.gerber(...)`, `ng.net_options(...)` (délégation via `__getattr__`
 vers `current_board()`).
@@ -315,7 +315,7 @@ vers `current_board()`).
 - Sources officielles : `github.com/KiCad/kicad-footprints` (dossiers `*.pretty`)
   et `github.com/KiCad/kicad-symbols` — à cloner en cache local
   (`git clone --depth 1 https://github.com/KiCad/kicad-footprints.git`).
-- `netgen_eda.board.kicad_lib` : parseur s-expr + `load_kicad_mod(path)` ->
+- `pcbc.board.kicad_lib` : parseur s-expr + `load_kicad_mod(path)` ->
   footprint board `{w_mm,h_mm,pads[]}` (pads centrées, encombrement depuis le
   courtyard), `load_kicad_sym_pins(sym_path, name)` -> {numéro: nom de broche},
   `footprint_for_component(lib_dir, "R_0603_1608Metric", {"1": net, "2": net})`

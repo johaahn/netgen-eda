@@ -1,6 +1,6 @@
 """Helpers communs aux scénarios de routage (un fichier par scénario)."""
 
-from netgen_eda.board import BoardState, run_drc
+from pcbc.board import BoardState, run_drc
 
 
 def make_state(w, h, layers=2):

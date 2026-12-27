@@ -19,7 +19,7 @@ Sous-ensemble modélisé (voir orangecrab_upstream_layout.py) :
 Scénario e2e 1 (kicad_drc) : placement + routage extraits tels quels du
 .kicad_pcb amont (coordonnées normalisées à l'origine de grille amont
 134.51, 114.38, Y inversé, rotations snappées aux multiples de 90 deg, pads
-non modifiés) -> DRC netgen seule, aucun routage netgen.
+non modifiés) -> DRC pcbc seule, aucun routage pcbc.
 
 Règles de design prises dans le bloc setup du .kicad_pcb amont :
 trace_clearance 0.0889 mm, segment_width 0.15 mm, via 0.6/0.4 mm.
@@ -38,7 +38,7 @@ from orangecrab_upstream_layout import (ORANGECRAB_BOARD, ORANGECRAB_FPS,
                                         ORANGECRAB_POS, ORANGECRAB_ROUTES,
                                         ORANGECRAB_SUBNETS, ORANGECRAB_ZONES)
 
-from netgen_eda.board import BoardState, run_drc
+from pcbc.board import BoardState, run_drc
 from pcbc import design, placement, routing
 
 # Limites de fabrication RÉELLES du .kicad_pcb amont (bloc setup), pas les défauts
@@ -82,11 +82,11 @@ def orange_placement():
 
 @routing
 def orange_routing():
-    """Étape routage : segments/vias/zones KiCad amont importés -> DRC netgen seule.
+    """Étape routage : segments/vias/zones KiCad amont importés -> DRC pcbc seule.
 
-    La règle propre à netgen `trace_width_grid` (largeur 2N+1 x grille) est levée
+    La règle propre à pcbc `trace_width_grid` (largeur 2N+1 x grille) est levée
     car les largeurs amont (0.089..0.25 mm) ne sont pas des multiples impairs de
-    la grille. Aucun routage netgen : la connectivité est assurée par les
+    la grille. Aucun routage pcbc : la connectivité est assurée par les
     segments/vias amont + les zones cuivre amont (ORANGECRAB_ZONES).
     Retourne (state, violations, (n_seg, n_via)).
     """
@@ -120,7 +120,7 @@ def orange_routing():
 
 
 def scenario_kicad_drc():
-    """Scénario 1 : placement + routage KiCad amont -> DRC netgen seule.
+    """Scénario 1 : placement + routage KiCad amont -> DRC pcbc seule.
 
     Retourne (state, violations, (n_seg, n_via))."""
     orange_design()
@@ -133,7 +133,7 @@ def main():
     errors = [v for v in violations if v.severity == "error"]
     import collections
     print(f"kicad_drc: {n_seg} segments + {n_via} vias importés, "
-          f"{len(errors)} erreur(s) DRC netgen sur {len(ORANGECRAB_SUBNETS)} nets")
+          f"{len(errors)} erreur(s) DRC pcbc sur {len(ORANGECRAB_SUBNETS)} nets")
     for (rule, sev), n in collections.Counter(
             (v.rule, v.severity) for v in violations).most_common(10):
         print(f"  {n:5d}  {rule} ({sev})")

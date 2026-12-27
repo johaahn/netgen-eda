@@ -10,7 +10,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from netgen_eda.board import BoardState, connect_net, run_drc, write_gerber
+from pcbc.board import BoardState, connect_net, run_drc, write_gerber
 
 
 def parse_gerber(path):
@@ -156,7 +156,7 @@ class TestEndToEnd(unittest.TestCase):
             # 1 pad = 1 flash aux bonnes coordonnées sur F.Cu
             flashes_xy = {(round(x, 4), round(y, 4)) for x, y, _ in top[1]}
             for ref, entry in state.data["placement"].items():
-                from netgen_eda.board.drc import _pad_positions
+                from pcbc.board.drc import _pad_positions
                 for pad in _pad_positions(ref, entry):
                     self.assertIn((round(pad["x"], 4), round(pad["y"], 4)), flashes_xy,
                                   f"pad de {ref} ({pad['net']}) absent du Gerber")
@@ -165,7 +165,7 @@ class TestEndToEnd(unittest.TestCase):
             via_coords = {(round(v["x"], 6), round(v["y"], 6))
                           for e in state.data["routing"]["nets"].values() for v in e["vias"]}
             uf, top_p, bottom_p = gerber_connectivity(top, bottom, via_coords)
-            from netgen_eda.board.drc import _pad_positions
+            from pcbc.board.drc import _pad_positions
             for net in nets:
                 pad_nodes = []
                 for ref, entry in state.data["placement"].items():
@@ -232,9 +232,9 @@ class TestExampleScript(unittest.TestCase):
 class TestAutoPlace(unittest.TestCase):
     def test_auto_place_rc_filter(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        from netgen_eda.board import BoardState, run_drc
-        from netgen_eda.board.placement import auto_place
+        from pcbc import new_schematic
+        from pcbc.board import BoardState, run_drc
+        from pcbc.board.placement import auto_place
         from userlib.connectors import BNC
         from userlib.parts import Capacitor0603_100n, Resistor0603_10k
         sch = new_schematic("rc_auto")
@@ -265,7 +265,7 @@ class TestAutoPlace(unittest.TestCase):
 
     def _rc_schematic(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
+        from pcbc import new_schematic
         from userlib.connectors import BNC
         from userlib.parts import Capacitor0603_100n, Resistor0603_10k
         sch = new_schematic("rc_auto")
@@ -277,8 +277,8 @@ class TestAutoPlace(unittest.TestCase):
         return sch
 
     def test_auto_place_l_outline_and_cutout(self):
-        from netgen_eda.board.placement import auto_place
-        from netgen_eda.board.geometry import outline_polygon, point_in_polygon, polygon_centroid
+        from pcbc.board.placement import auto_place
+        from pcbc.board.geometry import outline_polygon, point_in_polygon, polygon_centroid
         sch = self._rc_schematic()
         # carte en L : 60x60 moins le carré haut-droite 30x30
         L = [[0, 0], [60, 0], [60, 30], [30, 30], [30, 60], [0, 60]]
@@ -313,8 +313,8 @@ class TestAutoPlace(unittest.TestCase):
 
     def test_auto_place_arbitrary_rotation(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        from netgen_eda.board.placement import auto_place
+        from pcbc import new_schematic
+        from pcbc.board.placement import auto_place
         from userlib.parts import Resistor0603_10k
         sch = new_schematic("dense")
         rs = [Resistor0603_10k(value="10k") for _ in range(8)]
@@ -358,7 +358,7 @@ class TestRingE2E(unittest.TestCase):
     def _schematic(self):
         # schéma compact : J1 (connecteur de bord) -> R1 -> C1, 3 nets courts
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
+        from pcbc import new_schematic
         from userlib.connectors import BNC
         from userlib.parts import Capacitor0603_100n, Resistor0603_10k
         sch = new_schematic("rc_ring")
@@ -378,8 +378,8 @@ class TestRingE2E(unittest.TestCase):
 
     def test_ring_preplace_edge_place_route_gerber(self):
         import math
-        from netgen_eda.board.geometry import inside_board
-        from netgen_eda.board.placement import auto_place, placement_stats
+        from pcbc.board.geometry import inside_board
+        from pcbc.board.placement import auto_place, placement_stats
         sch, J1, R1, C1 = self._schematic()
         ring, hole = self._ring()
         state = BoardState()
@@ -433,8 +433,8 @@ class TestRingE2E(unittest.TestCase):
         # un plan pleine carte (region=None) sur un anneau épouse le contour :
         # pas de violation plane_outline ; une région rectangulaire explicite
         # qui dépasse est toujours signalée
-        from netgen_eda.board.planes import plane_region_polygon
-        from netgen_eda.board.geometry import outline_polygon
+        from pcbc.board.planes import plane_region_polygon
+        from pcbc.board.geometry import outline_polygon
         ring, hole = self._ring()
         state = BoardState()
         state.set_board(80, 80, layers=2, outline=ring)
@@ -453,7 +453,7 @@ class TestRingE2E(unittest.TestCase):
     def test_check_affiche_stats(self):
         import contextlib
         import io
-        from netgen_eda.board.project import project
+        from pcbc.board.project import project
         sch, J1, R1, C1 = self._schematic()
         ring, hole = self._ring()
         with tempfile.TemporaryDirectory() as d:
@@ -476,10 +476,10 @@ class TestPowerAwarePlacementAndManualReroute(unittest.TestCase):
     def test_manual_reroute_loop(self):
         # boucle : route_all -> DRC -> retouche manuelle (route_net explicite /
         # remove_segment) -> route_all ne reroute que ce qui manque -> DRC clean
-        from netgen_eda.board.project import project
-        from netgen_eda.board.drc import summarize_violations
+        from pcbc.board.project import project
+        from pcbc.board.drc import summarize_violations
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
+        from pcbc import new_schematic
         from userlib.connectors import BNC
         from userlib.parts import Resistor0603_10k
         sch = new_schematic("loop")
@@ -532,11 +532,11 @@ class TestHighCurrentViaE2E(unittest.TestCase):
 
     def test_top_bottom_pads_40a_vias(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        from netgen_eda.board.project import project
-        from netgen_eda.board.drc import (width_for_current_amps, via_current_capacity_a,
+        from pcbc import new_schematic
+        from pcbc.board.project import project
+        from pcbc.board.drc import (width_for_current_amps, via_current_capacity_a,
                                           vias_needed_for_current)
-        from netgen_eda.board.geometry import snap_width_2n1
+        from pcbc.board.geometry import snap_width_2n1
         from userlib.connectors import BNC
         sch = new_schematic("pwr40")
         J1 = BNC(role="input")
@@ -585,8 +585,8 @@ class TestHighCurrentViaE2E(unittest.TestCase):
 class TestNearRule(unittest.TestCase):
     def test_near_drc_and_placer(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        from netgen_eda.board.placement import auto_place
+        from pcbc import new_schematic
+        from pcbc.board.placement import auto_place
         from userlib.parts import Resistor0603_10k
         sch = new_schematic("near")
         R1 = Resistor0603_10k(value="10k"); R2 = Resistor0603_10k(value="10k")
@@ -616,8 +616,8 @@ class TestPlacementGate(unittest.TestCase):
     def test_route_all_refuse_si_placement_en_erreur(self):
         # garde-fou : pas de routage auto si le placement a des erreurs
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        from netgen_eda.board.project import project
+        from pcbc import new_schematic
+        from pcbc.board.project import project
         from userlib.connectors import BNC
         from userlib.parts import Resistor0603_10k
         sch = new_schematic("gate")
@@ -664,9 +664,9 @@ class TestGridPitchRule(unittest.TestCase):
 class TestNetlistObjects(unittest.TestCase):
     def test_objects_instead_of_strings(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        import netgen_eda.board as brd
-        from netgen_eda.board.project import BoardProject
+        from pcbc import new_schematic
+        import pcbc.board as brd
+        from pcbc.board.project import BoardProject
         from userlib.connectors import BNC
         from userlib.parts import Resistor0603_10k
         sch = new_schematic("obj_test")
@@ -701,7 +701,7 @@ class TestTopLevelFusion(unittest.TestCase):
     def test_board_dsl_at_package_root(self):
         import sys
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        import netgen_eda as ng
+        import pcbc as ng
         from userlib.connectors import BNC
         from userlib.parts import Resistor0603_10k
         sch = ng.new_schematic("fusion_test")
@@ -725,9 +725,9 @@ class TestFootprintFromLibrary(unittest.TestCase):
     def test_preplace_loads_footprint_from_kicad_lib(self):
         import os, sys, tempfile
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        import netgen_eda as ng
-        from netgen_eda.board.project import set_kicad_lib_root
-        from netgen_eda.board.kicad_lib import footprint_from_component
+        import pcbc as ng
+        from pcbc.board.project import set_kicad_lib_root
+        from pcbc.board.kicad_lib import footprint_from_component
         from tests.test_board import SAMPLE_KICAD_MOD
         from userlib.parts import Resistor0603_10k
 
@@ -757,8 +757,8 @@ class TestKicadLibGet(unittest.TestCase):
     def test_lib_get_creates_component_with_pins_and_footprint(self):
         import os, sys, tempfile
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        import netgen_eda as ng
-        from netgen_eda.board import kcadlib
+        import pcbc as ng
+        from pcbc.board import kcadlib
         from tests.test_board import SAMPLE_KICAD_MOD
         sym = '''(kicad_symbol_lib (version 20231120)
           (symbol "Resistor" (pin_names (offset 0))
@@ -817,7 +817,7 @@ class TestExoticE2E(unittest.TestCase):
 
     def test_exotic_board_full_pipeline(self):
         import xml.etree.ElementTree as ET
-        from netgen_eda.board import write_gerber, write_ipc2581
+        from pcbc.board import write_gerber, write_ipc2581
         state = build_exotic_board()
         self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
         self.assertTrue(connect_net(state, "GND", grid_mm=0.5))
@@ -871,7 +871,7 @@ class TestExoticE2E(unittest.TestCase):
             via_coords = {(round(v["x"], 6), round(v["y"], 6))
                           for e in state.data["routing"]["nets"].values() for v in e["vias"]}
             uf, top_p, bottom_p = gerber_connectivity(top, bottom, via_coords)
-            from netgen_eda.board.drc import _pad_positions
+            from pcbc.board.drc import _pad_positions
             for net in ("SIG", "GND"):
                 pad_nodes = []
                 for ref, entry in state.data["placement"].items():
@@ -955,7 +955,7 @@ class TestPlanesE2E(unittest.TestCase):
             bp = parse_gerber(os.path.join(d, "B.Cu.gbr"))
             vias = {(round(v["x"], 6), round(v["y"], 6)) for v in state.data["routing"]["nets"]["GND"]["vias"]}
             uf, top_p, _bottom_p = gerber_connectivity(tp, bp, vias)
-            from netgen_eda.board.drc import _pad_positions
+            from pcbc.board.drc import _pad_positions
             nodes = []
             for ref in ("R1", "R2"):
                 for pad in _pad_positions(ref, state.data["placement"][ref]):
@@ -1006,7 +1006,7 @@ class TestFeaturesE2E(unittest.TestCase):
         vias = {(round(v["x"], 6), round(v["y"], 6))
                 for e in state.data["routing"]["nets"].values() for v in e.get("vias", [])}
         uf, top_p, _b = gerber_connectivity(tp, bp, vias)
-        from netgen_eda.board.drc import _pad_positions
+        from pcbc.board.drc import _pad_positions
         nodes = []
         for ref, entry in state.data["placement"].items():
             for pad in _pad_positions(ref, entry):
@@ -1022,8 +1022,8 @@ class TestFeaturesE2E(unittest.TestCase):
         self.assertEqual(len(set(nodes)), 1, f"net {net} non connecté dans le Gerber")
 
     def test_diff_pair_length_impedance_pipeline(self):
-        from netgen_eda.board.router import route_diff_pair
-        from netgen_eda.board import write_gerber, width_for_impedance
+        from pcbc.board.router import route_diff_pair
+        from pcbc.board import write_gerber, width_for_impedance
         state = BoardState()
         state.set_board(60, 30, layers=2, ipc_class="2")
         state.data["board"]["stackup"] = {"er": 4.5, "h_mm": 1.6, "t_mm": 0.035}
@@ -1051,7 +1051,7 @@ class TestFeaturesE2E(unittest.TestCase):
             self.assertIn(";TYPE=PLATED", drill)
 
     def test_routing_keepout_preplace_pipeline(self):
-        from netgen_eda.board import write_gerber
+        from pcbc.board import write_gerber
         state = BoardState()
         state.set_board(40, 20, layers=2, ipc_class="2")
         state.add_routing_keep_out(18, 2, 22, 18, reason="zone analogique")
@@ -1070,7 +1070,7 @@ class TestFeaturesE2E(unittest.TestCase):
             self._check_net_connected_in_gerber(state, d, "SIG")
 
     def test_4l_stackup_via_types_pipeline(self):
-        from netgen_eda.board import write_gerber
+        from pcbc.board import write_gerber
         state = BoardState()
         state.set_board(40, 30, layers=4, ipc_class="2")
         state.add_plane("GND", "GND", layer="L2")
@@ -1107,7 +1107,7 @@ class TestFootprintDSLE2E(unittest.TestCase):
     """E2E : footprints créés au niveau langage -> routage -> livrables re-parsés."""
 
     def test_footprint_dsl_full_pipeline(self):
-        from netgen_eda.board import footprint, write_gerber
+        from pcbc.board import footprint, write_gerber
         state = BoardState()
         state.set_board(40, 20, layers=2, ipc_class="2")
         fp = footprint(4, 2).pad("1", net="SIG", x=-2, size_mm=1.0) \
@@ -1135,8 +1135,8 @@ class TestLibWriteE2E(unittest.TestCase):
     kcadlib -> composant placé/routé -> Gerber re-parsé."""
 
     def test_python_lib_to_kicad_and_back_pipeline(self):
-        from netgen_eda.board import lib, footprint, kcadlib, write_gerber
-        from netgen_eda.board.project import set_kicad_lib_root
+        from pcbc.board import lib, footprint, kcadlib, write_gerber
+        from pcbc.board.project import set_kicad_lib_root
         with tempfile.TemporaryDirectory() as d:
             l = lib("mylib")
             l.add("Resistor0603", ref="R", value="Resistor",
@@ -1149,7 +1149,7 @@ class TestLibWriteE2E(unittest.TestCase):
             self.assertEqual(len(files), 2)
             self.assertTrue(os.path.exists(os.path.join(pretty, "Resistor0603.kicad_mod")))
 
-            # relecture façon KiCad/netgen-eda
+            # relecture façon KiCad/pcbc
             set_kicad_lib_root(d)
             lib2 = kcadlib(sym_path, footprints_root=d)
             R1 = lib2.get("Resistor0603", value="10k")
@@ -1184,9 +1184,9 @@ class TestObjectAttributesE2E(unittest.TestCase):
 
     def test_net_and_component_current_attrs(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        from netgen_eda.board.project import BoardProject
-        from netgen_eda.board import width_for_current_amps
+        from pcbc import new_schematic
+        from pcbc.board.project import BoardProject
+        from pcbc.board import width_for_current_amps
         from userlib.parts import Resistor0603_10k
         sch = new_schematic("attr_test")
         R1 = Resistor0603_10k(value="10k")
@@ -1226,9 +1226,9 @@ class TestObjectAttributesE2E(unittest.TestCase):
 
     def test_net_current_attr_clean(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        from netgen_eda.board.project import BoardProject
-        from netgen_eda.board import width_for_current_amps
+        from pcbc import new_schematic
+        from pcbc.board.project import BoardProject
+        from pcbc.board import width_for_current_amps
         from userlib.parts import Resistor0603_10k
         sch = new_schematic("attr_ok")
         R1 = Resistor0603_10k(value="10k")
@@ -1263,8 +1263,8 @@ class TestObjectResolutionE2E(unittest.TestCase):
 
     def test_rules_accept_objects(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        from netgen_eda.board.project import BoardProject
+        from pcbc import new_schematic
+        from pcbc.board.project import BoardProject
         from userlib.parts import Resistor0603_10k
         sch = new_schematic("obj_rules")
         R1 = Resistor0603_10k(value="10k")
@@ -1298,9 +1298,9 @@ class TestVoltageAttrE2E(unittest.TestCase):
 
     def test_net_voltage_attr_and_pressure(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        from netgen_eda.board.project import BoardProject
-        from netgen_eda.board import clearance_for_voltage
+        from pcbc import new_schematic
+        from pcbc.board.project import BoardProject
+        from pcbc.board import clearance_for_voltage
         from userlib.parts import Resistor0603_10k
         sch = new_schematic("volt_test")
         R1 = Resistor0603_10k(value="10k")
@@ -1332,8 +1332,8 @@ class TestIPCComplianceE2E(unittest.TestCase):
 
     def test_ipc_report_e2e(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        from netgen_eda.board.project import BoardProject
+        from pcbc import new_schematic
+        from pcbc.board.project import BoardProject
         from userlib.parts import Resistor0603_10k
         sch = new_schematic("ipc_e2e")
         R1 = Resistor0603_10k(value="10k")
@@ -1352,7 +1352,7 @@ class TestIPCComplianceE2E(unittest.TestCase):
             {"net": R1.pin2, "x": 2, "y": 0, "size_mm": 1.0}]}
         p.place("R1", 10, 10, footprint=fp)
         p.place("R2", 30, 10, footprint=fp)
-        from netgen_eda.board import width_for_current_amps, clearance_for_voltage
+        from pcbc.board import width_for_current_amps, clearance_for_voltage
         p.route_net("SIG", segments=[{"from": [8, 10], "to": [8, 11.4], "layer": "top", "width_mm": max(0.3, width_for_current_amps(1.0))},
                                       {"from": [8, 11.4], "to": [28, 11.4], "layer": "top", "width_mm": max(0.3, width_for_current_amps(1.0))},
                                       {"from": [28, 11.4], "to": [28, 10], "layer": "top", "width_mm": max(0.3, width_for_current_amps(1.0))}])
@@ -1384,8 +1384,8 @@ class TestDRCRulesE2E(unittest.TestCase):
 
     def _proj(self, layers=2, ipc="2", w=60, h=30):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        from netgen_eda.board.project import BoardProject
+        from pcbc import new_schematic
+        from pcbc.board.project import BoardProject
         from userlib.parts import Resistor0603_10k
         sch = new_schematic("drc_rule")
         R1 = Resistor0603_10k(value="10k")
@@ -1544,9 +1544,9 @@ class TestBusLengthMatchE2E(unittest.TestCase):
     def test_e2e_bus_8_pairs_random_length_matched(self):
         import random
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        from netgen_eda.board.project import BoardProject
-        from netgen_eda.board.drc import net_length_mm
+        from pcbc import new_schematic
+        from pcbc.board.project import BoardProject
+        from pcbc.board.drc import net_length_mm
         from userlib.parts import Resistor0603_10k
         N = 8
         sch = new_schematic("bus8")
@@ -1600,8 +1600,8 @@ class TestEdgeNearSnapE2E(unittest.TestCase):
 
     def _proj(self, w=60, h=40, outline=None):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        from netgen_eda.board.project import BoardProject
+        from pcbc import new_schematic
+        from pcbc.board.project import BoardProject
         from userlib.connectors import BNC
         sch = new_schematic("edge")
         J1 = BNC(role="input")
@@ -1661,9 +1661,9 @@ class TestGerberStairSmoothingE2E(unittest.TestCase):
     def test_staircase_corners_emitted_as_triangles(self):
         import tempfile
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        from netgen_eda.board.project import BoardProject
-        from netgen_eda.board.gerber_export import write_gerber
+        from pcbc import new_schematic
+        from pcbc.board.project import BoardProject
+        from pcbc.board.gerber_export import write_gerber
         from userlib.parts import Resistor0603_10k
         sch = new_schematic("stair")
         R1 = Resistor0603_10k(value="10k")
@@ -1703,8 +1703,8 @@ class TestMaskSilkE2E(unittest.TestCase):
 
     def test_fab_with_silk_and_mask_options(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from netgen_eda import new_schematic
-        from netgen_eda.board.project import BoardProject
+        from pcbc import new_schematic
+        from pcbc.board.project import BoardProject
         from userlib.parts import Resistor0603_10k
         sch = new_schematic("silk_e2e")
         R1 = Resistor0603_10k(value="10k")
@@ -1739,8 +1739,8 @@ class TestSvgLogoE2E(unittest.TestCase):
     """E2E : logo SVG (style Inkscape) -> package fab avec F.SilkS en régions."""
 
     def test_fab_with_svg_logo(self):
-        from netgen_eda import new_schematic
-        from netgen_eda.board.project import BoardProject
+        from pcbc import new_schematic
+        from pcbc.board.project import BoardProject
         svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" '
                'viewBox="0 0 20 10"><rect x="1" y="1" width="8" height="8"/>'
                '<path d="M12 1 L19 5 L12 9 Z"/></svg>')
@@ -1760,9 +1760,9 @@ class TestSvgLogoE2E(unittest.TestCase):
 class TestOrangeCrabE2E(unittest.TestCase):
     """Scénario 1 OrangeCrab (sous-ensemble, orangecrab-fpga/orangecrab-hardware
     r0.2.1, CERN OHL v1.2) : placement + routage extraits tels quels du
-    .kicad_pcb amont (6 couches) -> DRC netgen seule, aucun routage netgen."""
+    .kicad_pcb amont (6 couches) -> DRC pcbc seule, aucun routage pcbc."""
 
-    def test_kicad_placement_routing_netgen_drc_only(self):
+    def test_kicad_placement_routing_pcbc_drc_only(self):
         import sys as _sys
         _sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
         from orangecrab import scenario_kicad_drc

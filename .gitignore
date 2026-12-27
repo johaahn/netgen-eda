@@ -1,5 +1,5 @@
 rust/target/
-rust/netgen_rust.so
+rust/pcbc_rust.so
 examples/gerber*/
 *.net
 *_board.json

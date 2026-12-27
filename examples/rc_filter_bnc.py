@@ -1,4 +1,4 @@
-from netgen_eda import display, new_schematic, write_netlist
+from pcbc import display, new_schematic, write_netlist
 
 from userlib.connectors import BNC
 from userlib.parts import Capacitor0603_100n, Resistor0603_10k

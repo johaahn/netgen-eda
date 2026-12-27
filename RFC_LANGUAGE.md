@@ -1,6 +1,6 @@
-# RFC-0001 — Langage Python de conception de cartes PCB (NetGen-EDA)
+# RFC-0001 — Langage Python de conception de cartes PCB (PCBC)
 
-- **Statut** : expérimental, versionné avec la librairie (`netgen_eda`).
+- **Statut** : expérimental, versionné avec la librairie (`pcbc`).
 - **Objectif** : définir le langage déclaratif Python permettant de décrire un
   schéma, de placer et router une carte, de vérifier (DRC/IPC) et de livrer
   (Gerber, IPC-2581, package EMS) — utilisable aussi bien par un
@@ -24,7 +24,7 @@
 ## 2. Couche schéma
 
 ```python
-from netgen_eda import new_schematic
+from pcbc import new_schematic
 from userlib.parts import Resistor0603_10k   # bibliothèque utilisateur
 
 sch = new_schematic("demo")
@@ -45,7 +45,7 @@ R1.pin2 = vcc
 ## 3. Couche board : contour, stackup, placement
 
 ```python
-from netgen_eda.board.project import BoardProject
+from pcbc.board.project import BoardProject
 
 p = BoardProject(sch, width_mm=80, height_mm=60, layers=4,
                  mask_swell_mm=0.1, paste_shrink_pct=0.0,
@@ -66,7 +66,7 @@ p = BoardProject(sch, width_mm=80, height_mm=60, layers=4,
 - **Empreintes au niveau langage** :
 
 ```python
-from netgen_eda.board import footprint
+from pcbc.board import footprint
 fp = (footprint(4, 2)
       .pad("1", net="SIG", x=-2, size_mm=1.0)
       .pad("2", net="GND", x=2, size_mm=1.0, mask=False))  # pad exposé
@@ -131,8 +131,8 @@ p.fab("fab/")                  # package EMS complet : Gerbers + drill.drl + pnp
 ## 8. Exemple complet minimal
 
 ```python
-from netgen_eda import new_schematic
-from netgen_eda.board.project import BoardProject
+from pcbc import new_schematic
+from pcbc.board.project import BoardProject
 from userlib.parts import Resistor0603_10k
 
 sch = new_schematic("demo")

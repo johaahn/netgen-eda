@@ -1,7 +1,7 @@
 import os
 
-import netgen_eda as ng
-from netgen_eda import Component, IO, IOType, new_schematic
+import pcbc as ng
+from pcbc import Component, IO, IOType, new_schematic
 from pcbc import design, placement, routing
 
 STATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pcbc_demo_state.json")

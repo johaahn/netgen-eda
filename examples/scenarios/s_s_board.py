@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from common import make_state, clean, scenario
 from pcbc import routing
-from netgen_eda.board import connect_net
+from pcbc.board import connect_net
 
 
 @routing

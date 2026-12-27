@@ -210,7 +210,7 @@ def fab_package(state, outdir, schematic=None):
     written.append(os.path.join(outdir, "board.kicad_pcb"))
     readme = os.path.join(outdir, "README.txt")
     with open(readme, "w", encoding="utf-8") as f:
-        f.write("Package fabrication EMS (netgen-eda)\n"
+        f.write("Package fabrication EMS (pcbc)\n"
                 "- Gerber: F.Cu/B.Cu/In*.Cu, Edge.Cuts, F.Mask/B.Mask, F.SilkS/B.SilkS, F.Paste/B.Paste\n"
                 "- drill.drl (Excellon, PTH + NPTH)\n"
                 "- board.xml (IPC-2581), board.kicad_pcb (KiCad 8)\n"

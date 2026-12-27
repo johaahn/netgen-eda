@@ -2,7 +2,7 @@
 Importé par power_stage.py (objet hiérarchique) puis par hierarchical_demo.py.
 """
 
-from netgen_eda import Component, IO, IOType
+from pcbc import Component, IO, IOType
 
 
 class Resistor(Component):

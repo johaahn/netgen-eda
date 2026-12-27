@@ -12,9 +12,9 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from netgen_eda import board, new_schematic, write_netlist
-import netgen_eda as ng
-from netgen_eda.board import render_svg, current_board
+from pcbc import board, new_schematic, write_netlist
+import pcbc as ng
+from pcbc.board import render_svg, current_board
 from pcbc import design, placement, routing
 
 from userlib.parts import Capacitor0603_100n, Resistor0603_10k

@@ -1,4 +1,4 @@
-from netgen_eda import display, display_bom, display_power, new_schematic, write_netlist
+from pcbc import display, display_bom, display_power, new_schematic, write_netlist
 
 from userlib.esd import TVS_2CH
 from userlib.leds import WS2812B

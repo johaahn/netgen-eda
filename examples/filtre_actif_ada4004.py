@@ -1,4 +1,4 @@
-from netgen_eda import display, new_schematic, write_netlist
+from pcbc import display, new_schematic, write_netlist
 
 from userlib.connectors import Alim2P, BNC
 from userlib.ics import ADA4004_2

@@ -2,7 +2,7 @@
 fichier séparé) + un condensateur de découplage, et expose des broches agrégées.
 """
 
-from netgen_eda import Component, IO, IOType
+from pcbc import Component, IO, IOType
 
 from rc_stage import build_rc_stage
 

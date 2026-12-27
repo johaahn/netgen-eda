@@ -6,7 +6,7 @@ import os
 import sys
 import traceback
 
-from . import STAGE_ORDER
+from .markers import STAGE_ORDER
 
 PLACEMENT_RULES = ("board_outline", "cutout_clearance", "component_clearance",
                    "keep_out", "npth_clearance", "max_component_distance",
@@ -59,7 +59,7 @@ def _ser_violation(v):
 
 
 def _current_schematic():
-    import netgen_eda as ng
+    import pcbc as ng
     try:
         return ng.current_schematic()
     except Exception:
@@ -67,7 +67,7 @@ def _current_schematic():
 
 
 def _current_state():
-    import netgen_eda as ng
+    import pcbc as ng
     try:
         return ng.current_board().state
     except Exception:
@@ -75,7 +75,7 @@ def _current_state():
 
 
 def _state_from_return(ret):
-    from netgen_eda.board import BoardState
+    from pcbc.board import BoardState
     if isinstance(ret, BoardState):
         return ret, None
     if isinstance(ret, tuple) and ret and isinstance(ret[0], BoardState):
@@ -104,7 +104,7 @@ def _collect_design(sch):
 
 
 def _collect_state(state, stage, violations=None, expected_nets=None):
-    from netgen_eda.board import run_drc
+    from pcbc.board import run_drc
     if state is None:
         return {"violations": [], "errors": []}
     if violations is None:
@@ -122,7 +122,7 @@ def _collect_state(state, stage, violations=None, expected_nets=None):
 
 
 def run_design(path, only_stage=None, force=False):
-    import netgen_eda as ng
+    import pcbc as ng
 
     path = os.path.abspath(path)
     cache_path = _cache_path(path)

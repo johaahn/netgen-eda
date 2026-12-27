@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from netgen_eda import (
+from pcbc import (
     Component,
     DRCError,
     IO,
@@ -13,7 +13,7 @@ from netgen_eda import (
     current_schematic,
     new_schematic,
 )
-from netgen_eda.components.passives import Capacitor, Resistor
+from pcbc.components.passives import Capacitor, Resistor
 
 
 def reset():
@@ -184,7 +184,7 @@ class TestNetlist(unittest.TestCase):
         self.assertIn("$PACKAGES", nl)
         self.assertIn("$NETS", nl)
         self.assertTrue(nl.rstrip().endswith("$END"))
-        self.assertIn("'netgen_eda:Resistor' ! 'R_0603' ; R1", nl)
+        self.assertIn("'pcbc:Resistor' ! 'R_0603' ; R1", nl)
         self.assertIn("'/IN' ; R1.1", nl)
 
     def test_sexpr(self):

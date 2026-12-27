@@ -4,8 +4,8 @@ Lancer depuis examples/ :  PYTHONPATH=.. python simple_routing_demo.py
 Ou par étages :  PYTHONPATH=.. python -m pcbc simple_routing_demo.py
 Affiche le routage net par net + le DRC final (0 erreur attendu).
 """
-from netgen_eda import new_schematic, write_netlist, Component, IO, IOType
-import netgen_eda as ng
+from pcbc import new_schematic, write_netlist, Component, IO, IOType
+import pcbc as ng
 from pcbc import design, placement, routing
 
 

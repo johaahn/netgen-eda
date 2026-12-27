@@ -6,8 +6,8 @@ Lancer depuis examples/ :  PYTHONPATH=.. python rc_filter_bnc_board.py
 Ou par étages :  PYTHONPATH=.. python -m pcbc rc_filter_bnc_board.py
 """
 
-from netgen_eda import board, new_schematic, write_netlist
-import netgen_eda as ng
+from pcbc import board, new_schematic, write_netlist
+import pcbc as ng
 from pcbc import design, placement, routing
 
 from userlib.connectors import BNC
@@ -69,7 +69,7 @@ def bnc_placement():
     ng.auto_place(footprints={R1: r_fp, C1: c_fp})
 
     # vias de descente des pads GND vers le plan AGND (calculés depuis le placement)
-    from netgen_eda.board.drc import _pad_positions
+    from pcbc.board.drc import _pad_positions
     gnd_vias = [
         {"x": pad["x"], "y": pad["y"], "drill_mm": 0.3, "pad_mm": 0.6}
         for ref, entry in ng.current_board().state.data["placement"].items()
@@ -82,7 +82,7 @@ def bnc_placement():
 def bnc_routing():
     ng.route_all(grid_mm=0.5)
     # length matching du groupe BUS : allonge le net le plus court (trombone)
-    from netgen_eda.board import add_trombone, net_length_mm
+    from pcbc.board import add_trombone, net_length_mm
     state = ng.current_board().state
     bus = state.data["rules"]["length_groups"][0]
     lengths = {n: net_length_mm(state, n) for n in bus["nets"]}

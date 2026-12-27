@@ -36,7 +36,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from netgen_eda import new_schematic, Component, IO, IOType, board, write_netlist
+from pcbc import new_schematic, Component, IO, IOType, board, write_netlist
 from hackrf_upstream_layout import HACKRF_FPS, HACKRF_POS
 
 BOARD_W, BOARD_H = 120.0, 75.0  # contour amont 60..180 x 100..175 mm

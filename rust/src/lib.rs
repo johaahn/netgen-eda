@@ -681,7 +681,7 @@ fn grid_candidates() -> PyResult<String> {
 pub mod drc;
 
 #[pymodule]
-fn netgen_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn pcbc_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(drc::drc_check, m)?)?;
     m.add_function(wrap_pyfunction!(drc::drc_connectivity, m)?)?;
     m.add_function(wrap_pyfunction!(drc::drc_planes, m)?)?;
