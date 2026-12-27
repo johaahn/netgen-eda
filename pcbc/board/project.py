@@ -25,6 +25,9 @@ from .planes import auto_planes
 from .router import connect_net
 from .state import BoardState
 
+PROGRESS_CB = None  # hook externe route_all : cb(done, total, net, ok) pour une progression live
+PLACEMENT_PROGRESS_CB = None  # hook externe auto_place : cb(done, total, pct)
+
 _KICAD_LIB_ROOT = os.environ.get("KICAD_FOOTPRINTS_DIR", "kicad-footprints")
 
 
@@ -310,7 +313,7 @@ class BoardProject:
         from .planes import apply_plane_strategy
         return apply_plane_strategy(self.state, self.schematic, stackup=stackup)
 
-    def auto_place(self, footprints=None, init_positions=None, **kw):
+    def auto_place(self, footprints=None, init_positions=None, progress_cb=None, **kw):
         if init_positions:
             init_positions = {self.resolve_ref(r): xy for r, xy in init_positions.items()}
         from .placement import auto_place as _ap
@@ -331,8 +334,9 @@ class BoardProject:
         # l'opérateur via board.grid_mm) — plus de dérivation PGCD automatique.
         # Les pads sont snappés au ceil à la pose (state.place) : ils tombent
         # toujours sur la grille, même si l'empreinte n'en est pas un multiple.
+        cb = progress_cb if progress_cb is not None else PLACEMENT_PROGRESS_CB
         return _ap(self.state, self.schematic, footprints=fps or None,
-                   init_positions=init_positions, **kw)
+                   init_positions=init_positions, progress_cb=cb, **kw)
 
     def route(self, net, grid_mm=None, max_attempts=50, time_budget_ms=2000):
         """Route un net (A* + vias), journalisé. `time_budget_ms` : budget par
@@ -398,7 +402,8 @@ class BoardProject:
 
     def route_all(self, grid_mm=None, skip_plane_nets=True, use_pathfinder=False,
                   pathfinder_iter=12, time_budget_ms=500, fanout=True, pth_multilayer=False,
-                  escape=True, via_in_pad=False, retry_max_total_ms=60000, rescue_max_total_ms=60000):
+                  escape=True, via_in_pad=False, retry_max_total_ms=60000, rescue_max_total_ms=60000,
+                  progress_cb=None):
         """Route tous les nets de la netlist (sauf ceux servis par un plan).
 
         Les paires différentielles déclarées (diff_pair) sont routées via
@@ -476,10 +481,15 @@ class BoardProject:
             # PAS d'escape automatique ici : appeler ng.escape_fanout() AVANT
             # route_all() — elle est BLOQUANTE (RuntimeError) si un pad fine-pitch
             # n'a pas sa via d'escape.
-            def _progress(done, total, name):
+            def _progress(done, total, name, ok=True):
+                cb = progress_cb if progress_cb is not None else PROGRESS_CB
+                if cb is not None:
+                    cb(done, total, name, ok)
+                    return
                 pct = 100.0 * done / max(total, 1)
                 bar = "#" * int(pct / 5) + "-" * (20 - int(pct / 5))
-                print("\rroutage [%s] %d/%d (%.0f%%) %s" % (bar, done, total, pct, name), end="", flush=True)
+                state = "" if ok else " [ÉCHEC]"
+                print("\rroutage [%s] %d/%d (%.0f%%) %s%s" % (bar, done, total, pct, name, state), end="", flush=True)
                 if done == total:
                     print()
             results.update(connect_nets_batch(self.state, singles, grid_mm=grid_mm,
