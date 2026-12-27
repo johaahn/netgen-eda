@@ -350,10 +350,12 @@ def prefill_grid(state, grid_mm=None):
     # ids de nets STABLES (setdefault) : un pad d'un autre net reste un interdit
     net_ids = state.data.setdefault("_net_ids", {})
     all_pads = []
+    pad_rects = []
     for r in refs:
         for pd in _pad_positions(r, state.data["placement"][r]):
             nid = net_ids.setdefault(pd["net"], len(net_ids) + 2)
             all_pads.append([pd["x"], pd["y"], pd["size_mm"] / 2, nid])
+            pad_rects.append([pd["x"], pd["y"], pd.get("w_mm", pd["size_mm"]), pd.get("h_mm", pd["size_mm"]), nid])
     from .drc import board_rules, ipc_rules
     _rules = board_rules(board)
     _clr = _rules["clearance_mm"] + _rules["trace_width_mm"] / 2  # marge piste autour des interdits
@@ -371,6 +373,7 @@ def prefill_grid(state, grid_mm=None):
         "npth_circles": [[cx, cy, r + _clr] for hole in board.get("npth") or []
                          for cx, cy, r in npth_circle_obstacles(hole, step_mm=g)],
         "pad_circles": all_pads,
+        "pad_rects": pad_rects,
     }
     import uuid as _uuid
     payload["board_uid"] = _uid_str(state.data)

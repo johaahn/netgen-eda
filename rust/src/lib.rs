@@ -515,6 +515,7 @@ struct GridPayload {
     #[serde(default)] boxes: Vec<(f64, f64, f64, f64)>, // x0,y0,x1,y1 par composant, même ordre que refs
     #[serde(default)] npth_circles: Vec<(f64, f64, f64)>, // x,y,rayon : écrits dans la grille (owner=1)
     #[serde(default)] pad_circles: Vec<(f64, f64, f64, u32)>, // pads (x,y,r,nid) : owner = 1M + nid (interdit sauf pour ce net)
+    #[serde(default)] pad_rects: Vec<(f64, f64, f64, f64, u32)>, // pads rect (x,y,w,h,nid) : blocage exact, pas un cercle
     #[serde(default)] board_uid: String,
     #[serde(default)] clearance: f64, // marge de clearance autour contour/découpe/NPTH
 }
@@ -565,6 +566,22 @@ fn prefill_grid(payload: &str) -> PyResult<String> {
                 let dx = x - ccx; let dy = y - ccy;
                 if dx * dx + dy * dy <= r_cells * r_cells {
                     owner[x as usize * ny + y as usize] = 1;
+                }
+            }
+        }
+    }
+    for &(cx, cy, w, h, nid) in &p.pad_rects {
+        // blocage rectangulaire exact + marge clearance (en cellules, arrondi SUP)
+        let hw = (w / 2.0 + p.clearance) / p.grid;
+        let hh = (h / 2.0 + p.clearance) / p.grid;
+        let ccx = (cx / p.grid).round() as i64;
+        let ccy = (cy / p.grid).round() as i64;
+        let rx = hw.ceil().max(1.0) as i64;
+        let ry = hh.ceil().max(1.0) as i64;
+        for x in (ccx - rx).max(0)..=(ccx + rx).min(nx as i64 - 1) {
+            for y in (ccy - ry).max(0)..=(ccy + ry).min(ny as i64 - 1) {
+                if owner[x as usize * ny + y as usize] == 0 {
+                    owner[x as usize * ny + y as usize] = 1_000_000 + nid;
                 }
             }
         }

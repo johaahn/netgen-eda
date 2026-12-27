@@ -1450,7 +1450,8 @@ def _routing_payload(state):
     for ref, entry in placement.items():
         for pad in _pad_positions(ref, entry):
             pads.append({"ref": ref, "net": pad["net"] or "", "x": pad["x"], "y": pad["y"],
-                          "size": pad["size_mm"], "layer": layer_index(state, pad["layer"])})
+                          "size": pad["size_mm"], "layer": layer_index(state, pad["layer"]),
+                          "w": pad.get("w_mm"), "h": pad.get("h_mm"), "drill": pad.get("drill_mm")})
     return {
         "board": {"w": float(board["width_mm"]), "h": float(board["height_mm"]),
                   "grid": board_grid_mm(board), "thickness": float(board.get("thickness_mm", 1.6)),

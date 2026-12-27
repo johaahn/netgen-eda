@@ -35,6 +35,7 @@ struct DrcPayload {
     voltage_table_internal: Vec<(f64, f64)>,
     // règles custom clearance : (pattern_a|"*", pattern_b|"*", value)
     custom_clearances: Vec<(String, String, f64)>,
+    #[serde(default)] pads: Vec<PadIn>,
 }
 
 /// glob minimal façon fnmatch : '*' = toute suite, '?' = un caractère
@@ -819,6 +820,9 @@ struct PadSimple {
     y: f64,
     size: f64,
     layer: u8,
+    w: Option<f64>,
+    h: Option<f64>,
+    drill: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -1105,6 +1109,51 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
                 let h_req = (dv / 1000.0) / (20.0 / 2.0); // FR4 20 kV/mm, marge x2
                 if h < h_req - eps {
                     out.push(Viol::new("dielectric_withstand", (*nb).clone(), 0.0, 0.0, format!("entre {} et {} sur couches différentes : prepreg {:.3} mm < {:.3} mm requis pour {:.0} V", na, nb, h, h_req, dv)));
+                }
+            }
+        }
+    }
+    // pad (nets différents) vs segments : clearance pad-rect <-> piste
+    {
+        let cell = (p.clearance + 0.5).max(0.5);
+        let mut buckets: HashMap<(u8, i64, i64), Vec<usize>> = HashMap::new();
+        for (i, sg) in p.segs.iter().enumerate() {
+            let (x0, x1) = if sg.x1 < sg.x2 { (sg.x1, sg.x2) } else { (sg.x2, sg.x1) };
+            let (y0, y1) = if sg.y1 < sg.y2 { (sg.y1, sg.y2) } else { (sg.y2, sg.y1) };
+            let m = sg.w / 2.0 + p.clearance;
+            for cx in ((x0 - m) / cell).floor() as i64..=((x1 + m) / cell).ceil() as i64 {
+                for cy in ((y0 - m) / cell).floor() as i64..=((y1 + m) / cell).ceil() as i64 {
+                    buckets.entry((sg.layer, cx, cy)).or_default().push(i);
+                }
+            }
+        }
+        let mut pad_done: std::collections::HashSet<(usize, usize)> = std::collections::HashSet::new();
+        for (pi, pad) in p.pads.iter().enumerate() {
+            if pad.net.is_empty() {
+                continue;
+            }
+            let hw = pad.w.unwrap_or(pad.size) / 2.0;
+            let hh = pad.h.unwrap_or(pad.size) / 2.0;
+            let r = ((p.clearance + pad.size) / cell).ceil() as i64 + 1;
+            let cx = (pad.x / cell).floor() as i64;
+            let cy = (pad.y / cell).floor() as i64;
+            for gx in (cx - r)..=(cx + r) {
+                for gy in (cy - r)..=(cy + r) {
+                    if let Some(lst) = buckets.get(&(pad.layer, gx, gy)) {
+                        for &j in lst {
+                            let b = &p.segs[j];
+                            if b.net == pad.net || !pad_done.insert((pi, j)) {
+                                continue;
+                            }
+                            let d = seg_rect_dist(b.x1, b.y1, b.x2, b.y2, pad.x, pad.y, hw, hh);
+                            let gap = d - b.w / 2.0;
+                            if gap < p.clearance - 1e-4 {
+                                out.push(Viol::new("net_clearance", pad.net.clone(), pad.x, pad.y, format!(
+                                    "clearance entre pad de {} et piste de {} : {:.3} mm < {:.3} mm requis",
+                                    pad.ref_, b.net, gap, p.clearance)));
+                            }
+                        }
+                    }
                 }
             }
         }
