@@ -212,6 +212,10 @@ v3v3.pins[0].set_power(3.3, plan="3V3")
 gnd.pins[0].set_power(0.0, plan="main")
 ng_voltage = None  # les attributs net (voltage_v) sont poses apres board()
 
+# départ propre : on ne recharge pas un état de run précédent
+_board_json = "usb_arm_board.json"
+if os.path.exists(_board_json):
+    os.remove(_board_json)
 board("usb_arm_board.json", width_mm=80, height_mm=50, layers=2, grid_mm=0.01,
       design_rules={"clearance_mm": 0.1524, "trace_width_mm": 0.254,
                     "via_drill_mm": 0.3, "via_pad_mm": 0.6})  # regles design amont (tomu)

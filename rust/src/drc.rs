@@ -225,6 +225,63 @@ struct PadIn {
     size: f64,
     layer: u8,
     drill: Option<f64>,
+    w: Option<f64>,
+    h: Option<f64>,
+}
+
+fn orient(px: f64, py: f64, qx: f64, qy: f64, rx: f64, ry: f64) -> f64 {
+    (qy - py) * (rx - qx) - (qx - px) * (ry - qy)
+}
+
+fn on_seg(px: f64, py: f64, qx: f64, qy: f64, rx: f64, ry: f64) -> bool {
+    qx >= px.min(rx) - 1e-12 && qx <= px.max(rx) + 1e-12
+        && qy >= py.min(ry) - 1e-12 && qy <= py.max(ry) + 1e-12
+}
+
+/// intersection segment/segment, cas colinéaires compris
+fn segs_intersect(ax1: f64, ay1: f64, ax2: f64, ay2: f64,
+                  bx1: f64, by1: f64, bx2: f64, by2: f64) -> bool {
+    let o1 = orient(ax1, ay1, ax2, ay2, bx1, by1);
+    let o2 = orient(ax1, ay1, ax2, ay2, bx2, by2);
+    let o3 = orient(bx1, by1, bx2, by2, ax1, ay1);
+    let o4 = orient(bx1, by1, bx2, by2, ax2, ay2);
+    if (o1 > 0.0) != (o2 > 0.0) && (o3 > 0.0) != (o4 > 0.0) {
+        return true;
+    }
+    if o1.abs() < 1e-12 && on_seg(ax1, ay1, bx1, by1, ax2, ay2) { return true; }
+    if o2.abs() < 1e-12 && on_seg(ax1, ay1, bx2, by2, ax2, ay2) { return true; }
+    if o3.abs() < 1e-12 && on_seg(bx1, by1, ax1, ay1, bx2, by2) { return true; }
+    if o4.abs() < 1e-12 && on_seg(bx1, by1, ax2, ay2, bx2, by2) { return true; }
+    false
+}
+
+/// distance segment -> rectangle (demi-extents hw, hh) ; 0 si intersection
+fn seg_rect_dist(x1: f64, y1: f64, x2: f64, y2: f64, cx: f64, cy: f64, hw: f64, hh: f64) -> f64 {
+    let point_rect = |px: f64, py: f64| {
+        let dx = (px - cx).abs() - hw;
+        let dy = (py - cy).abs() - hh;
+        if dx <= 0.0 && dy <= 0.0 { 0.0 } else { dx.max(0.0).hypot(dy.max(0.0)) }
+    };
+    if point_rect(x1, y1) == 0.0 || point_rect(x2, y2) == 0.0 {
+        return 0.0;
+    }
+    // le segment traverse un des bords du rectangle
+    let corners = [(cx - hw, cy - hh), (cx + hw, cy - hh), (cx + hw, cy + hh), (cx - hw, cy + hh)];
+    for i in 0..4 {
+        let (ex1, ey1) = corners[i];
+        let (ex2, ey2) = corners[(i + 1) % 4];
+        if segs_intersect(x1, y1, x2, y2, ex1, ey1, ex2, ey2) {
+            return 0.0;
+        }
+    }
+    // sinon : plus petite distance segment -> bords du rectangle
+    let mut best = f64::MAX;
+    for i in 0..4 {
+        let (ex1, ey1) = corners[i];
+        let (ex2, ey2) = corners[(i + 1) % 4];
+        best = best.min(seg_seg_dist(x1, y1, x2, y2, ex1, ey1, ex2, ey2));
+    }
+    best
 }
 
 #[derive(Deserialize)]
@@ -285,8 +342,16 @@ impl UF {
 }
 
 fn point_in_poly(x: f64, y: f64, poly: &[(f64, f64)]) -> bool {
-    let mut inside = false;
+    // un point sur le bord est considéré dedans
     let n = poly.len();
+    for i in 0..n {
+        let (ax, ay) = poly[i];
+        let (bx, by) = poly[(i + 1) % n];
+        if seg_seg_dist(x, y, x, y, ax, ay, bx, by) < 1e-9 {
+            return true;
+        }
+    }
+    let mut inside = false;
     let mut j = n - 1;
     for i in 0..n {
         let (xi, yi) = poly[i];
@@ -297,6 +362,59 @@ fn point_in_poly(x: f64, y: f64, poly: &[(f64, f64)]) -> bool {
         j = i;
     }
     inside
+}
+
+/// le pad (rectangle ou cercle) touche la région du plan : centre, coins,
+/// arêtes du pad croisant le polygone, ou sommet du polygone dans le pad
+fn pad_plane_connected(pad: &PadIn, pl: &PlaneIn, bw: f64, bh: f64) -> bool {
+    if plane_contains(pl, bw, bh, pad.x, pad.y) {
+        return true;
+    }
+    let Some(poly) = &pl.polygon else { return false };
+    match (pad.w, pad.h) {
+        (Some(w), Some(h)) => {
+            let hw = w / 2.0;
+            let hh = h / 2.0;
+            let corners = [(pad.x - hw, pad.y - hh), (pad.x + hw, pad.y - hh),
+                           (pad.x + hw, pad.y + hh), (pad.x - hw, pad.y + hh)];
+            for &(cx, cy) in &corners {
+                if point_in_poly(cx, cy, poly) {
+                    return true;
+                }
+            }
+            for k in 0..poly.len() {
+                let (px, py) = poly[k];
+                let (qx, qy) = poly[(k + 1) % poly.len()];
+                let dx = (px - pad.x).abs() - hw;
+                let dy = (py - pad.y).abs() - hh;
+                if dx <= 0.0 && dy <= 0.0 {
+                    return true;
+                }
+                for i in 0..4 {
+                    let (ex1, ey1) = corners[i];
+                    let (ex2, ey2) = corners[(i + 1) % 4];
+                    if segs_intersect(ex1, ey1, ex2, ey2, px, py, qx, qy) {
+                        return true;
+                    }
+                }
+            }
+            false
+        }
+        _ => {
+            let r = pad.size / 2.0;
+            for k in 0..poly.len() {
+                let (px, py) = poly[k];
+                if (px - pad.x).hypot(py - pad.y) <= r {
+                    return true;
+                }
+                let (qx, qy) = poly[(k + 1) % poly.len()];
+                if seg_seg_dist(pad.x, pad.y, pad.x, pad.y, px, py, qx, qy) <= r {
+                    return true;
+                }
+            }
+            false
+        }
+    }
 }
 
 fn plane_contains(pl: &PlaneIn, bw: f64, bh: f64, x: f64, y: f64) -> bool {
@@ -342,6 +460,24 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
             continue;
         }
         let mut uf = UF::new();
+        // pads du même net dans la même empreinte sont implicitement connectés
+        for i in 0..pads.len() {
+            for j in i + 1..pads.len() {
+                if p.pads[pads[i]].ref_ == p.pads[pads[j]].ref_ {
+                    uf.union(&format!("p{}", pads[i]), &format!("p{}", pads[j]));
+                }
+            }
+        }
+        // plans du même net sur la même couche = un seul conducteur
+        // (KiCad fusionne les zones de même net lors du remplissage)
+        for i in 0..p.planes.len() {
+            for j in i + 1..p.planes.len() {
+                let (a, b) = (&p.planes[i], &p.planes[j]);
+                if a.net == *name && a.net == b.net && a.layer == b.layer {
+                    uf.union(&format!("plane:{}", a.name), &format!("plane:{}", b.name));
+                }
+            }
+        }
         // plans du net connectent les pads (même couche, dans la région)
         for pl in &p.planes {
             if pl.net != *name {
@@ -350,7 +486,8 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
             let pnode = format!("plane:{}", pl.name);
             for &k in &pads {
                 let pad = &p.pads[k];
-                if pad.layer == pl.layer && plane_contains(pl, p.board_w, p.board_h, pad.x, pad.y) {
+                if (pad.layer == pl.layer || pad.drill.is_some())
+                    && pad_plane_connected(pad, pl, p.board_w, p.board_h) {
                     uf.union(&format!("p{k}"), &pnode);
                 }
             }
@@ -364,16 +501,44 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
             endpoints.push((format!("s{i}b"), s.x2, s.y2, s.layer, w / 2.0));
             uf.union(&format!("s{i}a"), &format!("s{i}b"));
         }
-        // segments qui se touchent (même couche)
-        for i in 0..endpoints.len() {
-            for j in i + 1..endpoints.len() {
-                let (na, ax, ay, la, ha) = &endpoints[i];
-                let (nb, bx, by, lb, hb) = &endpoints[j];
-                if la != lb {
+        // segments qui se touchent (même couche) : distance seg-seg complète
+        // (jonctions en T au milieu d'une piste incluses)
+        for i in 0..segs.len() {
+            for j in i + 1..segs.len() {
+                let a = &segs[i];
+                let b = &segs[j];
+                if a.layer != b.layer {
                     continue;
                 }
-                if ((ax - bx).hypot(ay - by)) <= ha + hb + eps {
-                    uf.union(na, nb);
+                if seg_seg_dist(a.x1, a.y1, a.x2, a.y2, b.x1, b.y1, b.x2, b.y2)
+                    <= (a.w + b.w) / 2.0 + eps {
+                    uf.union(&format!("s{i}a"), &format!("s{j}a"));
+                }
+            }
+        }
+        // segments qui traversent un plan du même net (échantillonnage le long du segment)
+        for pl in &p.planes {
+            if pl.net != *name {
+                continue;
+            }
+            let pnode = format!("plane:{}", pl.name);
+            for (i, s) in segs.iter().enumerate() {
+                if s.layer != pl.layer {
+                    continue;
+                }
+                let len = ((s.x2 - s.x1).hypot(s.y2 - s.y1)).max(eps);
+                let step = (s.w / 2.0).max(0.01);
+                let n = ((len / step).ceil() as usize).max(1);
+                let mut inside = plane_contains(pl, p.board_w, p.board_h, s.x1, s.y1);
+                for k in 1..=n {
+                    let t = k as f64 / n as f64;
+                    if plane_contains(pl, p.board_w, p.board_h, s.x1 + (s.x2 - s.x1) * t, s.y1 + (s.y2 - s.y1) * t) {
+                        inside = true;
+                        break;
+                    }
+                }
+                if inside {
+                    uf.union(&format!("s{i}a"), &pnode);
                 }
             }
         }
@@ -383,9 +548,13 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
                 continue;
             }
             let r = v.pad / 2.0;
-            for (node, ex, ey, _l, hw) in &endpoints {
-                if ((ex - v.x).hypot(ey - v.y)) <= r + hw + eps {
-                    uf.union(&format!("v{j}"), node);
+            // distance complète via -> segment (jonction en T au milieu d'une piste)
+            for (i, s) in segs.iter().enumerate() {
+                if !(v.lo <= s.layer && s.layer <= v.hi) {
+                    continue;
+                }
+                if seg_seg_dist(v.x, v.y, v.x, v.y, s.x1, s.y1, s.x2, s.y2) <= r + s.w / 2.0 + eps {
+                    uf.union(&format!("v{j}"), &format!("s{i}a"));
                 }
             }
             for &k in &pads {
@@ -406,15 +575,20 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
                 }
             }
         }
-        // pads connectés aux segments de leur couche
+        // pads connectés aux segments : distance point-à-segment complète
+        // (pad traversant = toutes les couches)
         for &k in &pads {
             let pad = &p.pads[k];
-            for (node, ex, ey, l, hw) in &endpoints {
-                if *l != pad.layer {
+            for (i, sg) in segs.iter().enumerate() {
+                if sg.layer != pad.layer && pad.drill.is_none() {
                     continue;
                 }
-                if ((ex - pad.x).hypot(ey - pad.y)) <= pad.size / 2.0 + hw + eps {
-                    uf.union(&format!("p{k}"), node);
+                let (d, thresh) = match (pad.w, pad.h) {
+                    (Some(w), Some(h)) => (seg_rect_dist(sg.x1, sg.y1, sg.x2, sg.y2, pad.x, pad.y, w / 2.0, h / 2.0), sg.w / 2.0),
+                    _ => (seg_seg_dist(pad.x, pad.y, pad.x, pad.y, sg.x1, sg.y1, sg.x2, sg.y2), pad.size / 2.0 + sg.w / 2.0),
+                };
+                if d <= thresh + eps {
+                    uf.union(&format!("p{k}"), &format!("s{i}a"));
                 }
             }
         }

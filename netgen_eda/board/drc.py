@@ -353,6 +353,47 @@ def _component_dist(entry_a, entry_b, clearance):
     return clearance
 
 
+def _seg_rect_dist(x1, y1, x2, y2, cx, cy, hw, hh):
+    """Distance segment -> rectangle (demi-extents hw, hh) ; 0 si intersection."""
+    def point_rect(px, py):
+        dx = abs(px - cx) - hw
+        dy = abs(py - cy) - hh
+        if dx <= 0 and dy <= 0:
+            return 0.0
+        return math.hypot(max(dx, 0.0), max(dy, 0.0))
+    def orient(px, py, qx, qy, rx, ry):
+        return (qy - py) * (rx - qx) - (qx - px) * (ry - qy)
+    def on_seg(px, py, qx, qy, rx, ry):
+        return (min(px, rx) - 1e-12 <= qx <= max(px, rx) + 1e-12 and
+                min(py, ry) - 1e-12 <= qy <= max(py, ry) + 1e-12)
+    def segs_hit(a, b):
+        (x3, y3), (x4, y4) = a
+        (x5, y5), (x6, y6) = b
+        o1 = orient(x3, y3, x4, y4, x5, y5)
+        o2 = orient(x3, y3, x4, y4, x6, y6)
+        o3 = orient(x5, y5, x6, y6, x3, y3)
+        o4 = orient(x5, y5, x6, y6, x4, y4)
+        if (o1 > 0) != (o2 > 0) and (o3 > 0) != (o4 > 0):
+            return True
+        if abs(o1) < 1e-12 and on_seg(x3, y3, x5, y5, x4, y4): return True
+        if abs(o2) < 1e-12 and on_seg(x3, y3, x6, y6, x4, y4): return True
+        if abs(o3) < 1e-12 and on_seg(x5, y5, x3, y3, x6, y6): return True
+        if abs(o4) < 1e-12 and on_seg(x5, y5, x4, y4, x6, y6): return True
+        return False
+    if point_rect(x1, y1) == 0.0 or point_rect(x2, y2) == 0.0:
+        return 0.0
+    corners = ((cx - hw, cy - hh), (cx + hw, cy - hh),
+               (cx + hw, cy + hh), (cx - hw, cy + hh))
+    for i in range(4):
+        c1 = corners[i]
+        c2 = corners[(i + 1) % 4]
+        if segs_hit(((x1, y1), (x2, y2)), (c1, c2)):
+            return 0.0
+    # sinon : plus petite distance segment -> bords du rectangle
+    return min(_seg_seg_dist(((x1, y1), (x2, y2)), (corners[i], corners[(i + 1) % 4]))
+               for i in range(4))
+
+
 def _point_seg_dist(px, py, x1, y1, x2, y2):
     dx, dy = x2 - x1, y2 - y1
     if dx == 0 and dy == 0:
@@ -473,8 +514,11 @@ def _pad_positions(ref, entry):
         }
         if pad.get("shape") == "rect":
             entry_pad["shape"] = "rect"
-            entry_pad["w_mm"] = float(pad["w_mm"])
-            entry_pad["h_mm"] = float(pad["h_mm"])
+            w_mm, h_mm = float(pad["w_mm"]), float(pad["h_mm"])
+            if rot % 180 != 0:
+                w_mm, h_mm = h_mm, w_mm  # le rectangle tourne avec le composant
+            entry_pad["w_mm"] = w_mm
+            entry_pad["h_mm"] = h_mm
         if "drill_mm" in pad:
             entry_pad["drill_mm"] = float(pad["drill_mm"])
         if pad.get("mask") is False:
@@ -514,6 +558,47 @@ def _union_touching_endpoints(uf, endpoints):
                 uf.union(na, nb)
 
 
+def _pad_plane_connected(pad, plane, board):
+    """Le pad (rectangle ou cercle) touche la région du plan : centre, coins,
+    arêtes du pad croisant le polygone, ou sommet du polygone dans le pad."""
+    from .geometry import point_in_polygon, dist_point_segment
+    from .planes import plane_contains
+    if plane_contains(plane, board, pad["x"], pad["y"]):
+        return True
+    poly = plane.get("polygon")
+    if not poly:
+        return False
+    poly = [(float(px), float(py)) for px, py in poly]
+    if pad.get("w_mm") and pad.get("h_mm"):
+        hw, hh = pad["w_mm"] / 2, pad["h_mm"] / 2
+        corners = [(pad["x"] - hw, pad["y"] - hh), (pad["x"] + hw, pad["y"] - hh),
+                   (pad["x"] + hw, pad["y"] + hh), (pad["x"] - hw, pad["y"] + hh)]
+        if any(point_in_polygon(cx, cy, poly) for cx, cy in corners):
+            return True
+        n = len(poly)
+        for k in range(n):
+            px, py = poly[k]
+            qx, qy = poly[(k + 1) % n]
+            dx = abs(px - pad["x"]) - hw
+            dy = abs(py - pad["y"]) - hh
+            if dx <= 0 and dy <= 0:
+                return True
+            for i in range(4):
+                if _segments_intersect((corners[i], corners[(i + 1) % 4]), ((px, py), (qx, qy))):
+                    return True
+        return False
+    r = pad["size_mm"] / 2
+    n = len(poly)
+    for k in range(n):
+        px, py = poly[k]
+        if math.hypot(px - pad["x"], py - pad["y"]) <= r:
+            return True
+        qx, qy = poly[(k + 1) % n]
+        if dist_point_segment(pad["x"], pad["y"], px, py, qx, qy) <= r:
+            return True
+    return False
+
+
 def _check_connectivity(state, expected_nets):
     """Continuité électrique : pads d'un net reliés par segments/vias (union-find).
 
@@ -535,7 +620,8 @@ def _check_connectivity(state, expected_nets):
                     pads.append({"ref_": ref, "net": pad["net"] or "",
                                  "x": pad["x"], "y": pad["y"], "size": pad["size_mm"],
                                  "layer": layer_index(state, pad["layer"]),
-                                 "drill": pad.get("drill_mm")})
+                                 "drill": pad.get("drill_mm"),
+                                 "w": pad.get("w_mm"), "h": pad.get("h_mm")})
             segs = []
             vias = []
             for name, entry in state.data["routing"]["nets"].items():
@@ -583,14 +669,24 @@ def _check_connectivity(state, expected_nets):
             continue
         entry = nets.get(name, {"segments": [], "vias": []})
         uf = _UnionFind()
-        # un plan connecte les pads de son net (bonne couche, dans la région)
+        # pads du même net dans la même empreinte sont implicitement connectés
+        for i in range(len(pads)):
+            for j in range(i + 1, len(pads)):
+                if pads[i]["ref"] == pads[j]["ref"]:
+                    uf.union(f"p{i}", f"p{j}")
+        # plans du même net sur la même couche = un seul conducteur
+        pls = [(pn, p) for pn, p in state.data.get("planes", {}).items() if p["net"] == name]
+        for i in range(len(pls)):
+            for j in range(i + 1, len(pls)):
+                if pls[i][1]["layer"] == pls[j][1]["layer"]:
+                    uf.union(("plane", pls[i][0]), ("plane", pls[j][0]))
+        # un plan connecte les pads de son net (bonne couche, pad touchant la région)
         for pname, plane in state.data.get("planes", {}).items():
             if plane["net"] != name:
                 continue
-            region = region_of(plane, state.data["board"])
             pnode = ("plane", pname)
             for k, pad in enumerate(pads):
-                if layer_index(state, pad["layer"]) == layer_index(state, plane["layer"]) and in_region(region, pad["x"], pad["y"]):
+                if (layer_index(state, pad["layer"]) == layer_index(state, plane["layer"]) or pad.get("drill_mm")) and _pad_plane_connected(pad, plane, state.data["board"]):
                     uf.union(f"p{k}", pnode)
         endpoints = []  # (node, (x, y), layer, demi-largeur)
         for i, seg in enumerate(entry.get("segments", [])):
@@ -601,7 +697,19 @@ def _check_connectivity(state, expected_nets):
             endpoints.append((f"s{i}a", a, layer, w / 2))
             endpoints.append((f"s{i}b", b, layer, w / 2))
         _union_touching_endpoints(uf, endpoints)
+        _segs = [(i, _seg_of(seg), seg.get("layer", "top"),
+                  float(seg.get("width_mm", entry.get("width_mm", 0.2))))
+                 for i, seg in enumerate(entry.get("segments", []))]
+        for _i in range(len(_segs)):
+            for _j in range(_i + 1, len(_segs)):
+                ia, ab, la, wa = _segs[_i]
+                jb, bb, lb, wb = _segs[_j]
+                if la != lb:
+                    continue
+                if _seg_seg_dist(ab, bb) <= (wa + wb) / 2 + _EPS:
+                    uf.union(f"s{ia}a", f"s{jb}a")
         # les segments du net qui touchent la région d'un de ses plans s'y connectent
+        # (échantillonnage le long du segment : une piste qui traverse le plan se connecte)
         for pname, plane in state.data.get("planes", {}).items():
             if plane["net"] != name:
                 continue
@@ -609,12 +717,27 @@ def _check_connectivity(state, expected_nets):
             for node, (ex, ey), el, hw in endpoints:
                 if el == plane["layer"] and in_region(region, ex, ey):
                     uf.union(node, ("plane", pname))
+            for ia, (a, b), el, wa in _segs:
+                ax, ay = a
+                bx, by = b
+                if el != plane["layer"]:
+                    continue
+                length = math.hypot(bx - ax, by - ay)
+                step = max(wa / 2, 0.01)
+                n = max(int(math.ceil(length / step)), 1)
+                if any(in_region(region, ax + (bx - ax) * k / n, ay + (by - ay) * k / n)
+                       for k in range(n + 1)):
+                    uf.union(f"s{ia}a", ("plane", pname))
         for j, via in enumerate(entry.get("vias", [])):
             radius = float(via.get("pad_mm", 0.6)) / 2
             vx, vy = float(via["x"]), float(via["y"])
-            for node, (ex, ey), _layer, half_w in endpoints:
-                if math.hypot(ex - vx, ey - vy) <= radius + half_w + _EPS:
-                    uf.union(f"v{j}", node)
+            vi, vj = via_span(state, via)
+            # distance complète via -> segment (jonction en T au milieu d'une piste)
+            for ia, (a, b), el, wa in _segs:
+                if not (vi <= layer_index(state, el) <= vj):
+                    continue
+                if _seg_seg_dist((a, b), ((vx, vy), (vx, vy))) <= radius + wa / 2 + _EPS:
+                    uf.union(f"v{j}", f"s{ia}a")
             # un via sur un pad de son net connecte le pad
             for k, pad in enumerate(pads):
                 if math.hypot(pad["x"] - vx, pad["y"] - vy) <= pad["size_mm"] / 2 + radius + _EPS:
@@ -631,11 +754,18 @@ def _check_connectivity(state, expected_nets):
                 if in_region(region_of(plane, state.data["board"]), vx, vy):
                     uf.union(f"v{j}", ("plane", pname))
         for k, pad in enumerate(pads):
-            for node, (ex, ey), layer, half_w in endpoints:
-                if layer_index(state, layer) != layer_index(state, pad["layer"]):
+            for i, ab, layer, w in _segs:
+                if layer_index(state, layer) != layer_index(state, pad["layer"]) and not pad.get("drill_mm"):
                     continue
-                if math.hypot(ex - pad["x"], ey - pad["y"]) <= pad["size_mm"] / 2 + half_w + _EPS:
-                    uf.union(f"p{k}", node)
+                if pad.get("w_mm") and pad.get("h_mm"):
+                    d = _seg_rect_dist(ab[0][0], ab[0][1], ab[1][0], ab[1][1],
+                                       pad["x"], pad["y"], pad["w_mm"] / 2, pad["h_mm"] / 2)
+                    thresh = w / 2
+                else:
+                    d = _point_seg_dist(pad["x"], pad["y"], ab[0][0], ab[0][1], ab[1][0], ab[1][1])
+                    thresh = pad["size_mm"] / 2 + w / 2
+                if d <= thresh + _EPS:
+                    uf.union(f"p{k}", f"s{i}a")
         roots = {uf.find(f"p{k}") for k in range(len(pads))}
         if len(roots) > 1:
             root0 = uf.find("p0")

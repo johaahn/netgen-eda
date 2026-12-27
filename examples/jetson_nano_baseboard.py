@@ -768,6 +768,10 @@ for _n, _v, _plan in ((gnd, 0.0, "main"), (v1v8, 1.8, "1V8"), (v3v3, 3.3, "3V3")
     _n.pins[0].set_power(_v, plan=_plan)
 
 # ---------- 2. Carte : contour 100x55 mm, 8 couches comme l'amont ----------
+# départ propre : on ne recharge pas un état de run précédent
+_board_json = "jetson_nano_baseboard.json"
+if os.path.exists(_board_json):
+    os.remove(_board_json)
 board("jetson_nano_baseboard.json", width_mm=100.226, height_mm=55, layers=8, grid_mm=0.0001, auto_planes_from_schematic=False,
       design_rules={"clearance_mm": 0.125, "trace_width_mm": 0.125,
                     "via_drill_mm": 0.15, "via_pad_mm": 0.5, "max_aspect_ratio": 11.0})  # regles design amont

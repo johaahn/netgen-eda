@@ -288,6 +288,10 @@ vbus.pins[0].set_power(5.0, plan="VBUS")
 v3v3.pins[0].set_power(3.3, plan="3V3")
 gnd.pins[0].set_power(0.0, plan="main")
 
+# départ propre : on ne recharge pas un état de run précédent
+_board_json = "hackrf_one_board.json"
+if os.path.exists(_board_json):
+    os.remove(_board_json)
 ng = board("hackrf_one_board.json", width_mm=BOARD_W, height_mm=BOARD_H,
            layers=4, grid_mm=0.0001, auto_planes_from_schematic=False,
            design_rules={"clearance_mm": 0.1778, "trace_width_mm": 0.3048})  # regles design amont (hackrf-one)
