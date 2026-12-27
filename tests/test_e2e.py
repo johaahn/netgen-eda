@@ -1775,8 +1775,12 @@ class TestOrangeCrabE2E(unittest.TestCase):
         rules = {v.rule for v in errors}
         # tous les nets du sous-ensemble sont routés (pas de net_routed)
         self.assertNotIn("net_routed", rules)
-        # pads alignés sur la grille board 0.0001 mm (rotations snappées 90 deg)
+        # pads alignés sur la grille opérateur 0.025 mm (offsets snappés au CEIL
+        # à la pose, rotations snappées 90 deg) -> pad_grid_alignment clean
         self.assertNotIn("pad_grid_alignment", rules)
+        # tailles de pad non impaires à 0.025 -> signalées en warning (peinture
+        # floor->ceil les rend impaires de toute façon)
+        self.assertIn("pad_size_grid", {v.rule for v in violations if v.severity == "warning"})
         # placement propre : contour, recouvrements, keep-out, NPTH
         self.assertNotIn("board_outline", rules)
         self.assertNotIn("component_clearance", rules)

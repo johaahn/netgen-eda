@@ -43,7 +43,7 @@ from netgen_eda.board import BoardState, run_drc
 # Règles du bloc setup amont (voir docstring)
 DESIGN_RULES = {"clearance_mm": 0.0889, "trace_width_mm": 0.15,
                 "via_drill_mm": 0.4, "via_pad_mm": 0.6}
-BOARD_GRID = 0.0001  # précision nm du .kicad_pcb amont
+BOARD_GRID = 0.025  # grille fixe opérateur (25 um) ; offsets de pads snappés au ceil à la pose
 
 
 def scenario_kicad_drc():
@@ -52,7 +52,7 @@ def scenario_kicad_drc():
     Retourne (state, violations). Les pads des 6 couches amont sont posés en
     L1..L6 ; la règle propre à netgen `trace_width_grid` (largeur 2N+1 x grille)
     est levée car les largeurs amont (0.089..0.25 mm) ne sont pas des multiples
-    impairs de 0.0001 mm.
+    impairs de la grille.
     """
     state = BoardState()
     state.set_board(ORANGECRAB_BOARD["width_mm"], ORANGECRAB_BOARD["height_mm"],
