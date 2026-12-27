@@ -35,7 +35,7 @@ except ImportError:
 
 def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, history=None,
                        pth_multilayer=False, own_w=None):
-    """Payload commun (board, grille, obstacles statiques via prefill) for a or N nets."""
+    """Payload common (board, grille, obstacles statiques via prefill) for a or N nets."""
     from .drc import _bbox, _pad_positions, board_rules, class_rules, clearance_between, layer_order, via_span
     from .planes import region_of
     board = state.data["board"]
@@ -47,7 +47,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
     rules = board_rules(board)
     clearance = rules["clearance_mm"]
     # half-width of the trace in progress : added to corridors DYNAMIQUES (segments,
-    # vias of others nets) for a clearance edge-to-edge conforme au DRC. Pads and
+    # vias of others nets) for a clearance edge-to-edge conforme at DRC. Pads and
     # plans (base statique) not the prennent NOT : gonfler the grid statique by the
     # width max ralentissait massivement the router.
     if own_w is None:
@@ -71,8 +71,8 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
                             pad_pts.append([pad["x"], pad["y"], pr, li])
                     else:
                         pad_pts.append([pad["x"], pad["y"], pr, L(pad["layer"])])
-    boxes = []          # keep-out uniquement : bloque ALL the layers
-    comp_boxes = []     # packages components : not bloquent THAT leur propre layer
+    boxes = []          # keep-out only : bloque ALL the layers
+    comp_boxes = []     # packages components : not bloquent THAT their propre layer
     unblock_boxes = []
     for ref, entry in state.data["placement"].items():
         b = list(_bbox(entry))
@@ -96,7 +96,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
         if net is not None and plane["net"] == net:
             continue
         if plane.get("layer", "bottom") not in order:
-            continue  # layer inconnue of stackup : ignorée
+            continue  # layer unknown of stackup : ignored
         x0, y0, x1, y1 = region_of(plane, board)
         c = float(plane.get("clearance_mm", clearance)) + rules["trace_width_mm"] / 2
         layer_boxes.append([x0 - c, y0 - c, x1 + c, y1 + c, L(plane["layer"])])
@@ -125,14 +125,14 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
             for l in range(i, j + 1):
                 mask |= 1 << l
             vias_all.append([via["x"], via["y"], float(via.get("pad_mm", 0.6)) / 2 + clearance + own_w / 2, mask])
-    # DELTA : seules the traces/vias routed from the dernier call sont envoyées
+    # DELTA : seules the traces/vias routed from the dernier call are sent
     # (the marquage cumulatif ROUTED is preserved Side Rust between the calls)
     sent = state.data.setdefault("_routed_sent", {"segs": 0, "vias": 0})
     segs = segs_all[sent["segs"]:]
     vias = vias_all[sent["vias"]:]  # delta : written in the grid ROUTED Side Rust
     sent["segs"] = len(segs_all)
     sent["vias"] = len(vias_all)
-    # the grid d'occupation (prefill) is the SEULE representation of points interdits :
+    # the grid of occupation (prefill) is the SEULE representation of points interdits :
     # outline, cutouts, NPTH, components -> written in the grid, lus in base Side Rust
     import uuid as _uuid
     uid = _uid_str(state.data)
@@ -140,7 +140,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
     if (state.data.get("_grid_uid") != uid or occ is None
             or abs(float(occ.get("grid_mm", 0)) - float(grid_mm)) > 1e-9):
         from .placement import prefill_grid
-        prefill_grid(state, grid_mm=grid_mm)  # re-préremplit if the grid of routing differs
+        prefill_grid(state, grid_mm=grid_mm)  # re-prefills if the grid of routing differs
     payload = {
         "board_uid": uid,
         "grid_key": f'{uid}:{state.data.get("_grid_ver", 0)}',
@@ -156,8 +156,8 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
     # id digital of net routed (for the grid owner : owner==net_id is unblockable)
     net_ids = state.data.setdefault("_net_ids", {})
     payload["net_id"] = net_ids.setdefault(net, len(net_ids) + 2) if net is not None else 0
-    # NOT of window of search : l'A* Rust couvre the board whole (grille fixe,
-    # buffers statiques reused, no allocation to l'execution)
+    # NOT of window of search : the A* Rust couvre the board whole (grille fixe,
+    # buffers statiques reused, no allocation to the execution)
     return payload, L, nl
 
 
@@ -215,7 +215,7 @@ def rust_route_all(state, jobs, grid_mm=0.1, progress_cb=None):
     if not HAS_RUST:
         return None
     payload, L, nl = build_base_payload(state, net=None, grid_mm=grid_mm, own_w=0.0)
-    # pads of ALL nets of batch : to unblock, and bboxes of leurs components to unblock
+    # pads of ALL nets of batch : to unblock, and bboxes of their components to unblock
     from .drc import _pad_positions, _bbox, board_rules as _br, class_rules as _cr
     _clr = _br(state.data["board"])["clearance_mm"]
     job_nets = {j[0] for j in jobs}

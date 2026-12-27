@@ -1,2 +1,2 @@
 # pcbc
-PCBC is a Python library for programmatically generating electronic schematics and netlists
+PCBC is a Python compiler for programmatically generating electronic schematics, netlists and routed PCBs

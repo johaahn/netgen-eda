@@ -1,5 +1,5 @@
-"""Export .kicad_pcb (KiCad 8) from BoardState — the board s'ouvre directement
-in KiCad (éditable, DRC KiCad, re-export Gerber).
+"""Export .kicad_pcb (KiCad 8) from BoardState — the board ouvre directement
+in KiCad (editable, DRC KiCad, re-export Gerber).
 
 Mapping : placement -> (footprint ... (pad ... (net N))), routing ->
 (segment ...)/(via ...), plans -> (zone ... (polygon ...)), outline/cutouts/NPTH
@@ -198,7 +198,7 @@ def _edge_blocks(state):
 
 
 def write_kicad_pcb(state, path):
-    """Written a .kicad_pcb KiCad 8 complet from l'state of the board. Deterministic."""
+    """Written a .kicad_pcb KiCad 8 complet from the state of the board. Deterministic."""
     nets, net_ids = _net_table(state)
     seg_lines, via_lines = _routing_blocks(state, net_ids)
     parts = [

@@ -76,7 +76,7 @@ def _inner_copper_gerber(state, layer, cu_name):
 
 
 def _stair_corner_triangles(segs):
-    """Triangles of chanfrein 45° aux corners to 90° of paths in escalier (same net,
+    """Triangles of chanfrein 45° at corners to 90° of paths in escalier (same net,
     same layer, same width) : lissent the rendu gerber of traces in diagonale.
     Returns a list of triangles [(ax, ay), (bx, by), (cx, cy)]."""
     import math
@@ -110,7 +110,7 @@ def _stair_corner_triangles(segs):
             cur = key(segs[j]["to"]) if key(segs[j]["from"]) == cur else key(segs[j]["from"])
         # corners to 90° the long of the Chain
         for a, b in zip(chain, chain[1:]):
-            # point commun aux deux segments
+            # point common at deux segments
             common = None
             for p in (a["from"], a["to"]):
                 if key(p) in (key(b["from"]), key(b["to"])):
@@ -127,7 +127,7 @@ def _stair_corner_triangles(segs):
                 continue  # not a corner to 90° (collinear or demi-tour)
             w = float(a.get("width_mm", 0.2))
             h = w / 2.0
-            # triangle au corner : vertex + 2 points to w/2 the long of 2 directions entrantes
+            # triangle at corner : vertex + 2 points to w/2 the long of 2 directions entrantes
             p1 = (common[0] - u1[0] * h, common[1] - u1[1] * h)
             p2 = (common[0] + u2[0] * h, common[1] + u2[1] * h)
             tris.append([common, p1, p2])
@@ -135,7 +135,7 @@ def _stair_corner_triangles(segs):
 
 
 def _layer_gerber(state, layer):
-    """Contenu Gerber d'a layer copper ('top' -> F.Cu, 'bottom' -> B.Cu)."""
+    """Contenu Gerber of a layer copper ('top' -> F.Cu, 'bottom' -> B.Cu)."""
     apertures = {}
     body = []
     for ref, entry in sorted(state.data["placement"].items()):
@@ -325,10 +325,10 @@ def _drill_file(state):
 
 def write_gerber(state, outdir, check=True):
     """Exporte the Gerber (F.Cu, B.Cu, Edge.Cuts) + the drill Excellon (drill.drl,
-    vias PTH + holes NPTH) from l'state of the board.
+    vias PTH + holes NPTH) from the state of the board.
 
     Deterministic : same state -> files identiques. If `check`, refuse
-    d'export when the DRC a of violations (geometry + continuity).
+    of export when the DRC a of violations (geometry + continuity).
     Returns the list of files written.
     """
     if check:

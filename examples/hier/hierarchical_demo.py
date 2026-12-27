@@ -1,5 +1,5 @@
-"""Demo e2e d'a design hierarchical multi-files : the design parent imports
-l'object hierarchical PowerStage (power_stage.py), which lui-same imports the
+"""Demo e2e of a design hierarchical multi-files : the design parent imports
+the object hierarchical PowerStage (power_stage.py), which lui-same imports the
 under-design RC (rc_stage.py).
 
 Run from examples/hier/ :  PYTHONPATH=../.. python hierarchical_demo.py
@@ -67,7 +67,7 @@ def hier_routing():
     print("DRC: %d error(s)" % len(errors))
     for v in errors[:10]:
         print("  ", v.severity, v.rule, v.net, v.message[:80])
-    assert not errors, "the demo hierarchical doit finir without error DRC"
+    assert not errors, "the demo hierarchical doit finish without error DRC"
     print("OK: demo hierarchical multi-files without error")
 
 

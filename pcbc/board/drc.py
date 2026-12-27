@@ -24,7 +24,7 @@ def layer_order(state):
 
 
 def layer_index(state, name):
-    """Index d'a layer in layer_order. Accepte also the alias
+    """Index of a layer in layer_order. Accepte also the alias
     'top'/'bottom' (endpoints of stackup) for compat 2 layers."""
     order = layer_order(state)
     if name in order:
@@ -33,7 +33,7 @@ def layer_index(state, name):
         return 0
     if name == "bottom":
         return len(order) - 1
-    raise KeyError(f"layer inconnue: {name!r}")
+    raise KeyError(f"layer unknown: {name!r}")
 
 
 def via_span(state, via):
@@ -49,9 +49,9 @@ def via_span(state, via):
     return min(i, j), max(i, j)
 
 
-# Values usuelles PUBLIQUES inspired of l'IPC-2221 (approximation, conducteurs
+# Values usuelles PUBLIQUES inspired of the IPC-2221 (approximation, conducteurs
 # externes no coated, level of the mer, pollution degree 2) : voltage (V) ->
-# espacement min (mm). This n'is NOT a reproduction of the norme copyrightée ni a
+# espacement min (mm). This not is NOT a reproduction of the norme copyrighted nor a
 # certification IPC.
 _VOLTAGE_TABLE = [
     (15, 0.13), (30, 0.25), (50, 0.40), (100, 0.50), (170, 0.60),
@@ -62,7 +62,7 @@ _VOLTAGE_TABLE = [
 # Conducteurs INTERNES (embedded in the substrat FR4, values usuelles inspired of the
 # table interne IPC-2221) :
 # stiffness of FR4 ~20-40 kV/mm >> air, so espacements ~2x more faibles, and NOT of
-# downgrade in altitude (the substrat n'is not of l'air).
+# downgrade in altitude (the substrat not is not of the air).
 _VOLTAGE_TABLE_INTERNAL = [
     (15, 0.06), (30, 0.13), (50, 0.20), (100, 0.25), (170, 0.30),
     (250, 0.40), (500, 0.75),
@@ -74,9 +74,9 @@ FR4_DIELECTRIC_STRENGTH_KV_MM = 20.0
 
 def clearance_for_voltage(voltage_v, pressure_hpa=1013.25, internal=False):
     """Espacement mini (mm) between deux conducteurs for a difference of potentiel
-    `voltage_v` (V). `internal=False` : conducteurs externes, in l'air, to the
+    `voltage_v` (V). `internal=False` : conducteurs externes, in the air, to the
     pression `pressure_hpa` (hPa) — table IPC-2221 level of the mer + downgrade
-    altitude (1013.25/p)^0.8 ; au-beyond of 500 V, IPC-9592 : 2,5 mm/kV, exposant 1.0.
+    altitude (1013.25/p)^0.8 ; at-beyond of 500 V, IPC-9592 : 2,5 mm/kV, exposant 1.0.
     `internal=True` : conducteurs internes embedded in the FR4 — table interne
     IPC-2221 (~2x more faible), NOT of downgrade in altitude."""
     v = abs(float(voltage_v))
@@ -87,7 +87,7 @@ def clearance_for_voltage(voltage_v, pressure_hpa=1013.25, internal=False):
                 base = mm
                 break
         else:
-            base = 0.00125 * v  # 1,25 mm/kV in interne au-beyond of 500 V
+            base = 0.00125 * v  # 1,25 mm/kV in interne at-beyond of 500 V
         return base
     base = _VOLTAGE_TABLE[-1][1]
     for limit, mm in _VOLTAGE_TABLE:
@@ -95,13 +95,13 @@ def clearance_for_voltage(voltage_v, pressure_hpa=1013.25, internal=False):
             base = mm
             break
     else:
-        base = 0.0025 * v  # au-beyond of 500 V : 2.5 mm/kV (air)
+        base = 0.0025 * v  # at-beyond of 500 V : 2.5 mm/kV (air)
     p = float(pressure_hpa)
     if p <= 0:
         raise ValueError("pressure_hpa doit to be > 0")
     if v > 500:
-        # RULE usuelle inspired of l'IPC-9592 (haute voltage) : 2,5 mm/kV in air at the level of of the mer,
-        # downgrade fort in altitude (stiffness of l'air ~ pression) : exposant 1.0
+        # RULE usuelle inspired of the IPC-9592 (haute voltage) : 2,5 mm/kV in air at the level of of the mer,
+        # downgrade fort in altitude (stiffness of the air ~ pression) : exposant 1.0
         return 0.0025 * v * (1013.25 / p) ** 1.0
     return base * (1013.25 / p) ** 0.8
 
@@ -113,7 +113,7 @@ _POLLUTION_FACTOR = {1: 1.0, 2: 1.6, 3: 2.5}
 def creepage_for_voltage(voltage_v, pollution_degree=2, pressure_hpa=1013.25):
     """Row of fuite (creepage, mm) for `voltage_v` (V) : clearance of reference
     (level of the mer, no downgraded in altitude — the area not depends not of
-    l'air) x facteur of Degree of pollution (1: 1.0, 2: 1.6, 3: 2.5)."""
+    the air) x facteur of Degree of pollution (1: 1.0, 2: 1.6, 3: 2.5)."""
     base = clearance_for_voltage(voltage_v, pressure_hpa=1013.25)
     return base * _POLLUTION_FACTOR.get(int(pollution_degree), 1.6)
 
@@ -125,7 +125,7 @@ def _net_voltage(state, name):
 
 def width_for_current_amps(current_a, delta_t_c=10.0, internal=False, t_mm=0.035):
     """Width of trace (mm) necessary for a current `current_a` (A) with a
-    élévation of temperature `delta_t_c` (°C), copper d'thickness `t_mm`.
+    elevation of temperature `delta_t_c` (°C), copper of thickness `t_mm`.
     Formule IPC-2221 : I = k * dT^0.44 * A^0.725 (A in mils², k=0.048 externe,
     0.024 interne). Layer externe (top/bottom) -> internal=False."""
     i = float(current_a)
@@ -139,7 +139,7 @@ def width_for_current_amps(current_a, delta_t_c=10.0, internal=False, t_mm=0.035
 
 
 def via_current_capacity_a(drill_mm, t_mm=0.035, delta_t_c=10.0):
-    """Max current (A) d'a via : was cylindrique of section A = pi * drill * t,
+    """Max current (A) of a via : was cylindrique of section A = pi * drill * t,
     formule IPC-2221 I = k * dT^0.44 * A^0.725 (k = 0.048, via = area externe)."""
     d = float(drill_mm)
     t = float(t_mm)
@@ -156,7 +156,7 @@ def vias_needed_for_current(current_a, drill_mm, t_mm=0.035, delta_t_c=10.0):
 
 
 def net_length_mm(state, net):
-    """Length routed d'a net (mm) : somme of segments (vias no counted)."""
+    """Length routed of a net (mm) : somme of segments (vias no counted)."""
     entry = state.data["routing"]["nets"].get(net)
     if entry is None:
         return 0.0
@@ -166,15 +166,15 @@ def net_length_mm(state, net):
         total += math.hypot(b[0] - a[0], b[1] - a[1])
     return total
 
-# Rules geometric by classe IPC (inspired d'IPC-2221, values by default
-# ajustables). Classe 3 = haute density (specifications more tight).
+# Rules geometric by class IPC (inspired of IPC-2221, values by default
+# ajustables). Class 3 = haute density (specifications more tight).
 IPC_CLASSES = {
     "1": {
         "clearance_mm": 0.25,
         "trace_width_mm": 0.20,
         "via_drill_mm": 0.40,
         "via_pad_mm": 0.80,
-        "min_annular_ring_mm": 0.15,   # value usuelle inspired of l'IPC-6012 classe 1
+        "min_annular_ring_mm": 0.15,   # value usuelle inspired of the IPC-6012 class 1
         "max_aspect_ratio": 6.0,       # thickness / drill
     },
     "2": {
@@ -182,7 +182,7 @@ IPC_CLASSES = {
         "trace_width_mm": 0.15,
         "via_drill_mm": 0.30,
         "via_pad_mm": 0.60,
-        "min_annular_ring_mm": 0.10,   # value usuelle inspired of l'IPC-6012 classe 2
+        "min_annular_ring_mm": 0.10,   # value usuelle inspired of the IPC-6012 class 2
         "max_aspect_ratio": 8.0,
     },
     "3": {
@@ -190,7 +190,7 @@ IPC_CLASSES = {
         "trace_width_mm": 0.10,
         "via_drill_mm": 0.20,
         "via_pad_mm": 0.40,
-        "min_annular_ring_mm": 0.05,   # value usuelle inspired of l'IPC-6012 classe 3
+        "min_annular_ring_mm": 0.05,   # value usuelle inspired of the IPC-6012 class 3
         "max_aspect_ratio": 10.0,
     },
 }
@@ -216,14 +216,14 @@ class Violation:
 def ipc_rules(ipc_class):
     key = str(ipc_class)
     if key not in IPC_CLASSES:
-        raise KeyError(f"classe IPC inconnue: {ipc_class} (attendu: {sorted(IPC_CLASSES)})")
+        raise KeyError(f"class IPC unknown: {ipc_class} (attendu: {sorted(IPC_CLASSES)})")
     return IPC_CLASSES[key]
 
 
 def board_rules(board):
-    """Rules of design effectives of the board : defaults of the classe IPC
-    remplacés by the `design_rules` declared at the level of board (ex. rules d'a
-    fabricant / d'a project amont : clearance 0.125, via 0.15/0.5...)."""
+    """Rules of design effectives of the board : defaults of the class IPC
+    replaced by the `design_rules` declared at the level of board (ex. rules of a
+    fabricant / of a project amont : clearance 0.125, via 0.15/0.5...)."""
     base = dict(ipc_rules(board.get("ipc_class", "2")))
     base.update(board.get("design_rules") or {})
     return base
@@ -234,7 +234,7 @@ def net_class_of(state, net):
 
 
 def class_rules(state, net):
-    """Rules effectives d'a net : classe IPC + net class + options by net."""
+    """Rules effectives of a net : class IPC + net class + options by net."""
     base = board_rules(state.data["board"])
     base.setdefault("same_net_clearance_mm", 0.0)
     base.update(state.data["rules"]["net_classes"].get(net_class_of(state, net), {}))
@@ -251,7 +251,7 @@ def _rule_match(pattern, net):
 
 
 def has_impedance_rule(state, net):
-    """True if a RULE d'impedance checked s'applique to this net : the width
+    """True if a RULE of impedance checked applies to this net : the width
     of trace is then imposed by Z0, NOT snapped to the grid (2N+1)."""
     for rule in state.data["rules"].get("custom_rules", []):
         if rule.get("kind") == "impedance" and _rule_match(rule.get("net_a"), net):
@@ -290,9 +290,9 @@ def _footprint_of(entry):
 
 
 def _bbox(entry):
-    """Box englobante axis-aligned of the footprint turn d'a angle quelconque :
-    w' = |w·cosθ| + |h·sinθ|, h' = |w·sinθ| + |h·cosθ| (identique to l'exchange w/h
-    aux multiples of 90°)."""
+    """Box englobante axis-aligned of the footprint turn of a angle quelconque :
+    w' = |w·cosθ| + |h·sinθ|, h' = |w·sinθ| + |h·cosθ| (identique to the exchange w/h
+    at multiples of 90°)."""
     w, h = _footprint_of(entry)
     rot = float(entry.get("rot", 0)) % 360
     if rot % 90 == 0:
@@ -315,7 +315,7 @@ def _box_distance(a, b):
 
 
 def _obb_corners(x, y, w, h, rot_deg):
-    """4 corners of the box turn (OBB) d'a component placed."""
+    """4 corners of the box turn (OBB) of a component placed."""
     r = math.radians(rot_deg % 360)
     c, s = math.cos(r), math.sin(r)
     hw, hh = w / 2.0, h / 2.0
@@ -341,7 +341,7 @@ def _obb_overlap(ax, ay, wa, ha, ra, bx, by, wb, hb, rb):
 
 
 def _component_dist(entry_a, entry_b, clearance):
-    """Distance between deux components placed. If l'a is rotated d'a angle no
+    """Distance between deux components placed. If the a is rotated of a angle no
     multiple of 90°, test SAT on the OBB inflated of clearance (consistent with
     the placeur Rust) : overlap -> 0.0, gap < clearance -> < clearance."""
     ra = float(entry_a.get("rot", 0)) % 90
@@ -497,7 +497,7 @@ def _poly_hits_rect(poly, rx0, ry0, rx1, ry1):
 
 
 def _pad_positions(ref, entry):
-    """Positions absolues of pads d'a component (offsets pivoted according to rot)."""
+    """Positions absolues of pads of a component (offsets pivoted according to rot)."""
     rot = float(entry.get("rot", 0)) % 360
     cx, cy = float(entry["x"]), float(entry["y"])
     pads = []
@@ -609,13 +609,13 @@ def _pad_plane_connected(pad, plane, board):
 
 
 def _check_connectivity(state, expected_nets):
-    """Continuity electrical : pads d'a net connected by segments/vias (union-find).
+    """Continuity electrical : pads of a net connected by segments/vias (union-find).
 
-    A via connecte the deux layers ; a pad not itself connecte qu'aux segments
-    of its layer (or to a via). All pad d'a net doit to be in the same
+    A via connecte the deux layers ; a pad not itself connecte that at segments
+    of its layer (or to a via). All pad of a net doit to be in the same
     composante connexe that the others pads of net.
 
-    Computation in Rust (union-find) when l'extension is disponible, otherwise repli Python.
+    Computation in Rust (union-find) when the extension is disponible, otherwise repli Python.
     """
     rust_viol = None
     try:
@@ -662,7 +662,7 @@ def _check_connectivity(state, expected_nets):
         violations = [Violation(type=("unconnected" if v["rule"] == "net_connectivity" else "unrouted"),
                                 message=v["message"], rule=v["rule"], net=v["net"],
                                 x=v["x"], y=v["y"]) for v in rust_viol]
-        # the repli Python IC-dessous handles also net_routed ; not the faire qu'in fallback
+        # the repli Python IC-dessous handles also net_routed ; not the do that in fallback
         return violations
     violations = []
     pads_by_net = {}
@@ -678,7 +678,7 @@ def _check_connectivity(state, expected_nets):
             continue
         entry = nets.get(name, {"segments": [], "vias": []})
         uf = _UnionFind()
-        # pads of same net in the same footprint sont implicitement connected
+        # pads of same net in the same footprint are implicitement connected
         for i in range(len(pads)):
             for j in range(i + 1, len(pads)):
                 if pads[i]["ref"] == pads[j]["ref"]:
@@ -717,7 +717,7 @@ def _check_connectivity(state, expected_nets):
                     continue
                 if _seg_seg_dist(ab, bb) <= (wa + wb) / 2 + _EPS:
                     uf.union(f"s{ia}a", f"s{jb}a")
-        # the segments of net which touchent the region d'a of its plans s'y connectent
+        # the segments of net which touchent the region of a of its plans y connectent
         # (sampling the long of segment : a trace which traverse the plan itself connecte)
         for pname, plane in state.data.get("planes", {}).items():
             if plane["net"] != name:
@@ -741,7 +741,7 @@ def _check_connectivity(state, expected_nets):
             radius = float(via.get("pad_mm", 0.6)) / 2
             vx, vy = float(via["x"]), float(via["y"])
             vi, vj = via_span(state, via)
-            # distance complete via -> segment (jonction in T in the middle d'a trace)
+            # distance complete via -> segment (jonction in T in the middle of a trace)
             for ia, (a, b), el, wa in _segs:
                 if not (vi <= layer_index(state, el) <= vj):
                     continue
@@ -751,7 +751,7 @@ def _check_connectivity(state, expected_nets):
             for k, pad in enumerate(pads):
                 if math.hypot(pad["x"] - vx, pad["y"] - vy) <= pad["size_mm"] / 2 + radius + _EPS:
                     uf.union(f"p{k}", f"v{j}")
-            # a via in the region d'a plan of its net s'y connecte (2 layers)
+            # a via in the region of a plan of its net y connecte (2 layers)
             for pname, plane in state.data.get("planes", {}).items():
                 if plane["net"] != name:
                     continue
@@ -782,7 +782,7 @@ def _check_connectivity(state, expected_nets):
             violations.append(
                 Violation(
                     type="unconnected",
-                    message=f"net {name} : the pad of {orphan['ref']} n'is not connected au remains of net",
+                    message=f"net {name} : the pad of {orphan['ref']} not is not connected at remains of net",
                     rule="net_connectivity",
                     ref=orphan["ref"],
                     net=name,
@@ -811,11 +811,11 @@ def _check_connectivity(state, expected_nets):
 
 def sync_plane_antipads(state):
     """Garantit that each plan a a anti-pad (zone of clearance) around
-    each via/pad d'a other net which the traverse.
+    each via/pad of a other net which the traverse.
 
-    Radius of l'anti-pad = radius of drill + clearance of plan (0.5 mm by
-    default). The anti-pads sont stored in the plan : the DRC checks then
-    really leur présence and leur size (RULE `plane_via_clearance`).
+    Radius of the anti-pad = radius of drill + clearance of plan (0.5 mm by
+    default). The anti-pads are stored in the plan : the DRC checks then
+    really their presence and their size (RULE `plane_via_clearance`).
     """
     planes = state.data["planes"]
     nets = state.data["routing"]["nets"]
@@ -845,7 +845,7 @@ def sync_plane_antipads(state):
 
 
 def summarize_violations(violations):
-    """Group the violations by RULE (count décroissant) with a example
+    """Group the violations by RULE (count decreasing) with a example
     structured each — for analyse by a LLM or a humain before retouche."""
     from collections import Counter
     counts = Counter(v.rule for v in violations)
@@ -861,9 +861,9 @@ def summarize_violations(violations):
 
 
 def drc_placement_from_grid(state, clearance):
-    """DRC of placement from the grid d'occupation pre-remplie (Rust, grille commune
+    """DRC of placement from the grid of occupation pre-remplie (Rust, grille common
     board.grid_mm) : the grid fournit the CANDIDATS (pairs of components adjacents,
-    components hors outline), the jugement final remains geometric exact.
+    components out outline), the jugement final remains geometric exact.
     Returns a list of Violation, or None if not of grille."""
     grid = state.data.get("_occupancy_grid")
     if not grid:
@@ -889,7 +889,7 @@ def drc_placement_from_grid(state, clearance):
                 type="clearance",
                 message=f"clearance < {clearance} mm between {ra} and {rb} (grille)",
                 rule="component_clearance", ref=rb, x=eb["x"], y=eb["y"]))
-    # hors outline : candidats = components whose a cellule of bbox is hors board
+    # out outline : candidats = components whose a cellule of bbox is out board
     for ref in refs:
         entry = state.data["placement"][ref]
         if entry.get("on_edge"):
@@ -898,7 +898,7 @@ def drc_placement_from_grid(state, clearance):
         corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
         if not all(inside_board(state, cx, cy) for cx, cy in corners):
             out.append(Violation(
-                type="bounds", message=f"{ref} hors of outline / Cutout (grille)",
+                type="bounds", message=f"{ref} out of outline / Cutout (grille)",
                 rule="board_outline", ref=ref, x=entry["x"], y=entry["y"]))
     return out
 
@@ -906,7 +906,7 @@ def drc_placement_from_grid(state, clearance):
 def _check_net_clearance(state, segs_by_net, board, violations):
     """net_clearance / voltage_clearance between segments of nets different, same layer.
 
-    Computation in Rust (index spatial, O(n)) via pcbc_rust.drc_check when l'extension
+    Computation in Rust (index spatial, O(n)) via pcbc_rust.drc_check when the extension
     is disponible ; otherwise boucle Python with index spatial maison.
     """
     clearance = board_rules(board)["clearance_mm"]
@@ -989,14 +989,14 @@ def _check_net_clearance(state, segs_by_net, board, violations):
                                 my = (a1[1] + b1[1] + a2[1] + b2[1]) / 4
                                 violations.append(Violation(
                                     type="clearance",
-                                    message=f"clearance between {na} ({va} V) and {nb} ({vb} V) : {dist - (w1 + w2) / 2:.3f} mm < {seg_clearance:.3f} mm requis (voltage/pression)",
+                                    message=f"clearance between {na} ({va} V) and {nb} ({vb} V) : {dist - (w1 + w2) / 2:.3f} mm < {seg_clearance:.3f} mm required (voltage/pression)",
                                     rule=rule, net=nb, x=mx, y=my))
 
 
 def _check_planes(state, violations):
     """Rules of plans : plane_outline, plane_overlap, plane_via_clearance.
 
-    Computation in Rust when l'extension is disponible, otherwise repli Python.
+    Computation in Rust when the extension is disponible, otherwise repli Python.
     """
     board = state.data["board"]
     base_clearance = float(board_rules(board)["clearance_mm"])
@@ -1037,7 +1037,7 @@ def _check_planes(state, violations):
             violations.append(Violation(type=_tmap.get(v["rule"], v["rule"]), message=v["message"],
                                          rule=v["rule"], net=v["net"], x=v["x"], y=v["y"]))
         return
-    # ---- repli Python (identique to l'original) ----
+    # ---- repli Python (identique to the original) ----
     clearance = base_clearance
     planes = state.data.get("planes", {})
     plane_boxes = {}
@@ -1047,7 +1047,7 @@ def _check_planes(state, violations):
                 inside_board(state, cx, cy) for cx, cy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))):
             violations.append(
                 Violation(type="bounds",
-                          message=f"plan {pname} hors of outline of board",
+                          message=f"plan {pname} out of outline of board",
                           rule="plane_outline", net=plane["net"]))
         plane_boxes[pname] = (x0, y0, x1, y1, plane)
     pnames = sorted(planes)
@@ -1119,10 +1119,10 @@ def _check_routing_python(state, violations):
                     rule="trace_width_grid"))
                 break
 
-    # alignment of pads on the grid commune (board.grid_mm, default 0.05 mm) :
+    # alignment of pads on the grid common (board.grid_mm, default 0.05 mm) :
     # with of rotations in multiples of 90° and of centres snapped on the grid of
-    # placement, pads not sont on the grid that if leurs offsets d'footprint the
-    # sont also — otherwise the router peut manquer the centres of pads
+    # placement, pads not are on the grid that if their offsets of footprint the
+    # are also — otherwise the router peut manquer the centres of pads
     grid = board_grid_mm(board)
     if grid > 0:
         for ref in sorted(placement):
@@ -1133,8 +1133,8 @@ def _check_routing_python(state, violations):
                             Violation(
                                 type="grid_alignment",
                                 severity="error",
-                                message=(f"pad of {ref} hors grille {grid} mm "
-                                         f"(coord {coord:.4f} mm) — not d'footprint "
+                                message=(f"pad of {ref} off grid {grid} mm "
+                                         f"(coord {coord:.4f} mm) — not of footprint "
                                          f"compatible or rotation no multiple of 90°"),
                                 rule="pad_grid_alignment",
                                 ref=ref,
@@ -1146,9 +1146,9 @@ def _check_routing_python(state, violations):
 
     # PROPOSITION soumise to relecture : size of pad = multiple IMPAIR 2N+1 of the grid (like the width of
     # trace) : the pad is centered on its cellule, its halo is then exact in
-    # DRC geometric (not of near-miss < clearance due to l'arrondi of halo).
-    # Not s'applique that if a grille a been EXPLICITLY placed (board.grid_mm),
-    # not to the value by default 0.05 mm (placeholder before derivation PGCD).
+    # DRC geometric (not of near-miss < clearance due to the arrondi of halo).
+    # Not applies that if a grille a been EXPLICITLY placed (board.grid_mm),
+    # not to the value by default 0.05 mm (placeholder before derivation GCD).
     grid_x = board.get("grid_operator")
     if grid_x:
         grid = float(grid_x)
@@ -1179,7 +1179,7 @@ def _check_routing_python(state, violations):
 
 
     # Tenue dielectric BETWEEN LAYERS (substrat FR4) : if the stackup is declared,
-    # l'thickness of prepreg between layers doit tenir |dV| between nets of layers
+    # the thickness of prepreg between layers doit tenir |dV| between nets of layers
     # different (stiffness FR4 ~20 kV/mm, marge x2 -> 10 kV/mm effectif)
     st = stackup_of(state)
     if st and st.get("h_mm"):
@@ -1198,13 +1198,13 @@ def _check_routing_python(state, violations):
                     violations.append(
                         Violation(
                             type="dielectric_withstand",
-                            message=f"between {na} and {nb} on layers different : prepreg {h_mm} mm < {h_req:.3f} mm requis for {dv:.0f} V (FR4 {FR4_DIELECTRIC_STRENGTH_KV_MM} kV/mm, marge x2)",
+                            message=f"between {na} and {nb} on layers different : prepreg {h_mm} mm < {h_req:.3f} mm required for {dv:.0f} V (FR4 {FR4_DIELECTRIC_STRENGTH_KV_MM} kV/mm, marge x2)",
                             rule="dielectric_withstand",
                             net=nb,
                         )
                     )
 
-    # same-net spacing : segments d'a same net too close (except endpoints communes)
+    # same-net spacing : segments of a same net too close (except endpoints communes)
     for name, segs in segs_by_net.items():
         same_c = same_net_clearance(state, name)
         if same_c <= 0:
@@ -1228,7 +1228,7 @@ def _check_routing_python(state, violations):
                         )
                     )
 
-    # holes no metallized (NPTH) : no copper ni component not doit the toucher
+    # holes no metallized (NPTH) : no copper nor component not doit the toucher
     # (clearance IPC around each hole)
     npth_holes = npth_shapes(board)
     if npth_holes:
@@ -1277,7 +1277,7 @@ def _check_routing_python(state, violations):
                     if gap < clearance - _EPS:
                         _npth_violation(hi, hole, "via", name, via["x"], via["y"], gap)
 
-    # Cutouts internes (cutouts) : like the NPTH goal outlined, no percées
+    # Cutouts internes (cutouts) : like the NPTH goal outlined, no pierced
     cutouts = cutout_polygons(board)
     if cutouts:
         for ci, cpoly in enumerate(cutouts):
@@ -1449,7 +1449,7 @@ def _check_routing(state, violations):
 
 
 def _routing_payload(state):
-    """Payload JSON for drc_routing (the parameters of rules sont solved here,
+    """Payload JSON for drc_routing (the parameters of rules are solved here,
     in Python : tables IPC, ampacity, impedance remain the source unique)."""
     board = state.data["board"]
     order = layer_order(state)
@@ -1530,7 +1530,7 @@ def _check_placement_misc_python(state, violations):
         x0, y0, x1, y1 = bboxes[ref]
         corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
         # a connector of edge (preplace_edge, on_edge) peut chevaucher the outline ;
-        # idem if all pads sont in the outline (KiCad : seul the copper compte)
+        # idem if all pads are in the outline (KiCad : seul the copper compte)
         _pads = _pad_positions(ref, entry)
         _pads_in = all(inside_board(state, pd["x"], pd["y"]) for pd in _pads) if _pads else \
             all(inside_board(state, cx, cy) for cx, cy in corners)
@@ -1538,7 +1538,7 @@ def _check_placement_misc_python(state, violations):
             violations.append(
                 Violation(
                     type="bounds",
-                    message=f"{ref} hors of outline of board ({width_mm}x{height_mm} mm)",
+                    message=f"{ref} out of outline of board ({width_mm}x{height_mm} mm)",
                     rule="board_outline",
                     ref=ref,
                     x=entry["x"],
@@ -1559,7 +1559,7 @@ def _check_placement_misc_python(state, violations):
                     )
                 )
 
-    # RULE usuelle inspired of l'IPC-6012 : annular ring of pads traversants components
+    # RULE usuelle inspired of the IPC-6012 : annular ring of pads traversants components
     min_ar = rules.get("min_annular_ring_mm", 0.10)
     for ref, entry in placement.items():
         for pad in _pad_positions(ref, entry):
@@ -1619,7 +1619,7 @@ def _check_placement_misc_python(state, violations):
                     )
                 )
 
-    # length matching : lengths égales in a group of nets
+    # length matching : lengths equal in a group of nets
     for group in state.data["rules"].get("length_groups", []):
         lengths = {n: net_length_mm(state, n) for n in group["nets"]
                    if n in nets and net_length_mm(state, n) > 0}
@@ -1685,7 +1685,7 @@ def _check_placement_misc_python(state, violations):
                 violations.append(
                     Violation(
                         type="impedance",
-                        message=f"{name} : width {w_actual:.3f} mm hors cible {w_required:.3f} mm for Z0={rule['z0_ohm']} ohm (> {rule.get('tolerance_pct', 10.0)} %)",
+                        message=f"{name} : width {w_actual:.3f} mm out cible {w_required:.3f} mm for Z0={rule['z0_ohm']} ohm (> {rule.get('tolerance_pct', 10.0)} %)",
                         rule="impedance_mismatch",
                         net=name,
                     )
@@ -1724,7 +1724,7 @@ def _check_routing_extra_python(state, violations):
                     violations.append(
                         Violation(
                             type="trace_ampacity",
-                            message=f"trace of {name} : {w} mm < {w_req:.3f} mm requis for {current_a} A (IPC-2221)",
+                            message=f"trace of {name} : {w} mm < {w_req:.3f} mm required for {current_a} A (IPC-2221)",
                             rule="trace_ampacity",
                             net=name,
                             x=(a[0] + b[0]) / 2,
@@ -1736,7 +1736,7 @@ def _check_routing_extra_python(state, violations):
                     violations.append(
                         Violation(
                             type="bounds",
-                            message=f"trace of {name} hors of outline of board in ({px}, {py})",
+                            message=f"trace of {name} out of outline of board in ({px}, {py})",
                             rule="board_outline",
                             net=name,
                             x=px,
@@ -1756,13 +1756,13 @@ def _check_routing_extra_python(state, violations):
                     violations.append(Violation(type="via_type", message=f"microvia of {name} : range > 1 layer", rule="via_type", net=name))
             drill = float(via.get("drill_mm", 0.0))
             pad = float(via.get("pad_mm", 0.0))
-            # RULE usuelle inspired of l'IPC-6012 : annular ring mini and aspect ratio
+            # RULE usuelle inspired of the IPC-6012 : annular ring mini and aspect ratio
             ar = (pad - drill) / 2.0
             if ar < net_rules.get("min_annular_ring_mm", 0.10) - _EPS:
                 violations.append(
                     Violation(
                         type="annular_ring",
-                        message=f"via of {name} : annular ring {ar:.3f} mm < {net_rules.get('min_annular_ring_mm', 0.10)} mm (IPC-6012 classe {board.get('ipc_class', '2')})",
+                        message=f"via of {name} : annular ring {ar:.3f} mm < {net_rules.get('min_annular_ring_mm', 0.10)} mm (IPC-6012 class {board.get('ipc_class', '2')})",
                         rule="annular_ring",
                         net=name,
                         x=via["x"],
@@ -1814,7 +1814,7 @@ def _check_routing_extra_python(state, violations):
                     violations.append(
                         Violation(
                             type="via_ampacity",
-                            message=f"vias of {name} : capacitance totale {_cap:.2f} A < {current_a} A requis "
+                            message=f"vias of {name} : capacitance totale {_cap:.2f} A < {current_a} A required "
                                     f"({len(entry.get('vias', []))} via(s))",
                             rule="via_ampacity",
                             net=name,
@@ -1823,7 +1823,7 @@ def _check_routing_extra_python(state, violations):
                         )
                     )
 
-    # zones interdites au routing (components peuvent s'y place)
+    # zones interdites at routing (components peuvent y place)
     for zone in state.data["constraints"].get("routing_keep_out", []):
         zbox = (zone["x0"], zone["y0"], zone["x1"], zone["y1"])
         for name, entry in nets.items():
@@ -1845,7 +1845,7 @@ def _check_routing_extra_python(state, violations):
 
 def _placement_payload(state):
     """Payload JSON for drc_placement (geometry placement + rules various ;
-    the grandeurs métier IPC — impedance, lengths — sont solved here)."""
+    the grandeurs business IPC — impedance, lengths — are solved here)."""
     board = state.data["board"]
     rules = board_rules(board)
     placement = state.data["placement"]
@@ -1942,15 +1942,15 @@ def run_drc(state, expected_nets=None):
     Couvre : outline of board, no-overlap components, zones
     interdites, width of trace, drill/pad of via, clearance between
     traces of nets different, and continuity electrical nets routed
-    (pads connected by segments/vias) — according to the classe IPC declared.
+    (pads connected by segments/vias) — according to the class IPC declared.
     `expected_nets` : noms of nets of the netlist devant to be routed.
-    The violations couvertes by a waiver (`waive`) sont ignorées.
+    The violations couvertes by a waiver (`waive`) are ignored.
     """
     board = state.data["board"]
     sync_plane_antipads(state)
     rules = board_rules(board)
     clearance = rules["clearance_mm"]
-    # clearance package-to-package configurable (KiCad applique 0 on the courtyards)
+    # clearance package-to-package configurable (KiCad applies 0 on the courtyards)
     comp_clearance = float(board.get("component_clearance_mm", clearance))
     width_mm = board["width_mm"]
     height_mm = board["height_mm"]
@@ -1976,7 +1976,7 @@ def run_drc(state, expected_nets=None):
     _check_planes(state, violations)
     violations.extend(_check_connectivity(state, expected_nets))
     if _grid_drc is not None:
-        # rules of placement proviennent of the grid d'occupation pre-remplie
+        # rules of placement proviennent of the grid of occupation pre-remplie
         violations = [v for v in violations
                       if v.rule not in ("board_outline", "cutout_clearance", "component_clearance")
                       or v.ref not in placement]
@@ -1998,9 +1998,9 @@ IPC_RULES = [
 
 def ipc_compliance_report(state, expected_nets=None):
     """Report of Compliance : all rules DRC, violations grouped by RULE.
-    `compliant` = no violation of severity 'error' -> board conforme according to NOTRE
+    `compliant` = no violation of severity 'error' -> board conforme according to OUR
     implementation of rules usuelles inspired of normes IPC (NOT a
-    certification IPC officielle ; no droit to payer for dire « conforme »,
+    certification IPC officielle ; no droit to payer for say « conforme »,
     goal not not utiliser the logo/marque IPC)."""
     violations = run_drc(state, expected_nets=expected_nets)
     by_rule = {}
@@ -2018,7 +2018,7 @@ def ipc_compliance_report(state, expected_nets=None):
 
 def trace_report(state):
     """Report trace by trace : for each segment routed, net, layer,
-    width, length (mm) and clearance min (mm) towards the copper d'a OTHER net
+    width, length (mm) and clearance min (mm) towards the copper of a OTHER net
     on the same layer (widths inferred). List sorted by net then position."""
     report = []
     segs = []  # (net, layer, a, b, width)

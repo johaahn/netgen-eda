@@ -7,12 +7,12 @@ def _effective_er(er, w_over_h):
     if w_over_h <= 1.0:
         return (er + 1) / 2 + (er - 1) / 2 * (1 + 12 / w_over_h) ** -0.5
     return (er + 1) / 2 + (er - 1) / 2 * (1 + 12 / w_over_h) ** -0.5 \
-        - 0  # same formule, w/h grand gérée by the formule Z0 IC-dessous
+        - 0  # same formule, w/h grand managed by the formule Z0 IC-dessous
 
 
 def microstrip_impedance(width_mm, h_mm, er, t_mm=0.035):
-    """Z0 (ohm) d'a microstrip of width `width_mm`, substrat h_mm, er, copper t_mm."""
-    # correction d'thickness of copper (Hammerstad)
+    """Z0 (ohm) of a microstrip of width `width_mm`, substrat h_mm, er, copper t_mm."""
+    # correction of thickness of copper (Hammerstad)
     if t_mm > 0 and h_mm > 0:
         dw = (t_mm / math.pi) * math.log(1 + 4 * h_mm / t_mm) if t_mm < h_mm else 0.0
         w_eff = width_mm + dw

@@ -19,7 +19,7 @@ class IO:
         self.plan = None
         self.current_limit = None
 
-    def set_power(self, voltage, plan="main", current_limit=None):
+    def set_power(self, voltage, plan="hand", current_limit=None):
         self.type = IOType.POWER
         self.voltage = float(voltage)
         self.plan = plan

@@ -2,7 +2,7 @@
 (im-tomu/tomu-hardware, KiCad 4) : board 13.0 x 9.4 mm, 2 layers.
 License amont : CC-BY-ITS 4.0 or TAPR OHL 1.0
 (https://github.com/im-tomu/tomu-hardware).
-Coordonnees normalisees a l'origin of outline, axe Y inverse, rot niee.
+Coordonnees normalisees a the origin of outline, axe Y inverse, rot niee.
 """
 
 TOMU_FPS = {

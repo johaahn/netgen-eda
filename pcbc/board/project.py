@@ -32,7 +32,7 @@ _KICAD_LIB_ROOT = os.environ.get("KICAD_FOOTPRINTS_DIR", "kicad-footprints")
 
 
 def set_kicad_lib_root(path):
-    """Folder root of librarys d'footprints KiCad (ex. clone of kicad-footprints)."""
+    """Folder root of librarys of footprints KiCad (ex. clone of kicad-footprints)."""
     global _KICAD_LIB_ROOT
     _KICAD_LIB_ROOT = path
 
@@ -43,7 +43,7 @@ def kicad_lib_root():
 
 def default_footprint_for(comp):
     """Footprint of secours generated from the pins of component (pads in row,
-    net = PinRef of each IO) when the library KiCad n'is not disponible."""
+    net = PinRef of each IO) when the library KiCad not is not disponible."""
     ios = sorted(comp._ios.values(), key=lambda i: (0, int(i.number)) if i.number and i.number.isdigit() else (1, i.number or ""))
     n = max(1, len(ios))
     pads = [{"number": io.number, "net": comp._pinrefs[io.name],
@@ -81,7 +81,7 @@ class BoardProject:
     def resolve_net(self, obj):
         """Accepte a nom (str), a net or a PinRef -> nom of net.
 
-        A net anonyme is named d'after its first pin (ex. "J1.signal").
+        A net anonyme is named of after its first pin (ex. "J1.signal").
         """
         from ..core.net import Net, PinRef
         if isinstance(obj, str):
@@ -91,7 +91,7 @@ class BoardProject:
         elif isinstance(obj, Net):
             net = obj
         else:
-            raise TypeError(f"net attendu (str/Net/PinRef), reçu {type(obj).__name__}")
+            raise TypeError(f"net attendu (str/Net/PinRef), received {type(obj).__name__}")
         if net is None:
             raise ValueError("pin no connected")
         if net.name is None:
@@ -128,8 +128,8 @@ class BoardProject:
         if footprint is not None:
             from ..core.component import Component
             if isinstance(ref, Component) and "pads" in footprint:
-                # Footprint explicit (ex. extraite d'a .kicad_pcb amont) : pads
-                # n'ont not of net -> tamponner from the IO of component by number
+                # Footprint explicit (ex. extraite of a .kicad_pcb amont) : pads
+                # not have not of net -> tamponner from the IO of component by number
                 # of pad, otherwise the router not voit no pad of net.
                 by_number = {}
                 for io in ref._ios.values():
@@ -180,8 +180,8 @@ class BoardProject:
         return self.state.add_near(self.resolve_ref(ref_a), self.resolve_ref(ref_b), max_mm)
 
     def priority(self, *nets):
-        """Priority of routing : `ng.priority("CLK", "USB_DP", "USB_DM")` route ces
-        nets IN PREMIER, in l'ordre declared (the more critiques d'abord).
+        """Priority of routing : `ng.priority("CLK", "USB_DP", "USB_DM")` route these
+        nets IN PREMIER, in the ordre declared (the more critiques of abord).
         Applied by route_all."""
         pr = [n if isinstance(n, str) else getattr(n, "name", str(n)) for n in nets]
         self.state.data["rules"].setdefault("route_priority", []).extend(pr)
@@ -189,11 +189,11 @@ class BoardProject:
 
     def preplace_edge(self, ref, t=0.5, cutout=None, offset_mm=0.0, rot=None, angle=None,
                       footprint=None, near=None, **kw):
-        """Connector in edge of board (voir BoardState.preplace_edge) : position on
+        """Connector in edge of board (see BoardState.preplace_edge) : position on
         the outline to the fraction `t` of perimeter, normale sortante, locked.
         `near=(x, y)` : positionnement approximatif, snap magnetic on the edge
-        the more close (all shape of outline). `offset_mm` : Overflow (+) ou
-        gap (-) by report au edge."""
+        the more close (all shape of outline). `offset_mm` : Overflow (+) or
+        gap (-) by report at edge."""
         if angle is not None:
             rot = angle
         return self.state.preplace_edge(self.resolve_ref(ref), t=t, cutout=cutout,
@@ -206,7 +206,7 @@ class BoardProject:
     def net_options(self, net, **kw):
         name = self.resolve_net(net)
         r = self.state.net_options(name, **kw)
-        # l'attribute is also placed on l'object Net (PinRef -> .net)
+        # the attribute is also placed on the object Net (PinRef -> .net)
         obj = net
         if isinstance(net, PinRef) and getattr(net, "net", None) is not None:
             obj = net.net
@@ -217,7 +217,7 @@ class BoardProject:
         return r
 
     def waypoint(self, net, x, y, layer="top"):
-        """Ajoute a point of passage (x, y, layer) au net : routing passera
+        """Ajoute a point of passage (x, y, layer) at net : routing passera
         by this point (A* chained pad -> waypoints -> pads)."""
         name = self.resolve_net(net)
         opts = self.state.data["rules"].setdefault("net_options", {}).setdefault(name, {})
@@ -254,7 +254,7 @@ class BoardProject:
 
     def _sync_object_attrs(self):
         """Recopie the attributes of objects of schematic (net.current_a,
-        comp.max_current_a) in l'state -> lus by the DRC (without journal)."""
+        comp.max_current_a) in the state -> lus by the DRC (without journal)."""
         opts = self.state.data["rules"]["net_options"]
         for n in self.schematic.nets:
             ca = getattr(n, "current_a", None)
@@ -324,16 +324,16 @@ class BoardProject:
             ref = c.designator
             if ref in placed or ref in fixed:
                 # already placed (ex. preplace) : its VRAIE size compte for the
-                # collisions, same s'il is fixe (otherwise the Rust the voit in 2x2)
+                # collisions, same he is fixe (otherwise the Rust the voit in 2x2)
                 fps[ref] = placed[ref].get("footprint") or self._footprint_for(c, None)
                 continue
             f = (footprints or {}).get(c, (footprints or {}).get(ref))
             if f or getattr(c, "footprint", None):
                 fps[ref] = self._footprint_for(c, f)
         # golden rule revised : grille FIXE (0,025 mm by default, adjustable by
-        # l'operator via board.grid_mm) — more of derivation PGCD automatique.
-        # Pads sont snapped au ceil to the pose (state.place) : ils tombent
-        # always on the grid, same if the footprint n'in is not a multiple.
+        # the operator via board.grid_mm) — more of derivation GCD automatique.
+        # Pads are snapped at ceil to the pose (state.place) : they fall
+        # always on the grid, same if the footprint not in is not a multiple.
         cb = progress_cb if progress_cb is not None else PLACEMENT_PROGRESS_CB
         return _ap(self.state, self.schematic, footprints=fps or None,
                    init_positions=init_positions, progress_cb=cb, **kw)
@@ -346,13 +346,13 @@ class BoardProject:
 
     def escape_fanout(self, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                       via_in_pad=False, nets=None):
-        """Stage d'escape to run BEFORE `route_all()` : for each pad of
-        component fine-pitch, pose a via au point libre the more close hors
+        """Stage of escape to run BEFORE `route_all()` : for each pad of
+        component fine-pitch, pose a via at point libre the more close out
         of footprints (direction radiale) and route pad -> via in direct.
-        Idempotente (pads already equipped d'a via ignored) ; `route_all(...)`
+        Idempotente (pads already equipped of a via ignored) ; `route_all(...)`
         the relance of all way (option `escape=False` for deactivate).
         `via_in_pad=True` (option user) : via traversante at the center
-        of pads PTH uniquement, never on the SMD."""
+        of pads PTH only, never on the SMD."""
         from .router import escape_fanout_pass
         return escape_fanout_pass(self.state, grid_mm=grid_mm,
                                   fine_pitch_mm=fine_pitch_mm, max_dist_mm=max_dist_mm,
@@ -360,10 +360,10 @@ class BoardProject:
 
     PLACEMENT_RULES = ("board_outline", "cutout_clearance", "component_clearance",
                        "keep_out", "npth_clearance", "max_component_distance",
-                       "pad_grid_alignment")  # NO-GO : not of routing if a pad is hors grille
+                       "pad_grid_alignment")  # NO-GO : not of routing if a pad is off grid
 
     def check_placement(self):
-        """Passe DRC of placement uniquement (outline, cutouts, overlaps,
+        """Passe DRC of placement only (outline, cutouts, overlaps,
         keep-out, NPTH) — errors bloquantes for routing. Returns the
         violations of placement in error."""
         violations = run_drc(self.state)
@@ -374,8 +374,8 @@ class BoardProject:
         return bad
 
     def _stitch_plane_pads(self):
-        """Via of stitching : each pad d'a net servi by a plan and located on a
-        other layer receives a via crossing to its position -> the DRC the connecte au plan."""
+        """Via of stitching : each pad of a net servi by a plan and located on a
+        other layer receives a via crossing to its position -> the DRC the connecte at plan."""
         from .drc import _pad_positions, layer_index, layer_order, ipc_rules
         state = self.state
         order = layer_order(state)
@@ -406,10 +406,10 @@ class BoardProject:
                   progress_cb=None):
         """Route all nets of the netlist (except the ones servis by a plan).
 
-        The differential pairs declared (diff_pair) sont routed via
+        The differential pairs declared (diff_pair) are routed via
         route_diff_pair (P then M + length matching), the others nets
         individuellement. **Refuse of router if placement a errors**
-        (passe DRC of placement in garde-fou). Grille auto = PGCD(pitches pads,
+        (passe DRC of placement in garde-fou). Grille auto = GCD(pitches pads,
         clearance, trace) (golden rule §0, capped in cellules ; /2 if necessary,
         it remains a multiple) except `grid_mm` explicit (forcing)."""
         self.state.data.setdefault("rules", {})["fanout"] = fanout
@@ -420,14 +420,14 @@ class BoardProject:
         if bad:
             raise ValueError(
                 f"route_all cancelled : {len(bad)} error(s) of placement "
-                f"(voir IC-dessus) — corriger placement d'abord "
+                f"(see IC-dessus) — corriger placement of abord "
                 f"(auto_place/preplace/move).")
         plane_nets = {p["net"] for p in self.state.data["planes"].values()}
         if skip_plane_nets:
             self._stitch_plane_pads()  # pads of rails -> via towards the layer of plan
-        # a net is also "servi by a plan" s'il contient a pin set_power :
-        # the nommage tardif nets peut not not match au nom Stored in the
-        # plan (otherwise a rail integer serait routed in traces, grille refined au pitch
+        # a net is also "servi by a plan" he contient a pin set_power :
+        # the nommage tardif nets peut not not match at nom Stored in the
+        # plan (otherwise a rail integer serait routed in traces, grille refined at pitch
         # of pads of connector -> A* interminable)
         from ..core.io import IOType as _IOT
         for net in self.schematic.nets:
@@ -447,18 +447,18 @@ class BoardProject:
                     results[n] = self.route(n, grid_mm=grid_mm)
         singles = [net for net in self.expected_nets
                    if not (skip_plane_nets and net in plane_nets) and net not in paired_nets]
-        # rails d'alim/ground d'abord : on a shape constraint (anneau) leurs traces
-        # peuvent fermer of corridors and bloquer the signaux routed after
+        # rails of alim/ground of abord : on a shape constraint (anneau) their traces
+        # peuvent close of corridors and bloquer the signaux routed after
         from ..core.io import IOType
         power_nets = {net.name for net in self.schematic.nets
                       if any(pin.io.type in (IOType.POWER, IOType.GROUND) for pin in net.pins)}
-        # ordre of routing : prioritys declared (ng.priority) d'abord in l'ordre,
-        # then rails d'alim, then the remains by nom
+        # ordre of routing : prioritys declared (ng.priority) of abord in the ordre,
+        # then rails of alim, then the remains by nom
         pr = self.state.data["rules"].get("route_priority", [])
         prank = {n: i for i, n in enumerate(pr)}
-        # méthodologie way KiCad : prioritys declared d'abord, then rails
-        # d'alim, then nets SORTED BY LENGTH CROISSANTE (HPWL Manhattan) — the
-        # nets courts d'abord libèrent less of corridors and pass mieux
+        # Methodology way KiCad : prioritys declared of abord, then rails
+        # of alim, then nets SORTED BY LENGTH CROISSANTE (HPWL Manhattan) — the
+        # nets courts of abord free less of corridors and pass mieux
         from .drc import _pad_positions
         def _hpwl(net):
             pads = [p for ref, e in self.state.data["placement"].items()
@@ -478,9 +478,9 @@ class BoardProject:
                 results[net] = ok
         else:
             from .router import connect_nets_batch, escape_fanout_pass
-            # NOT d'escape automatique here : call ng.escape_fanout() BEFORE
-            # route_all() — elle is BLOQUANTE (RuntimeError) if a pad fine-pitch
-            # n'a not its via d'escape.
+            # NOT of escape automatique here : call ng.escape_fanout() BEFORE
+            # route_all() — she is BLOQUANTE (RuntimeError) if a pad fine-pitch
+            # not a not its via of escape.
             def _progress(done, total, name, ok=True):
                 cb = progress_cb if progress_cb is not None else PROGRESS_CB
                 if cb is not None:
@@ -494,7 +494,7 @@ class BoardProject:
                     print()
             results.update(connect_nets_batch(self.state, singles, grid_mm=grid_mm,
                                              progress_cb=_progress))
-        # retry nets always no connectes TO THE SAME GRILLE (elle not change never)
+        # retry nets always no connectes TO THE SAME GRILLE (she not change never)
         from .drc import run_drc, board_rules
         from .router import length_match_groups
         import time as _t
@@ -506,16 +506,16 @@ class BoardProject:
                 break
             for net in failing:
                 if _t.time() > retry_deadline:
-                    # budget global of retry épuisé : nets restants pass au
-                    # rescue then seront reported, not retried to l'infini
+                    # budget global of retry exhausted : nets restants pass at
+                    # rescue then seront reported, not retried to the infini
                     results[net] = False
                     continue
                 # retry with budget strict (the deadline Rust is a true timeout) :
-                # the derniers nets (often petits goal enclavés) pass then
+                # the derniers nets (often petits goal enclaved) pass then
                 results[net] = self.route(net, grid_mm=grid_mm,
                                           max_attempts=4, time_budget_ms=250)
         # passe of secours : congestion negotiated (PathFinder) for the derniers nets
-        # still coupés, with rip-up nets in conflit -> re-routing dur
+        # still cut, with rip-up nets in conflit -> re-routing dur
         # budgets stricts : max_iter capped, time_budget_ms real, deadline global
         failing = sorted({v.net for v in run_drc(self.state, expected_nets=self.expected_nets)
                           if v.rule == "net_connectivity" and v.severity == "error"})
@@ -545,7 +545,7 @@ class BoardProject:
         Request = somme of lengths of nets (routed, otherwise estimation
         Manhattan between pads) x (width + clearance). Offre = area board
         x nb layers signal x utilization_max. Returns a dict with
-        l'utilisation estimée and the number of layers signal recommandé.
+        the utilisation estimated and the number of layers signal recommended.
         """
         from .drc import net_length_mm, ipc_rules, class_rules, _pad_positions
         board = self.state.data["board"]
@@ -575,7 +575,7 @@ class BoardProject:
             util = demand / (area * recommended)
         return {"signal_layers": n_sig, "recommended": recommended,
                 "utilization": util, "demand_mm2": demand, "supply_mm2": supply,
-                "reason": ("densite of routing %.0f%% > %.0f%% : ajouter of layers signal"
+                "reason": ("densite of routing %.0f%% > %.0f%% : add of layers signal"
                            % (util * 100, utilization_max * 100)) if recommended > n_sig
                           else "densite of routing %.0f%% OK on %d layer(s) signal" % (util * 100, n_sig)}
 
@@ -600,7 +600,7 @@ class BoardProject:
         return violations
 
     def drc_report(self):
-        """Analyse of violations grouped by RULE (with example) — for décider of
+        """Analyse of violations grouped by RULE (with example) — for decide of
         retouches chirurgicales manuelles (`route_net` with segments explicites,
         `remove_segment`/`remove_net`) before of relancer `route_all()` (which not
         reroute that nets still no connected). Returns the list grouped."""
@@ -613,7 +613,7 @@ class BoardProject:
         return summary
 
     def errors(self):
-        """Violations of severity error uniquement (bloquent l'export Gerber)."""
+        """Violations of severity error only (bloquent the export Gerber)."""
         return [v for v in run_drc(self.state, expected_nets=self.expected_nets)
                 if v.severity == "error"]
 
@@ -643,7 +643,7 @@ class BoardProject:
         return _view(outdir, wait=wait)
 
     def add_logo(self, source, x, y, width_mm=None, layer="top", rot=0.0):
-        """Logo SVG in silkscreen (voir BoardState.add_logo)."""
+        """Logo SVG in silkscreen (see BoardState.add_logo)."""
         return self.state.add_logo(source, x, y, width_mm=width_mm, layer=layer, rot=rot)
 
     def fab(self, outdir="fab"):
@@ -674,5 +674,5 @@ def board(path="board_state.json", **board_kwargs):
 
 def current_board():
     if _current is None:
-        raise RuntimeError("no board courante : appelez d'abord board(...) after new_schematic(...)")
+        raise RuntimeError("no board courante : appelez of abord board(...) after new_schematic(...)")
     return _current

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build l'extension Rust (placement + routing) and the .so Python importable.
+# Build the extension Rust (placement + routing) and the .so Python importable.
 set -e
 cd "$(dirname "$0")"
 cargo build --release

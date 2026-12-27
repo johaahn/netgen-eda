@@ -1,5 +1,5 @@
 """Tests unitaires of scenarios of routing a-by-file (examples/scenarios/) :
-each file is exécutable seul via the runner pcbc, and l'aggregator
+each file is executable seul via the runner pcbc, and the aggregator
 examples/routing_scenarios_demo.py the rejoue all."""
 
 import os

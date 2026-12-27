@@ -11,7 +11,7 @@ def main(argv=None):
         description="Compile a design Python marked (@design/@placement/@routing) stage by stage.",
     )
     parser.add_argument("design", help="file design Python")
-    parser.add_argument("--stage", choices=STAGE_ORDER, help="s'stop after cet stage")
+    parser.add_argument("--stage", choices=STAGE_ORDER, help="stop after cet stage")
     parser.add_argument("--force", action="store_true", help="ignorer the cache, all recalculer")
     args = parser.parse_args(argv)
     import importlib

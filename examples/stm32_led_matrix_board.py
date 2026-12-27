@@ -1,4 +1,4 @@
-"""Matrice LED 8x8 (WS2812B) pilotée by STM32 : components generic from the
+"""Matrice LED 8x8 (WS2812B) driven by STM32 : components generic from the
 library KiCad via kcadlib (when dispo), schematic -> netlist -> board (placement auto,
 plans, routing auto) -> DRC -> Gerber.
 
@@ -47,7 +47,7 @@ sch = new_schematic("stm32_led_matrix_8x8")
 
 J1 = USBC()
 J1.VBUS.set_power(5.0, current_limit=3000)
-J1.GND.set_power(0.0, plan="main")
+J1.GND.set_power(0.0, plan="hand")
 
 Rcc = get_passive("R", value="5k1")
 Rcc.pin1 = J1.CC
@@ -107,9 +107,9 @@ write_netlist("stm32_led_matrix_8x8.net")
 ng.board("stm32_led_matrix_board.json", width_mm=160, height_mm=130, auto_planes_from_schematic=False)
 
 ng.preplace(J1, x=6, y=60, angle=90)   # footprint auto from the library KiCad
-ng.plane_strategy("4L")   # L1/L4 = signaux, L2 = GND, L3 = rails d'alim (VBUS, V3V3)
+ng.plane_strategy("4L")   # L1/L4 = signaux, L2 = GND, L3 = rails of alim (VBUS, V3V3)
 
-# matrice 8x8 in grille (hint of placement) ; capas juste to Side of leur LED
+# matrice 8x8 in grille (hint of placement) ; capas juste to Side of their LED
 hints = {}
 for i, led in enumerate(LEDS):
     row, col = i // 8, i % 8
@@ -119,13 +119,13 @@ for i, led in enumerate(LEDS):
     cap = LED_CAPS.get(id(led))
     if cap is not None:
         hints[cap] = (x + 7, y)
-# the remains (MCU, LDO, FT232, TVS, Rcc + leurs capas) on the bande droite
+# the remains (MCU, LDO, FT232, TVS, Rcc + their capas) on the bande droite
 others = [c for c in sch.components if c not in hints]
 for k, c in enumerate(others):
     hints[c] = (135, 8 + k * 9)
 ng.auto_place(iterations=300, init_positions=hints)
 
-# vias of descente of pads d'alim towards the plans
+# vias of descente of pads of alim towards the plans
 from pcbc.board.drc import _pad_positions
 state = ng.current_board().state
 for net in {p["net"] for p in state.data["planes"].values()}:
@@ -133,7 +133,7 @@ for net in {p["net"] for p in state.data["planes"].values()}:
                             for ref, e in state.data["placement"].items()
                             for p in _pad_positions(ref, e) if p["net"] == net])
 
-# ---------- 3. Routing (Chain LED d'abord) + check + Gerber ----------
+# ---------- 3. Routing (Chain LED of abord) + check + Gerber ----------
 for led in LEDS[:-1]:
     ng.route(led.DOUT, grid_mm=0.5)
 ng.route(LEDS[0].DIN, grid_mm=0.5)

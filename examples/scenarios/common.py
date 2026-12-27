@@ -1,4 +1,4 @@
-"""Helpers communs aux scenarios of routing (a file by scenario)."""
+"""Helpers communs at scenarios of routing (a file by scenario)."""
 
 from pcbc.board import BoardState, run_drc
 

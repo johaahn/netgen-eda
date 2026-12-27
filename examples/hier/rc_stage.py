@@ -1,5 +1,5 @@
 """Under-design RC, in its propre file : components of base + builder.
-Importé by power_stage.py (object hierarchical) then by hierarchical_demo.py.
+Imported by power_stage.py (object hierarchical) then by hierarchical_demo.py.
 """
 
 from pcbc import Component, IO, IOType
@@ -26,7 +26,7 @@ class Capacitor(Component):
 
 
 def build_rc_stage(vin, vout, gnd):
-    """Construit l'stage RC (R serial + C towards ground) in the schematic current."""
+    """Construit the stage RC (R serial + C towards ground) in the schematic current."""
     r = Resistor(vin, vout)
     c = Capacitor(vout, gnd)
     return r, c

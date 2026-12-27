@@ -184,7 +184,7 @@ class Schematic:
                     load += c.current_ma_max or 0
             if limit is not None and load > limit:
                 errors.append(
-                    f"net {n.name}: consommation max {load} mA > limit {limit} mA of {sources[0]}"
+                    f"net {n.name}: consommation max {load} my > limit {limit} my of {sources[0]}"
                 )
         return errors, warnings
 
@@ -338,9 +338,9 @@ class Schematic:
         for r in self.power_analysis():
             print(
                 f"rail {r['voltage']}V (net {r['net']}), source {r['source']}, "
-                f"limit {r['limit']} mA, plan '{r['plan']}'"
+                f"limit {r['limit']} my, plan '{r['plan']}'"
             )
             for des, typ, mx in r["loads"]:
-                print(f"  {des}   typ {typ or 0} mA   max {mx or 0} mA")
+                print(f"  {des}   typ {typ or 0} my   max {mx or 0} my")
             ok = "OK" if r["limit"] is None or r["total_max"] <= r["limit"] else "DEPASSEMENT"
-            print(f"  total max {r['total_max']} mA / {r['limit']} mA  {ok}")
+            print(f"  total max {r['total_max']} my / {r['limit']} my  {ok}")

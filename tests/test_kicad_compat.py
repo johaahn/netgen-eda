@@ -1,14 +1,14 @@
-"""Validation of compatibility of librarys écrites by ng.lib(...) with the
-outils KiCad existants on the toile. Each backend is tested s'il is disponible,
+"""Validation of compatibility of librarys written by ng.lib(...) with the
+outils KiCad existants on the toile. Each backend is tested he is disponible,
 otherwise the test is skipped proprement :
 
 1. kicad-library-tools (officiel KiCad, GitLab) : modules kicad_sym / kicad_mod,
-   path indicated by the variable d'environment KICAD_LIBRARY_TOOLS ;
+   path indicated by the variable of environment KICAD_LIBRARY_TOOLS ;
 2. KiCadFiles (PyPI `kicadfiles`, github.com/Steffen-W/KiCadFiles) :
    KicadSymbolLib.from_file(...) / Footprint.from_file(...) with round-trip ;
 3. kiutils (PyPI `kiutils`) : SymbolLib().from_file(...) / Footprint().from_file(...).
 
-Voir also tests/validate_with_kicad.sh for kicad-cli (true KiCad headless).
+See also tests/validate_with_kicad.sh for kicad-cli (true KiCad headless).
 """
 
 import os
@@ -41,7 +41,7 @@ class TestKicadCompat(unittest.TestCase):
         """kicad-library-tools (gitlab.com/kicad/libraries/kicad-library-tools)."""
         root = os.environ.get("KICAD_LIBRARY_TOOLS")
         if not root or not os.path.isdir(root):
-            self.skipTest("KICAD_LIBRARY_TOOLS no informed (clone of kicad-library-tools requis)")
+            self.skipTest("KICAD_LIBRARY_TOOLS no informed (clone of kicad-library-tools required)")
         for sub in ("", "python"):
             p = os.path.join(root, sub)
             if os.path.exists(os.path.join(p, "kicad_sym.py")):
@@ -82,7 +82,7 @@ class TestKicadCompat(unittest.TestCase):
         try:
             from kicadfiles import KicadSymbolLib, Footprint
         except ImportError:
-            self.skipTest("pip install kicadfiles requis (github.com/Steffen-W/KiCadFiles)")
+            self.skipTest("pip install kicadfiles required (github.com/Steffen-W/KiCadFiles)")
         with tempfile.TemporaryDirectory() as d:
             sym_path, files = build_sample_lib(d)
             sym = KicadSymbolLib.from_file(sym_path)
@@ -103,7 +103,7 @@ class TestKicadCompat(unittest.TestCase):
             from kiutils.symbol import SymbolLib
             from kiutils.footprint import Footprint
         except ImportError:
-            self.skipTest("pip install kiutils requis")
+            self.skipTest("pip install kiutils required")
         with tempfile.TemporaryDirectory() as d:
             sym_path, files = build_sample_lib(d)
             sym = SymbolLib().from_file(sym_path)
@@ -142,7 +142,7 @@ class TestKicadPcbCompat(unittest.TestCase):
         try:
             from kiutils.board import Board
         except ImportError:
-            self.skipTest("pip install kiutils requis")
+            self.skipTest("pip install kiutils required")
         with tempfile.TemporaryDirectory() as d:
             path = self._pcb(d)
             board = Board().from_file(path)
@@ -163,7 +163,7 @@ class TestKicadPcbCompat(unittest.TestCase):
         try:
             from kicadfiles import KicadPcb
         except ImportError:
-            self.skipTest("pip install kicadfiles requis")
+            self.skipTest("pip install kicadfiles required")
         with tempfile.TemporaryDirectory() as d:
             path = self._pcb(d)
             pcb = KicadPcb.from_file(path)

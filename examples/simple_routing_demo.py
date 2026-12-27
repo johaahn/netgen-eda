@@ -48,7 +48,7 @@ def demo_placement():
     ng.preplace("R1", 8, 10, footprint=rfp("IN", "MID"))
     ng.preplace("R2", 32, 10, footprint=rfp("MID", "OUT"))
     ng.preplace("J2", 38, 10, footprint=jfp("OUT"))
-    # obstacle : a mur vertical in the middle on L1 and L4 -> OUT doit passer by via
+    # obstacle : a mur vertical in the middle on L1 and L4 -> OUT doit happen by via
     ng.route_net("BLK", segments=[{"from": [20, 0], "to": [20, 20], "layer": "L1", "width_mm": 0.2},
                                  {"from": [20, 0], "to": [20, 20], "layer": "L4", "width_mm": 0.2}])
 
@@ -62,7 +62,7 @@ def demo_routing():
     print("DRC: %d error(s)" % len(errors))
     for v in errors[:10]:
         print("  ", v.severity, v.rule, v.net, v.message[:80])
-    assert not errors, "the demo e2e doit finir without error DRC"
+    assert not errors, "the demo e2e doit finish without error DRC"
     print("OK: demo e2e without error")
 
 

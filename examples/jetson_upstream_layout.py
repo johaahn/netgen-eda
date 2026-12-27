@@ -1,6 +1,6 @@
 """Placement and footprints extraits of .kicad_pcb amont
 (antmicro/jetson-nano-baseboard, rev 1.6.3, license Apache-2.0).
-Coordonnees normalisees a l'origin of outline (100.226 x 55 mm),
+Coordonnees normalisees a the origin of outline (100.226 x 55 mm),
 axe Y inverse (convention KiCad y-down), rotation niee.
 w_mm/h_mm = courtyard F.CrtYd reel.
 """

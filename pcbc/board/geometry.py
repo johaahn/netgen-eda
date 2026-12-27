@@ -1,14 +1,14 @@
 """Geometry of outline of board (Edge.Cuts), Cutouts internes and holes NPTH.
 
 Conventions (like KiCad / Altium / EAGLE) :
-- the outline `board.outline` is a list closed d'elements, in mm, origin in
+- the outline `board.outline` is a list closed of elements, in mm, origin in
   haut to gauche : of points `[x, y]` (row from the point previous) or of
   arcs `{"arc": {"to": [x, y], "center": [cx, cy], "clockwise": true}}` (arc
   from the point previous until `to`, around `center`) ; without `outline`,
   the board is the rectangle width_mm x height_mm ;
 - `board.cutouts` : Cutouts internes (polygons [x, y] absolus, ex. encoche of
-  connector) — outlined on Edge.Cuts like the edge, goal no perçées ;
-- a hole NPTH is décrit by a `shape` :
+  connector) — outlined on Edge.Cuts like the edge, goal no pierced ;
+- a hole NPTH is described by a `shape` :
   - `{"type": "circle", "diameter_mm": d}` : hole rond ;
   - `{"type": "slot", "width_mm": w, "length_mm": l, "angle": a}` : hole
     oblong (capsule), `length_mm` = length totale, `angle` in degrees ;
@@ -26,8 +26,8 @@ def _norm_point(p):
 
 
 def outline_elements(board):
-    """Outline under shape d'elements ordonnés :
-    ("line", (x0, y0), (x1, y1)) ou ("arc", (x0, y0), (x1, y1), (cx, cy), cw)."""
+    """Outline under shape of elements ordered :
+    ("line", (x0, y0), (x1, y1)) or ("arc", (x0, y0), (x1, y1), (cx, cy), cw)."""
     items = board.get("outline")
     if not items:
         w, h = float(board["width_mm"]), float(board["height_mm"])
@@ -101,8 +101,8 @@ def polygon_bbox(poly):
 
 
 def polygon_centroid(poly):
-    """Centroid surfacique d'a polygon (formule of shoelace) ; repli on the
-    moyenne of vertices if l'area is nulle. Used like barycentre of start
+    """Centroid surfacique of a polygon (formule of shoelace) ; repli on the
+    moyenne of vertices if the area is nulle. Used like barycentre of start
     placement automatique when the board a a outline complexe."""
     n = len(poly)
     if n == 0:
@@ -137,7 +137,7 @@ def nearest_outline_point(board, x, y, cutout=None):
     (position approximative) + normale sortante in degrees in this point.
     Marche on ALL shape of outline (rectangle, polygon, anneau...).
     `cutout=None` -> outline principal ; `cutout=i` -> internal cutout n°i
-    (the normale pointe then towards l'internal of the Cutout)."""
+    (the normale pointe then towards the internal of the Cutout)."""
     if cutout is None:
         poly = outline_polygon(board)
         flip = False
@@ -148,7 +148,7 @@ def nearest_outline_point(board, x, y, cutout=None):
     if n < 2:
         raise ValueError("nearest_outline_point: outline vide")
     # orientation of polygon by area signed : for a outline CCW (area > 0),
-    # the normale sortante of l'edge (dx, dy) is (dy, -dx)
+    # the normale sortante of the edge (dx, dy) is (dy, -dx)
     area2 = sum(poly[i][0] * poly[(i + 1) % n][1] - poly[(i + 1) % n][0] * poly[i][1]
                 for i in range(n))
     sign = 1.0 if area2 > 0 else -1.0
@@ -165,7 +165,7 @@ def nearest_outline_point(board, x, y, cutout=None):
             ln = math.sqrt(l2) or 1.0
             nx, ny = sign * dy / ln, -sign * dx / ln   # normale sortante
             if flip:
-                nx, ny = -nx, -ny                # Cutout : normale towards l'internal of hole
+                nx, ny = -nx, -ny                # Cutout : normale towards the internal of hole
             best = (d, px, py, f, math.degrees(math.atan2(ny, nx)) % 360.0)
     _d, px, py, _f, normal = best
     return (px, py), normal
@@ -174,8 +174,8 @@ def nearest_outline_point(board, x, y, cutout=None):
 def outline_point_at(board, t=0.0, cutout=None):
     """Point of outline to the fraction `t` (0..1) of its perimeter, with the normale
     sortante in degrees. `cutout=None` -> outline principal ; `cutout=i` -> Cutout
-    interne n°i (the normale pointe then towards l'internal of the Cutout, there where
-    itself pose a connector d'encoche)."""
+    interne n°i (the normale pointe then towards the internal of the Cutout, there where
+    itself pose a connector of encoche)."""
     if cutout is None:
         poly = outline_polygon(board)
         flip = False
@@ -238,7 +238,7 @@ def dist_point_segment(px, py, ax, ay, bx, by):
 
 
 def dist_point_polygon(px, py, poly):
-    """Distance au edge of polygon (0 if the point is dedans or dessus)."""
+    """Distance at edge of polygon (0 if the point is dedans or dessus)."""
     if point_in_polygon(px, py, poly):
         return 0.0
     n = len(poly)
@@ -249,7 +249,7 @@ def dist_point_polygon(px, py, poly):
 
 
 def signed_dist_point_polygon(px, py, poly):
-    """Distance signed au outline : > 0 dedans, < 0 dehors, 0 on the edge."""
+    """Distance signed at outline : > 0 dedans, < 0 dehors, 0 on the edge."""
     n = len(poly)
     d = min(
         dist_point_segment(px, py, poly[i][0], poly[i][1], poly[(i + 1) % n][0], poly[(i + 1) % n][1])
@@ -259,7 +259,7 @@ def signed_dist_point_polygon(px, py, poly):
 
 
 def dist_point_box(px, py, box):
-    """Distance d'a point to a box (x0, y0, x1, y1) ; 0 if dedans."""
+    """Distance of a point to a box (x0, y0, x1, y1) ; 0 if dedans."""
     x0, y0, x1, y1 = box
     dx = max(x0 - px, 0.0, px - x1)
     dy = max(y0 - py, 0.0, py - y1)
@@ -272,7 +272,7 @@ def cutout_polygons(board):
 
 
 def inside_board(state, x, y, margin=0.0):
-    """True if (x, y) is in the outline of board, hors of Cutouts internes,
+    """True if (x, y) is in the outline of board, out of Cutouts internes,
     with a marge `margin` by report at the edges."""
     board = state.data["board"]
     d = signed_dist_point_polygon(float(x), float(y), outline_polygon(board))
@@ -282,7 +282,7 @@ def inside_board(state, x, y, margin=0.0):
 
 
 def polygon_circle_obstacles(poly, step_mm=0.2):
-    """Circles (x, y, r) the long of edge d'a polygon (obstacle router)."""
+    """Circles (x, y, r) the long of edge of a polygon (obstacle router)."""
     out = []
     n = len(poly)
     for i in range(n):
@@ -297,7 +297,7 @@ def polygon_circle_obstacles(poly, step_mm=0.2):
 
 
 def slot_outline_points(hole, step_deg=10.0):
-    """Outline polygonal d'a hole oblong (capsule) in coordinates absolues."""
+    """Outline polygonal of a hole oblong (capsule) in coordinates absolues."""
     ax, ay, bx, by = _slot_core(hole)
     r = float(hole["shape"]["width_mm"]) / 2.0
     ang = math.atan2(by - ay, bx - ax)
@@ -323,7 +323,7 @@ def npth_shapes(board):
 
 
 def npth_absolute_points(hole):
-    """Points absolus of polygon d'a hole polygon, otherwise None."""
+    """Points absolus of polygon of a hole polygon, otherwise None."""
     shape = hole.get("shape", {})
     if shape.get("type") == "polygon":
         return [(hole["x"] + float(px), hole["y"] + float(py)) for px, py in shape["points"]]
@@ -331,7 +331,7 @@ def npth_absolute_points(hole):
 
 
 def npth_bbox(hole):
-    """Box englobante d'a hole NPTH."""
+    """Box englobante of a hole NPTH."""
     x, y = float(hole["x"]), float(hole["y"])
     shape = hole.get("shape", {})
     t = shape.get("type", "circle")
@@ -353,7 +353,7 @@ def npth_bbox(hole):
 
 
 def _slot_core(hole):
-    """Segment central (center to center) d'a slot : (ax, ay, bx, by)."""
+    """Segment central (center to center) of a slot : (ax, ay, bx, by)."""
     x, y = float(hole["x"]), float(hole["y"])
     shape = hole["shape"]
     w = float(shape["width_mm"])
@@ -365,7 +365,7 @@ def _slot_core(hole):
 
 
 def signed_dist_to_npth(hole, px, py):
-    """Distance signed au hole NPTH : > 0 dehors of hole, < 0 dedans."""
+    """Distance signed at hole NPTH : > 0 dehors of hole, < 0 dedans."""
     x, y = float(hole["x"]), float(hole["y"])
     shape = hole.get("shape", {})
     t = shape.get("type", "circle")
@@ -385,7 +385,7 @@ def signed_dist_to_npth(hole, px, py):
 def npth_circle_obstacles(hole, step_mm=None):
     """List of circles (x, y, r) approximant the hole for the router.
 
-    Circle -> a seul circle ; slot -> circles the long of l'axe ; polygon ->
+    Circle -> a seul circle ; slot -> circles the long of the axe ; polygon ->
     circles the long of each edge.
     """
     shape = hole.get("shape", {})
@@ -420,13 +420,13 @@ def npth_circle_obstacles(hole, step_mm=None):
 
 def board_grid_mm(board):
     """Grille unique and fixe of the board. By default 0,05 mm (placeholder) ;
-    l'operator pose the grid fixe targeted, typiquement 0,025 mm (25 um), via
+    the operator pose the grid fixe targeted, typiquement 0,025 mm (25 um), via
     board.grid_mm."""
     return float(board.get("grid_mm") or 0.05)
 
 
 def snap_width_2n1(width_mm, grid_mm, min_mm=0.0):
-    """Snappe a width of trace au multiple IMPAIR 2N+1 of the grid, au CEIL
+    """Snappe a width of trace at multiple IMPAIR 2N+1 of the grid, at CEIL
     (never under max(min_mm, width_mm requested)) : ceil(w/g), +1 if pair.
     Returns the width snapped."""
     import math
@@ -444,9 +444,9 @@ def snap_width_2n1(width_mm, grid_mm, min_mm=0.0):
 
 
 def snap_pad_offset_ceil(off_mm, grid_mm):
-    """Snappe a offset of pad (relatif to the reference component, elle-same on a
-    point of grille) au CEIL : ceil(off/g)*g. The pad colle thus to the grid same
-    if the footprint amont n'is not a multiple of the grid. The pad is then
+    """Snappe a offset of pad (relatif to the reference component, she-same on a
+    point of grille) at CEIL : ceil(off/g)*g. The pad colle thus to the grid same
+    if the footprint amont not is not a multiple of the grid. The pad is then
     peint of floor to ceil of its edges : always 2N+1 cellules (impair)."""
     import math
     g = float(grid_mm)

@@ -2,10 +2,10 @@
 approvisionnement) :
 
 - Gerber of ALL the layers : copper (F/B/In*), Edge.Cuts, drill Excellon,
-  **F.Paste/B.Paste** (pads SMD uniquement), **F.Mask/B.Mask** (ouvertures pads
+  **F.Paste/B.Paste** (pads SMD only), **F.Mask/B.Mask** (ouvertures pads
   and vias), **F.SilkS/B.SilkS** (contours components + reference) ;
 - **pick-and-place** `pnp.csv` (ref, value, footprint, x, y, rot, side, mpns) ;
-- **BOM** `bom.csv` (from the schematic if fourni) ;
+- **BOM** `bom.csv` (from the schematic if provided) ;
 - IPC-2581 + .kicad_pcb + README.txt -> `fab_package(state, outdir, schematic)`.
 """
 
@@ -35,7 +35,7 @@ def _region(body, zone, apertures, clear=False):
 
 def _paste_gerber(state, layer):
     """Layer paste (F.Paste/B.Paste) : pads SMD (without drill), narrowed of
-    board.paste_shrink_pct, hors zones paste_keep_out."""
+    board.paste_shrink_pct, out zones paste_keep_out."""
     board = state.data["board"]
     shrink = 1.0 - float(board.get("paste_shrink_pct", 0.0)) / 100.0
     apertures = {}
@@ -62,7 +62,7 @@ def _paste_gerber(state, layer):
 def _mask_gerber(state, layer):
     """Masque of solder (F.Mask/B.Mask) : ouvertures = pads + vias, pad + 2*mask_swell_mm
     (pad exposed mask=False : +0.2 mm of more ; mask_opening_mm explicit otherwise),
-    zones mask_openings (ouvertures forcées), zones mask_keep_out (not of masque)."""
+    zones mask_openings (ouvertures forced), zones mask_keep_out (not of masque)."""
     board = state.data["board"]
     swell = float(board.get("mask_swell_mm", 0.1))
     apertures = {}
@@ -156,7 +156,7 @@ def _silkscreen_gerber(state, layer):
 
 
 def write_pnp_csv(state, path):
-    """File pick-and-place (centroid) CSV for l'assembleuse."""
+    """File pick-and-place (centroid) CSV for the assembleuse."""
     lines = ["Ref;Value;Footprint;X_mm;Y_mm;Rot;Side;MPNs"]
     for ref, entry in sorted(state.data["placement"].items()):
         comp = getattr(getattr(state, "schematic", None), "components", None) or []

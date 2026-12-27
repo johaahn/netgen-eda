@@ -6,24 +6,24 @@ License amont : CERN Open Hardware License v1.2 (LICENSE-CERN-OHL, documentation
 hardware) and MIT (LICENSE-MIT, copyright 2020 Gregory Davill, files
 logiciels) : https://github.com/orangecrab-FPGA/orangecrab-hardware
 
-Under-set modeled (voir orangecrab_upstream_layout.py) :
+Under-set modeled (see orangecrab_upstream_layout.py) :
 - J3 : connector USB-C (VBUS, CC1/CC2, D+/D-, ground)
 - U5 : chargeur USB BQ24232 (PUSB_VBUS -> VSYS)
 - U1 : buck TLV62569 (VSYS -> P3.3V)
 - U6 : flash QSPI W25Q128 (alim seule in this under-set)
 - R14/R16 : pull-down CC 5,1 k
-- U3 : FPGA LFE5U-25F (csfBGA285, footprint reduced aux pads utiles)
+- U3 : FPGA LFE5U-25F (csfBGA285, footprint reduced at pads utiles)
 - U4 : DDR3 MT41K64M16 (footprint = courtyard, placement seul)
 - J4 : microSD (footprint = courtyard, placement seul, face back)
 
 Scenario e2e 1 (kicad_drc) : placement + routing extraits tels quels of
-.kicad_pcb amont (coordinates normalized to l'origin of grille amont
-134.51, 114.38, Y inverted, rotations snapped aux multiples of 90 deg, pads
+.kicad_pcb amont (coordinates normalized to the origin of grille amont
+134.51, 114.38, Y inverted, rotations snapped at multiples of 90 deg, pads
 no modified) -> DRC pcbc seule, no routing pcbc.
 
 Rules of design prises in the block setup of .kicad_pcb amont :
 trace_clearance 0.0889 mm, segment_width 0.15 mm, via 0.6/0.4 mm.
-Grille board = 0.0001 mm (précision nm of file, like hackrf_one).
+Grille board = 0.0001 mm (precision nm of file, like hackrf_one).
 
 Run from examples/ :  PYTHONPATH=.. python orangecrab.py
 """
@@ -42,13 +42,13 @@ from pcbc.board import BoardState, run_drc
 from pcbc import design, placement, routing
 
 # Limits of fabrication REAL of .kicad_pcb amont (block setup), not the defaults
-# of classe IPC : trace_clearance/trace_min 0.0889 mm (3,5 mil), via_min_drill
+# of class IPC : trace_clearance/trace_min 0.0889 mm (3,5 mil), via_min_drill
 # 0.15 mm (uvia_min_drill 0.1), via_min_size 0.23 mm, thickness 1.6 mm.
 # -> annular ring mini (0.23-0.15)/2 = 0.04 mm, aspect ratio 1.6/0.15 = 10.7.
 DESIGN_RULES = {"clearance_mm": 0.0889, "trace_width_mm": 0.0889,
                 "via_drill_mm": 0.15, "via_pad_mm": 0.23,
                 "min_annular_ring_mm": 0.04, "max_aspect_ratio": 12.0}
-BOARD_GRID = 0.025  # grille fixe operator (25 um) ; offsets of pads snapped au ceil to the pose
+BOARD_GRID = 0.025  # grille fixe operator (25 um) ; offsets of pads snapped at ceil to the pose
 
 
 _state = None
@@ -74,7 +74,7 @@ def orange_placement():
                      footprint=ORANGECRAB_FPS[ref], on_edge=(ref == "J3"))
     # U3 shifted of 2 cellules (0.05 mm) towards the gauche : the snap CEIL of offsets
     # of pads to the pose rapproche some pads U3 of traces USB_DM/USB_DP and
-    # of ground (clearance 0.060/0.073 < 0.0889 mm) ; this light décalage, on
+    # of ground (clearance 0.060/0.073 < 0.0889 mm) ; this light offset, on
     # the grid operator, restores the clearance fab real of the board amont.
     u3 = _state.data["placement"]["U3"]
     u3["x"] = round((u3["x"] - 2 * BOARD_GRID) / BOARD_GRID) * BOARD_GRID
@@ -84,8 +84,8 @@ def orange_placement():
 def orange_routing():
     """Stage routing : segments/vias/zones KiCad amont imported -> DRC pcbc seule.
 
-    The rule propre to pcbc `trace_width_grid` (width 2N+1 x grille) is levée
-    because the widths amont (0.089..0.25 mm) not sont not of multiples impairs of
+    The rule propre to pcbc `trace_width_grid` (width 2N+1 x grille) is Raised
+    because the widths amont (0.089..0.25 mm) not are not of multiples impairs of
     the grid. No routing pcbc : the connectivity is ensured by the
     segments/vias amont + the zones copper amont (ORANGECRAB_ZONES).
     Returns (state, violations, (n_seg, n_via)).
@@ -99,19 +99,19 @@ def orange_routing():
         n_seg += len(route["segments"])
         n_via += len(route["vias"])
     # Zones copper amont (polygons extraits of .kicad_pcb) : the vias of
-    # stitching of R16/U1/U6/U5 atterrissent on ces remplissages of zone,
+    # stitching of R16/U1/U6/U5 atterrissent on these remplissages of zone,
     # not on of segments imported.
     for i, zone in enumerate(ORANGECRAB_ZONES):
         _state.add_plane(f"zone{i}", zone["net"], layer=zone["layer"],
                          region={"polygon": zone["polygon"]})
     _state.waive("trace_width_grid")
-    # Deux waivers documented, propres to l'import amont :
+    # Deux waivers documented, propres to the import amont :
     # - plane_overlap : the CONTOURS of zones of nets different peuvent to be
     #   more close that the clearance (0.04/0.05 mm here) ; KiCad not check that
     #   the copper rempli, which respecte the clearance of zone (0.1 mm).
-    # - net_connectivity on P3.3V : the pad P3.3V of U1 is au net amont
+    # - net_connectivity on P3.3V : the pad P3.3V of U1 is at net amont
     #   "Net-(U1-Pad6)", without no segment/via in the .kicad_pcb — its
-    #   connection is ensured by the remplissage of zone P3.3V (hors
+    #   connection is ensured by the remplissage of zone P3.3V (out
     #   under-set modeled).
     _state.waive("plane_overlap")
     _state.waive("net_connectivity", net="P3.3V")

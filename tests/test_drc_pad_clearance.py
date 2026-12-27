@@ -1,4 +1,4 @@
-"""Tests unitaires DRC net_clearance pad <-> trace d'a other net."""
+"""Tests unitaires DRC net_clearance pad <-> trace of a other net."""
 import os
 import sys
 import unittest
@@ -29,7 +29,7 @@ def _mk(path):
 class TestPadSegClearance(unittest.TestCase):
     def test_pad_proche_piste_autre_net_echoue(self):
         ng = _mk("/tmp/t_drc1.json")
-        # trace of B to 0.05 mm of center of pad A -> gap negative < 0.2 requis
+        # trace of B to 0.05 mm of center of pad A -> gap negative < 0.2 required
         ng.state.route_net("B", segments=[{"from": [5, 15.05], "to": [25, 15.05],
                                           "layer": "top", "width_mm": 0.2}], vias=[])
         v = [x for x in run_drc(ng.state) if x.rule == "net_clearance" and x.severity == "error"]

@@ -15,7 +15,7 @@ _GERBER_ORDER = ["F.Cu.gbr", "B.Cu.gbr", "Edge.Cuts.gbr", "drill.drl"]
 
 
 def gerber_files(outdir):
-    """Files Gerber/Excellon of folder, in l'ordre d'affichage advised."""
+    """Files Gerber/Excellon of folder, in the ordre of affichage advised."""
     files = []
     for name in _GERBER_ORDER:
         p = os.path.join(outdir, name)
@@ -30,13 +30,13 @@ def gerbview_command(outdir="."):
     """Commande gerbview (argv) for visualiser the folder of Gerber."""
     files = gerber_files(outdir)
     if not files:
-        raise FileNotFoundError(f"no file Gerber in {outdir!r} (export d'abord with gerber(...))")
+        raise FileNotFoundError(f"no file Gerber in {outdir!r} (export of abord with gerber(...))")
     return ["gerbview"] + files
 
 
 def view(outdir=".", wait=False):
-    """Ouvre GerbView on the folder of Gerber. Returns the commande lancée,
-    or None if gerbview n'is not installed (message in this cas)."""
+    """Ouvre GerbView on the folder of Gerber. Returns the commande launched,
+    or None if gerbview not is not installed (message in this case)."""
     cmd = gerbview_command(outdir)
     exe = shutil.which("gerbview") or shutil.which("kicad-gerbview")
     if exe is None:

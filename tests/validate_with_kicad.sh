@@ -1,8 +1,8 @@
 #!/bin/sh
-# Valide a library écrite by pcbc with the true KiCad (headless).
+# Valide a library written by pcbc with the true KiCad (headless).
 # Usage : ./tests/validate_with_kicad.sh <lib.kicad_sym> [lib.pretty]
 # Nécessite kicad-cli (KiCad 7+). Without kicad-cli, the script sort in 0 with a
-# warning (the tests Python of compatibility sont in
+# warning (the tests Python of compatibility are in
 # tests/test_kicad_compat.py).
 set -u
 SYM="${1:?usage: $0 <lib.kicad_sym> [lib.pretty]}"
@@ -10,7 +10,7 @@ PRETTY="${2:-}"
 OUT=$(mktemp -d)
 
 if ! command -v kicad-cli >/dev/null 2>&1; then
-    echo "kicad-cli introuvable : validation KiCad ignorée (voir tests/test_kicad_compat.py)"
+    echo "kicad-cli introuvable : validation KiCad ignored (see tests/test_kicad_compat.py)"
     exit 0
 fi
 

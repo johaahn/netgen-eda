@@ -1,5 +1,5 @@
 """Filter RC BNC : schematic -> netlist -> board (contexte current) -> routing -> DRC
--> Gerber, in a seul script. Nets/components manipulés sont the objects of the
+-> Gerber, in a seul script. Nets/components handled are the objects of the
 netlist (PinRef/Net/Component), not of strings.
 
 Run from examples/ :  PYTHONPATH=.. python rc_filter_bnc_board.py

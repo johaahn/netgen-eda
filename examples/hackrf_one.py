@@ -16,17 +16,17 @@ Under-set modeled with components real of PCB amont :
 - J1  : USB micro-B (VBUS, DP, DM)
 - X2  : quartz MCU (MCU_XTAL)
 
-Nets named d'after the schematic amont : VBUS, 3V3, GND, DP, DM, SPIFI_SCK/
+Nets named of after the schematic amont : VBUS, 3V3, GND, DP, DM, SPIFI_SCK/
 SPIFI_COPI/SPIFI_CIPO/SPIFI_CS, XCVR_EN, RXENABLE, TXENABLE,
 XCVR_CLKOUT (MCU_CLK + LO mixer), I2C1_SDA/SCL, CLKIN/CLKOUT, DA0..DA7, RX_IF/TX_IF, RXBB*/TXBB* (I/Q),
 RX_AMP_IN/OUT, TX_AMP_OUT, !ANT_BIAS, !RX_AMP_PWR, CLKIN.
 
 WARNING CURRENT : each net of puissance a a `current_a` (DRC -> width
-of trace mini via rules usuelles inspired d'IPC-2221, vias in parallel) :
+of trace mini via rules usuelles inspired of IPC-2221, vias in parallel) :
 VBUS 0,5 A, 3V3 1 A, GND 2 A, voie RF 0,2 A.
 
 Placement/footprints extraits of hackrf-one.kicad_pcb amont
-(voir hackrf_upstream_layout.py).
+(see hackrf_upstream_layout.py).
 
 Run from examples/ :  PYTHONPATH=.. python hackrf_one.py
 """
@@ -283,10 +283,10 @@ X2.XTAL1 = xtal1; X2.GND = gnd; X2.XTAL2 = xtal2; X2.GND2 = gnd
 
 write_netlist("hackrf_one.net")
 
-# --- Board : 120 x 75 mm, 4 layers like l'amont ---
+# --- Board : 120 x 75 mm, 4 layers like the amont ---
 vbus.pins[0].set_power(5.0, plan="VBUS")
 v3v3.pins[0].set_power(3.3, plan="3V3")
-gnd.pins[0].set_power(0.0, plan="main")
+gnd.pins[0].set_power(0.0, plan="hand")
 
 # start propre : on not recharge not a state of run previous
 _board_json = "hackrf_one_board.json"
@@ -305,7 +305,7 @@ ng.net_options(rf_rx, current_a=0.2)                   # voie RF RX : 0,2 A
 ng.net_options(rf_tx, current_a=0.2)                    # voie RF TX : 0,2 A
 ng.net_options(dp, current_a=0.1); ng.net_options(dm, current_a=0.1)
 
-# --- Placement : LAYOUT = "upstream" (default) ou "auto" ---
+# --- Placement : LAYOUT = "upstream" (default) or "auto" ---
 LAYOUT = os.environ.get("LAYOUT", "upstream")
 _var = {"MCU": U23, "XCVR": U17, "ADC_DAC": U18, "MIXER": U4, "SW_RF": U1,
         "LNA": U13, "BUCK": U21, "USB": J1, "XTAL_MAIN": X1, "XTAL_MCU": X2}

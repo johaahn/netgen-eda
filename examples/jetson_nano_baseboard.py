@@ -1,4 +1,4 @@
-"""Board of base Jetson Nano — fidélité au deposit antmicro/jetson-nano-baseboard (rev 1.6.3, KiCad).
+"""Board of base Jetson Nano — fidelity at deposit antmicro/jetson-nano-baseboard (rev 1.6.3, KiCad).
 
 References real extraites of leafs .kicad_sch upstream (Supply, SoM, CSI,
 Display, ID Serial, Interfaces, USB-debug) : connector SO-DIMM TE 2309413-1 for
@@ -10,9 +10,9 @@ alim 6-36 V (buck 5 V LM62440, buck 3,3 V LM3671 x2, LDO 1,8 V TPS7A0518, load
 switch SIC477, sequencer NCP380), EEPROM AT24CS01, stack RTC MS621FE, fusibles
 1,25 A, ESD USB (TPD8S009/PESD2USB5UV), perles BLM18SG, Tag-Connect TC2030,
 entretoise 3,7 mm. Outline 100x55 mm, 8 layers copper (F.Cu, In1-In6.Cu, B.Cu,
-FR4 0,186 mm, copper 35 um — stackup identique au .kicad_pcb amont).
+FR4 0,186 mm, copper 35 um — stackup identique at .kicad_pcb amont).
 
-Nets modélisés : rails VIN/5V0_SYS/3V3_SYS/1V8_SYS, USB (OTG/USB1/USBSS + CC),
+Nets modeled : rails VIN/5V0_SYS/3V3_SYS/1V8_SYS, USB (OTG/USB1/USBSS + CC),
 UART1, CAN, ENET (4 pairs), PCIe x4 + refclk + control, CSI A..G (clk + 2 lanes),
 I2C (cameras + generic + EEPROM), TMDS HDMI + EDP/mini-DP lanes, HPD/CEC,
 power control (PWR_EN, PWR_GOOD, RESET, etc.) — list issue of labels upstream.
@@ -22,7 +22,7 @@ Schematic -> netlist -> placement. Routing IN STANDBY (other PR on the router).
 License : this file is a rewrite fonctionnelle of project original
 antmicro/jetson-nano-baseboard, distributed under Apache License 2.0 :
 https://github.com/antmicro/jetson-nano-baseboard (LICENSE :
-https://github.com/antmicro/jetson-nano-baseboard/blob/main/LICENSE).
+https://github.com/antmicro/jetson-nano-baseboard/blob/hand/LICENSE).
 
 Run from examples/ :  PYTHONPATH=.. python jetson_nano_baseboard.py
 """
@@ -236,7 +236,7 @@ class PCA9547(Component):
 
 
 class MAX3051(Component):
-    """Émetteur-récepteur CAN (leaf Interfaces)."""
+    """Transmitter-receiver CAN (leaf Interfaces)."""
     ref_prefix = "U"
 
     def __init__(self):
@@ -450,7 +450,7 @@ tmds_hpd, tmds_cec = sch.net("TMDS_HPD"), sch.net("TMDS_CEC")
 tmds_scl, tmds_sda = sch.net("TMDS_SCL"), sch.net("TMDS_SDA")
 ml = {f"LANE{i}_{s}": sch.net(f"ML_C_LANE{i}_{s}") for i in range(4) for s in ("P", "N")}
 dp_hpd, dp_cec = sch.net("DP_HPD"), sch.net("DP_CEC")
-# CSI (2 FFC 50P, bus A and B upstream; on modélise A and B + I2C camera)
+# CSI (2 FFC 50P, bus A and B upstream; on models A and B + I2C camera)
 csi_a = {f"CLK_{s}": sch.net(f"CSI_A_CLK_{s}") for s in ("P", "N")}
 csi_a.update({f"D{i}_{s}": sch.net(f"CSI_A_D{i}_{s}") for i in range(2) for s in ("P", "N")})
 csi_b = {f"CLK_{s}": sch.net(f"CSI_B_CLK_{s}") for s in ("P", "N")}
@@ -760,14 +760,14 @@ C3.pin2 = gnd
 
 write_netlist("jetson_nano_baseboard.net")
 
-# Rails d'alim declares like plans (set_power) : plane_strategy("8L") in fera
+# Rails of alim declares like plans (set_power) : plane_strategy("8L") in fera
 # of plans copper (GND on L2/L7, rails on L4/L5) -> servis by the plans,
 # not routes in traces.
-for _n, _v, _plan in ((gnd, 0.0, "main"), (v1v8, 1.8, "1V8"), (v3v3, 3.3, "3V3"),
+for _n, _v, _plan in ((gnd, 0.0, "hand"), (v1v8, 1.8, "1V8"), (v3v3, 3.3, "3V3"),
                       (v5, 5.0, "5V0"), (vin, 19.0, "VIN")):
     _n.pins[0].set_power(_v, plan=_plan)
 
-# ---------- 2. Board : outline 100x55 mm, 8 layers like l'amont ----------
+# ---------- 2. Board : outline 100x55 mm, 8 layers like the amont ----------
 # start propre : on not recharge not a state of run previous
 _board_json = "jetson_nano_baseboard.json"
 if os.path.exists(_board_json):
@@ -783,7 +783,7 @@ for _x, _y in ((4, 4), (96, 4), (4, 51), (96, 51)):
 
 # ---------- 3. Placement (routing IN STANDBY, other PR on the router) ----------
 
-# ---------- 3b. Placement : LAYOUT = "upstream" (defaut) ou "auto" ----------
+# ---------- 3b. Placement : LAYOUT = "upstream" (defaut) or "auto" ----------
 # upstream : positions/footprints reelles of .kicad_pcb amont
 # auto     : connectors in edge (preplace_edge) + auto_place for the remains
 LAYOUT = os.environ.get("LAYOUT", "upstream")
@@ -806,17 +806,17 @@ print("Placement:", LAYOUT)
 # Placement : connectors locked in edge of board, the remains in auto_place
 # (0 error of placement DRC). Routing A* actuel route ~40 nets goal bloque
 # on ~76 (SODIMM 260 pins, board 100x55 dense) : standby while the router
-# n'aura not of gestion of differential pairs / escape routing under the SoM.
+# not aura not of gestion of differential pairs / escape routing under the SoM.
 # Bilan with placement + footprints REELS extraits of .kicad_pcb amont
 # (jetson_upstream_layout.py, grille board 0.001 mm, 8 layers, fanout actif) :
 # 122/122 nets routes in routing net by net (grid 0.25).
 # Variante "connectors in preplace_edge (magnetique) + auto_place" with the
-# memes footprints reelles : 115/122 in traces, the 7 restantes sont the rails
-# d'alim (GND/3V3_SYS/5V0_SYS/VIN_PROT/PWR_EN/3V3_EN) servis by the plans.
-# The standby n'is conserve that the temps of brancher route_all + DRC of
+# memes footprints reelles : 115/122 in traces, the 7 restantes are the rails
+# of alim (GND/3V3_SYS/5V0_SYS/VIN_PROT/PWR_EN/3V3_EN) servis by the plans.
+# The standby not is conserve that the time of brancher route_all + DRC of
 # placement (the connectors in porte-a-false declenchent board_outline, more
 # strict that KiCad ; auto_place exige a grille >= 0.05, 0.001 -> OOM Rust).
-# differential pairs haut débit : declared -> routed IN PREMIER, by pair,
+# differential pairs haut throughput : declared -> routed IN PREMIER, by pair,
 # with length matching (trombone) and DRC of skew
 ng.diff_pair("PCIE0_CLK", pcie_clk["P"], pcie_clk["N"])
 for _d in ("RX", "TX"):

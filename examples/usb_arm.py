@@ -1,13 +1,13 @@
 """Board USB ARM type Tomu (rewrite fonctionnelle of im-tomu/tomu-hardware).
 
 Architecture : MCU EFM32GG990 (Cortex-M3) powered in 3,3 V by a LDO from the
-VBUS d'a connector micro-USB device, quartz 32,768 kHz, bouton user
+VBUS of a connector micro-USB device, quartz 32,768 kHz, bouton user
 with pull-up, LED with resistance serial, header SWD. Placement relatif extrait of
 tomu.kicad_pcb amont (board amont 13,0 x 9,4 mm, 2 layers, plan GND back),
-tomu.kicad_pcb amont (voir usb_arm_upstream_layout.py).
+tomu.kicad_pcb amont (see usb_arm_upstream_layout.py).
 
 License : this file is a rewrite fonctionnelle of project original
-im-tomu/tomu-hardware, distributed under CC-BY-ITS 4.0 or TAPR OHL 1.0 (au choice) :
+im-tomu/tomu-hardware, distributed under CC-BY-ITS 4.0 or TAPR OHL 1.0 (at choice) :
 https://github.com/im-tomu/tomu-hardware
 
 Schematic -> netlist -> placement -> routing -> DRC -> Gerber + package fab.
@@ -35,7 +35,7 @@ OUT = os.path.join("out", "usb_arm")
 # ---------- Components ----------
 
 class EFM32GG990(Component):
-    """MCU Gecko EFM32GG990F1024 (under-set d'IO utile for the board)."""
+    """MCU Gecko EFM32GG990F1024 (under-set of IO utile for the board)."""
     ref_prefix = "U"
 
     def __init__(self, current_ma=10, current_ma_max=40):
@@ -209,8 +209,8 @@ write_netlist("usb_arm.net")
 # Rails declares like plans : GND in face back pleine board (2 layers)
 vbus.pins[0].set_power(5.0, plan="5V")
 v3v3.pins[0].set_power(3.3, plan="3V3")
-gnd.pins[0].set_power(0.0, plan="main")
-ng_voltage = None  # the attributes net (voltage_v) sont poses apres board()
+gnd.pins[0].set_power(0.0, plan="hand")
+ng_voltage = None  # the attributes net (voltage_v) are poses apres board()
 
 # start propre : on not recharge not a state of run previous
 _board_json = "usb_arm_board.json"
@@ -280,11 +280,11 @@ def _led_fp(led):
         {"net": led.K, "x": 0.8, "y": 0, "size_mm": 0.7}]}
 
 
-# ---------- 3. Placement (identique au tomu.kicad_pcb amont) + routing ----------
+# ---------- 3. Placement (identique at tomu.kicad_pcb amont) + routing ----------
 from usb_arm_upstream_layout import TOMU_FPS, TOMU_POS
-# footprints propres redimensionnées aux courtyards amont (the board fait 13x9.4 mm)
+# footprints propres resized at courtyards amont (the board done 13x9.4 mm)
 _own_fp = {"U1": mcu_fp, "J1": usb_fp, "U2": ldo_fp, "Y1": xtal_fp, "SW1": btn_fp}
-# Placement : LAYOUT = "upstream" (default) ou "auto"
+# Placement : LAYOUT = "upstream" (default) or "auto"
 # upstream : positions of tomu.kicad_pcb amont, x4, centered on the board 80x50
 # auto     : connector USB in edge + auto_place for the remains
 LAYOUT = os.environ.get("LAYOUT", "upstream")
@@ -314,7 +314,7 @@ for _c, (_x, _y) in zip(_rest, _spots):
 ng.net_options(vbus, voltage_v=5.0)
 ng.net_options(v3v3, voltage_v=3.3)
 ng.net_options(gnd, voltage_v=0.0)
-ng.route_all(grid_mm=0.0254)  # GRILLE = PGCD(clearance 0.1524, trace 0.254) = 0.0254 mm : clearance = 6 px, trace = 10 px
+ng.route_all(grid_mm=0.0254)  # GRILLE = GCD(clearance 0.1524, trace 0.254) = 0.0254 mm : clearance = 6 px, trace = 10 px
 violations = [v for v in ng.check() if v.severity == "error"]
 for v in violations[:10]:
     print("DRC:", v.rule, v.message[:100])

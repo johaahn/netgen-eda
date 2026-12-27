@@ -3,14 +3,14 @@
 Under-set supported : path (M/L/H/V/C/S/Q/T/A/Z), rect, circle, ellipse,
 line, polyline, polygon, groups with transform (translate/scale/rotate/
 matrix). Degraded, filters, <text>, <image>, <use> : ignored with warning.
-L'axe Y of SVG is inverted (SVG y-down -> board y-up).
+THE axe Y of SVG is inverted (SVG y-down -> board y-up).
 """
 
 import math
 import re
 import xml.etree.ElementTree as ET
 
-_TOL_PX = 0.2  # tolerance d'aplatissement of courbes, in units SVG
+_TOL_PX = 0.2  # tolerance of aplatissement of courbes, in units SVG
 
 _NUM = r"[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?"
 
@@ -216,7 +216,7 @@ def _path_polygons(d, warnings):
         elif c == "S":
             v = _nums(" ".join(tokens[i:i + 4]))
             i += 4
-            # réflexion of point of check previous (approximation if other cmd)
+            # reflection of point of check previous (approximation if other cmd)
             p1 = (2 * x - cur[-1][0], 2 * y - cur[-1][1]) if cur else (x, y)
             p2 = (v[0] + x, v[1] + y) if rel else (v[0], v[1])
             p3 = (v[2] + x, v[3] + y) if rel else (v[2], v[3])
@@ -260,7 +260,7 @@ def _strip(tag):
 
 
 def _unit_scale(width_attr, viewbox):
-    """Facteur user-unit -> mm, inferred of l'attribute width (default px 96dpi)."""
+    """Facteur user-unit -> mm, inferred of the attribute width (default px 96dpi)."""
     if width_attr:
         m = re.match(r"^\s*(" + _NUM + r")\s*([a-z%]*)$", width_attr)
         if m:
@@ -275,7 +275,7 @@ def svg_to_polygons(source, width_mm=None):
     """Parse a SVG (path or text XML) -> (polygons in mm, warnings).
 
     Origin in haut to gauche of viewBox, axe Y inverted (board y-up).
-    width_mm : if given, met to l'scale for that the width fasse width_mm.
+    width_mm : if given, met to the scale for that the width fasse width_mm.
     """
     warnings = []
     if source.lstrip()[:5] == "<?xml" or "<svg" in source[:500]:
@@ -285,7 +285,7 @@ def svg_to_polygons(source, width_mm=None):
             text = f.read()
     root = ET.fromstring(text)
     if _strip(root.tag) != "svg":
-        raise ValueError("the file n'is not a <svg>")
+        raise ValueError("the file not is not a <svg>")
     vb = root.get("viewBox")
     if vb:
         v = _nums(vb)

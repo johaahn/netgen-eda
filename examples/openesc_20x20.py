@@ -11,9 +11,9 @@ A canal ESC modeled with components real of PCB amont :
 - Q15,Q16,Q21..Q24 : 6 MOSFET DOY180N03T (PowerDI3333-8) : 3 phases haut/bas
 - U1 : LDO TLV76733DRVR (+3V3)
 - J1 : connector signal JST SH SM08B-SRSS-TB (8 pts)
-- Pads d'alim +BATT / GND (pads copper of PCB amont)
+- Pads of alim +BATT / GND (pads copper of PCB amont)
 
-Nets named d'after the schematic amont : +BATT, +12V, +3V3, GND, MotorA/B/C,
+Nets named of after the schematic amont : +BATT, +12V, +3V3, GND, MotorA/B/C,
 GHA/GLA..GHC/GLC (grilles), CURR (mesure of current), PWM1..3.
 
 WARNING CURRENT : each net of puissance a a `current_a` (DRC -> width
@@ -21,7 +21,7 @@ of trace mini via IPC-2221, vias in parallel) : +BATT 20 A, phases motor
 10 A, +12V 2 A, +3V3 0,5 A.
 
 Placement/footprints extraits of 4in1-mini.kicad_pcb amont
-(voir openesc_upstream_layout.py).
+(see openesc_upstream_layout.py).
 
 Run from examples/ :  PYTHONPATH=.. python openesc_20x20.py
 """
@@ -158,12 +158,12 @@ PG = PowerPad("GND"); PG.PAD = gnd
 
 write_netlist("openesc_20x20.net")
 
-# --- Board : 6 layers like l'amont ---
+# --- Board : 6 layers like the amont ---
 # Rails in plans ; currents -> width of trace (IPC-2221) and vias DRC
 batt.pins[0].set_power(16.8, plan="BATT")
 v12.pins[0].set_power(12.0, plan="12V")
 v3v3.pins[0].set_power(3.3, plan="3V3")
-gnd.pins[0].set_power(0.0, plan="main")
+gnd.pins[0].set_power(0.0, plan="hand")
 
 # start propre : on not recharge not a state of run previous
 _board_json = "openesc_20x20_board.json"
@@ -182,7 +182,7 @@ ng.net_options(v12, voltage_v=12.0, current_a=2.0)
 ng.net_options(v3v3, voltage_v=3.3, current_a=0.5)
 ng.net_options(gnd, voltage_v=0.0, current_a=20.0)
 
-# --- Placement : LAYOUT = "upstream" (default) ou "auto" ---
+# --- Placement : LAYOUT = "upstream" (default) or "auto" ---
 # upstream : positions/footprints real of PCB amont ; auto : J1 in edge + auto_place
 LAYOUT = os.environ.get("LAYOUT", "upstream")
 _var = {"U10": U10, "U11": U11, "U1": U1, "J1": J1,
@@ -199,7 +199,7 @@ else:
         ng.place(_c, _x, _y, rot=_r, layer=_l, footprint=ESC_FPS[_v],
                  on_edge=(_v == "J1"))  # connector of edge : peut exceed of outline
 print("Placement:", LAYOUT)
-# pads d'alim aux corners (positions approx. of PCB amont)
+# pads of alim at corners (positions approx. of PCB amont)
 ng.place(PB, ESC_BOARD_W - 2.0, ESC_BOARD_H - 2.0,
          footprint={"w_mm": 4.0, "h_mm": 4.0, "pads": [{"number": "1", "x": 0, "y": 0, "size_mm": 3.0}]})
 ng.place(PG, 2.0, ESC_BOARD_H - 2.0,

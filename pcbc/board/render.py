@@ -15,8 +15,8 @@ _LAYER_COLORS = {
 def render_svg(state, path=None, scale=5.0, show_keep_out=True):
     """Rendu SVG of the board (outline, zones interdites, components, traces, vias).
 
-    Pur stdlib : utile for l'inspection visuelle and for nourrir a model
-    vision (analyse d'image of the board after conversion SVG -> PNG).
+    Pur stdlib : utile for the inspection visuelle and for nourrir a model
+    vision (analyse of image of the board after conversion SVG -> PNG).
     """
     from .geometry import cutout_polygons, outline_polygon, npth_absolute_points
     board = state.data["board"]

@@ -3,8 +3,8 @@
 https://github.com/greatscottgadgets/hackrf).
 Board 120 x 75 mm, 4 layers copper (F.Cu, In1, In2, B.Cu).
 Coordonnees normalisees (origin 60,100 ; Y inverse).
-Rotations snappees au multiple of 90 deg the more close (135 -> 90, -45 -> 0)
-for garder pads on the grid of routing.
+Rotations snappees at multiple of 90 deg the more close (135 -> 90, -45 -> 0)
+for keep pads on the grid of routing.
 """
 
 HACKRF_FPS = {

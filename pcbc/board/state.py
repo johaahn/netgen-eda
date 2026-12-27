@@ -8,14 +8,14 @@ STATE_VERSION = 1
 
 
 class BoardState:
-    """State persistant d'a board (placement / routing / DRC) in JSON.
+    """State persistant of a board (placement / routing / DRC) in JSON.
 
-    Independent of script Python décrivant the schematic : the file JSON is the
+    Independent of script Python describing the schematic : the file JSON is the
     source of truth geometric, rechargeable to each execution for not
-    reprendre that l'stage current (placement, routing, DRC).
+    resume that the stage current (placement, routing, DRC).
 
     Each mutation is logged in ``history`` with its inverse, this which
-    permet d'annuler a changement (``undo``), of revenir to a sequence data
+    permet of annuler a changement (``undo``), of revenir to a sequence data
     (``revert_to``) or of retirer a trace / a segment for the refaire
     autrement (``remove_net``, ``remove_segment``).
     """
@@ -67,7 +67,7 @@ class BoardState:
     def save(self, path=None):
         path = path or self.path
         if path is None:
-            raise ValueError("BoardState.save: no path fourni")
+            raise ValueError("BoardState.save: no path provided")
         self.data["version"] = STATE_VERSION
         with open(path, "w", encoding="utf-8") as f:
             json.dump(self.data, f, indent=2, ensure_ascii=False)
@@ -179,7 +179,7 @@ class BoardState:
                 else:
                     opts[op["net"]] = op["value"]
             else:
-                raise ValueError(f"BoardState: opération d'annulation inconnue: {kind}")
+                raise ValueError(f"BoardState: operation of undo unknown: {kind}")
 
     def undo(self):
         """Annule the last mutation logged and renvoie its input."""
@@ -207,7 +207,7 @@ class BoardState:
                   ambient_pressure_hpa=1013.25, mask_swell_mm=0.1, paste_shrink_pct=0.0,
                   grid_mm=None, design_rules=None):
         """grid_mm : grille UNIQUE and fixe of the board (placement, occupation, routing),
-        choisie like diviseur commun of not components (golden rule)."""
+        chosen like divisor common of not components (golden rule)."""
         old = copy.deepcopy(self.data["board"])
         self.data["board"].update(
             {
@@ -222,8 +222,8 @@ class BoardState:
             }
         )
         if grid_mm is not None:
-            # grille placed explicitly by l'operator (ex. 0.025) : rules
-            # 2N+1 (pad_size_grid, snap of sizes of pad to the pose) s'appliquent
+            # grille placed explicitly by the operator (ex. 0.025) : rules
+            # 2N+1 (pad_size_grid, snap of sizes of pad to the pose) apply
             self.data["board"]["grid_operator"] = float(grid_mm)
         if design_rules is not None:
             self.data["board"]["design_rules"] = {k: float(v) for k, v in design_rules.items()}
@@ -255,7 +255,7 @@ class BoardState:
                 out.append([float(item[0]), float(item[1])])
         if len(out) < 3 or isinstance(out[0], dict):
             raise ValueError(
-                "BoardState: outline = au less 3 elements, the premier étant a point [x, y]"
+                "BoardState: outline = at less 3 elements, the premier being a point [x, y]"
             )
         return out
 
@@ -265,7 +265,7 @@ class BoardState:
         Logged (undoable)."""
         pts = [[float(x), float(y)] for x, y in points]
         if len(pts) < 3:
-            raise ValueError("add_cutout: polygon d'au less 3 points [x, y]")
+            raise ValueError("add_cutout: polygon of at less 3 points [x, y]")
         cuts = self.data["board"].setdefault("cutouts", [])
         cuts.append(pts)
         self._log(
@@ -291,8 +291,8 @@ class BoardState:
 
     def set_outline(self, points=None):
         """Outline of board exotique (layer Edge.Cuts) : list closed of points
-        [x, y] in mm and/or d'arcs {"arc": {"to": [x, y], "center": [cx, cy],
-        "clockwise": bool}}. `points=None` revient au rectangle width x height.
+        [x, y] in mm and/or of arcs {"arc": {"to": [x, y], "center": [cx, cy],
+        "clockwise": bool}}. `points=None` revient at rectangle width x height.
         `width_mm`/`height_mm` remain the box englobante (placement, plans)."""
         old = copy.deepcopy(self.data["board"])
         if points is None:
@@ -366,7 +366,7 @@ class BoardState:
 
     def add_silk_text(self, text, x, y, size=1.5, layer="top", rot=0.0):
         """Text in silkscreen (F.SilkS/B.SilkS). In the Gerber : comment
-        G04 + box englobante (the polices Gerber sont lourdes) ; the text exact
+        G04 + box englobante (the polices Gerber are lourdes) ; the text exact
         is in the SVG (render_svg) and the JSON."""
         return self._add_silk({"kind": "text", "text": str(text), "x": float(x), "y": float(y),
                                "size": float(size), "layer": layer, "rot": float(rot)})
@@ -378,7 +378,7 @@ class BoardState:
     def add_logo(self, source, x, y, width_mm=None, layer="top", rot=0.0):
         """Logo SVG (under-set Inkscape) in silkscreen. `source` : path
         of file .svg or text XML. The logo is aplati in polygons and placed
-        in (x, y) (origin bas-gauche), mis to l'scale if width_mm is given.
+        in (x, y) (origin bas-gauche), mis to the scale if width_mm is given.
         Returns (entry, warnings)."""
         from .logo import svg_to_polygons, place_logo
         polys, warnings = svg_to_polygons(source, width_mm=width_mm)
@@ -400,12 +400,12 @@ class BoardState:
         return zone
 
     def add_mask_opening(self, x0, y0, x1, y1):
-        """Zone d'ouverture forced of masque (pad exposed, test point)."""
+        """Zone of ouverture forced of masque (pad exposed, test point)."""
         return self._add_zone("mask_openings", {"x0": float(x0), "y0": float(y0),
                                                 "x1": float(x1), "y1": float(y1)})
 
     def add_mask_keepout(self, x0, y0, x1, y1):
-        """Zone WITHOUT masque (protégée, ex. zone RF)."""
+        """Zone WITHOUT masque (protected, ex. zone RF)."""
         return self._add_zone("mask_keep_out", {"x0": float(x0), "y0": float(y0),
                                                 "x1": float(x1), "y1": float(y1)})
 
@@ -429,7 +429,7 @@ class BoardState:
         return zone
 
     def add_routing_keep_out(self, x0, y0, x1, y1, reason=None):
-        """Zone interdite au ROUTING (components peuvent s'y place)."""
+        """Zone interdite at ROUTING (components peuvent y place)."""
         zone = {"x0": x0, "y0": y0, "x1": x1, "y1": y1}
         if reason is not None:
             zone["reason"] = reason
@@ -503,7 +503,7 @@ class BoardState:
         perimeter (0..1), oriented according to the normale sortante (except `rot` explicit),
         locked and marked `on_edge`. `cutout=i` cible the internal cutout n°i ;
         `offset_mm` shifts the center the long of the normale (positif = Overflow
-        towards l'external, negative = gap entered in the board).
+        towards the external, negative = gap entered in the board).
         `near=(x, y)` : positionnement APPROXIMATIF + effet magnetic — the component
         is snapped on the point of outline the more close of (x, y) (generic : all
         shape of outline, rectangle/polygon/anneau)."""
@@ -515,8 +515,8 @@ class BoardState:
             (x, y), normal = outline_point_at(self.data["board"], t=t, cutout=cutout)
         if rot is None:
             rot = normal
-        # rotations in multiples of 90° uniquement : pads remain aligned
-        # on the grid commune (not of rotation quelconque)
+        # rotations in multiples of 90° only : pads remain aligned
+        # on the grid common (not of rotation quelconque)
         rot = round(float(rot) / 90.0) * 90.0
         r = math.radians(normal)
         g = board_grid_mm(self.data["board"])
@@ -527,9 +527,9 @@ class BoardState:
                              rot=rot, layer=layer, footprint=footprint, on_edge=True)
 
     def _invalidate_grid(self):
-        """Invalide the grid d'occupation mise in cache (Rust) : all changement
+        """Invalide the grid of occupation mise in cache (Rust) : all changement
         of placement (place/move/rotate/unplace) doit re-pre-remplir the grid,
-        otherwise pads of new component not sont not of obstacles."""
+        otherwise pads of new component not are not of obstacles."""
         self.data["_grid_ver"] = int(self.data.get("_grid_ver", 0)) + 1
         self.data["_grid_uid"] = None
         self.data["_occupancy_grid"] = None
@@ -549,15 +549,15 @@ class BoardState:
                 footprint = footprint.to_dict()
             footprint = copy.deepcopy(footprint)
             # golden rule : the reference colle to a point of grille (round) and the
-            # offsets of pads sont snapped au CEIL -> pads tombent always on
-            # the grid, same if the footprint n'is not a multiple of the grid
+            # offsets of pads are snapped at CEIL -> pads fall always on
+            # the grid, same if the footprint not is not a multiple of the grid
             for pad in footprint.get("pads", []):
                 for k in ("x", "y"):
                     if k in pad:
                         pad[k] = snap_pad_offset_ceil(float(pad[k]), g)
                 # size of pad = multiple IMPAIR 2N+1 of the grid (error of
-                # fabrication of footprint otherwise) : snap au ceil+impair, never
-                # under the size declared — uniquement if the grid is placed
+                # fabrication of footprint otherwise) : snap at ceil+impair, never
+                # under the size declared — only if the grid is placed
                 if self.data["board"].get("grid_operator") is not None:
                     from .geometry import snap_width_2n1
                     for k in ("size_mm", "w_mm", "h_mm"):
@@ -577,7 +577,7 @@ class BoardState:
         return entry
 
     def move(self, ref, x, y):
-        """Moves a component (ex. for libérer a passage of traces)."""
+        """Moves a component (ex. for free a passage of traces)."""
         entry = self.data["placement"][ref]
         old = copy.deepcopy(entry)
         entry["x"], entry["y"] = x, y
@@ -643,7 +643,7 @@ class BoardState:
         return entry
 
     def remove_net(self, name):
-        """Retire all routing d'a net (for the refaire autrement)."""
+        """Retire all routing of a net (for the refaire autrement)."""
         nets = self.data["routing"]["nets"]
         old = copy.deepcopy(nets.get(name))
         if old is None:
@@ -671,7 +671,7 @@ class BoardState:
         return segment
 
     def remove_segment(self, net, index):
-        """Retire a segment d'a net (undoable, for the rerouter autrement)."""
+        """Retire a segment of a net (undoable, for the rerouter autrement)."""
         segments = self.data["routing"]["nets"][net]["segments"]
         segment = segments.pop(index)
         self._log(
@@ -712,7 +712,7 @@ class BoardState:
 
     def add_net_class(self, name, clearance_mm=None, trace_width_mm=None,
                       via_drill_mm=None, via_pad_mm=None, same_net_clearance_mm=None):
-        """Classe of nets named (equivalent net class KiCad / constraint set Allegro)."""
+        """Class of nets named (equivalent net class KiCad / constraint set Allegro)."""
         overrides = {}
         for key, value in (
             ("clearance_mm", clearance_mm),
@@ -759,7 +759,7 @@ class BoardState:
         - plane         : nom of plan copper which sert this net (created if need)
         - current_a     : max current of net (A) -> DRC checks the width of trace
                           (ampacity IPC-2221, RULE `trace_ampacity`)
-        - voltage_v     : voltage of net (V) -> DRC checks l'isolation between nets
+        - voltage_v     : voltage of net (V) -> DRC checks the isolation between nets
                           (RULE `voltage_clearance`)
         """
         old = copy.deepcopy(self.data["rules"]["net_options"].get(net))
@@ -812,7 +812,7 @@ class BoardState:
         - Creates a RULE custom kind="diff_pair" (checked by the DRC :
           skew intra-pair and width identique)
         - Creates a group of length matching "diff:<name>" on the deux nets
-        - applique width_mm / impedance aux deux nets if fournis
+        - applies width_mm / impedance at deux nets if provided
         """
         rule = {"name": name, "kind": "diff_pair", "nets": [net_p, net_m],
                 "tolerance_mm": float(tolerance_mm)}
@@ -836,7 +836,7 @@ class BoardState:
         return rule
 
     def add_length_group(self, name, nets, tolerance_mm=0.5):
-        """Group of signaux to length of trace égale (length matching).
+        """Group of signaux to length of trace equal (length matching).
 
         The DRC checks that the lengths routed nets of group remain
         in `tolerance_mm` (RULE `length_match`).
@@ -885,7 +885,7 @@ class BoardState:
     def add_custom_rule(self, name, kind, min_mm, net_a=None, net_b=None):
         """RULE custom (style KiCad custom rules / Allegro constraint manager).
 
-        kind="clearance" : clearance mini between nets correspondant aux
+        kind="clearance" : clearance mini between nets correspondant at
         patterns net_a/net_b (fnmatch, ex. "HV*") ; kind="same_net_clearance" :
         espacement mini between objects of same net (pattern net_a).
         """
@@ -905,11 +905,11 @@ class BoardState:
         return rule
 
     # ------------------------------------------------------------------
-    # plans (plans of ground / d'power supply)
+    # plans (plans of ground / of power supply)
     # ------------------------------------------------------------------
 
     def add_plane(self, name, net, layer="bottom", region=None, clearance_mm=None):
-        """Declares a plan copper (ex. ground plane d'a partition isolated).
+        """Declares a plan copper (ex. ground plane of a partition isolated).
 
         `region` = {"x0","y0","x1","y1"} in mm, or None = board whole.
         Deux plans of nets different on the same layer not doivent not itself

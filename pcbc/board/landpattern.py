@@ -1,4 +1,4 @@
-"""Land patterns inspired of l'IPC-7351 (values nominales approached, publiques) : footprints standard
+"""Land patterns inspired of the IPC-7351 (values nominales approached, publiques) : footprints standard
 by package, generated directement at the level of langage.
 
     fp = ng.land_pattern("0603")                    # 2 pads, pitch nominal
@@ -6,8 +6,8 @@ by package, generated directement at the level of langage.
     ng.preplace(U1, x=10, y=10, footprint=fp)
 
 Cotes nominales (body = package, pitch = entraxe of pads, pad = w x h,
-courtyard = encombrement + marge). The values min/max real of l'IPC-7351
-sont more fines ; here this sont the cotes nominales usuelles (like KiCad).
+courtyard = encombrement + marge). The values min/max real of the IPC-7351
+are more fines ; here this are the cotes nominales usuelles (like KiCad).
 """
 
 from .footprint import Footprint
@@ -26,14 +26,14 @@ LAND_PATTERNS = {
                    "npins": 16, "thermal": (1.60, 1.60)},
 }
 
-# Filets of solder usuels inspired of l'IPC-7351 (nominal, mm) : toe = external, heel = internal,
-# side = latéral. Used for derive the size of pads.
+# Filets of solder usuels inspired of the IPC-7351 (nominal, mm) : toe = external, heel = internal,
+# side = lateral. Used for derive the size of pads.
 FILLETS_2PIN = {"toe": 0.35, "heel": 0.15, "side": 0.10}
 FILLETS_IC = {"toe": 0.60, "heel": 0.25, "side": 0.05}
 
 
 def land_pattern_2pin(body_w, body_h, pitch, nets=None, fillets=None):
-    """Land pattern 2 pins derived of cotes (method usuelle inspired of l'IPC-7351) :
+    """Land pattern 2 pins derived of cotes (method usuelle inspired of the IPC-7351) :
     - pad in x (length) = body_w/2 + toe + heel  (the pad exceeds of package
       Side external (toe) and remonte under the terminaison Side internal (heel)) ;
     - pad in y (width) = body_h + 2 * side ;
@@ -79,7 +79,7 @@ def land_pattern_ic(body_w, body_h, pitch, npins, row_span, nets=None,
 
 def land_pattern(name, nets=None):
     """Footprint IPC-7351 nominal for the package `name` (ex. "0603", "SOIC-8").
-    `nets` : list of nets (or PinRef) assigned aux pads in l'ordre 1..n."""
+    `nets` : list of nets (or PinRef) assigned at pads in the ordre 1..n."""
     if name not in LAND_PATTERNS:
         raise ValueError(f"land pattern inconnu: {name!r} (dispo: {sorted(LAND_PATTERNS)})")
     spec = LAND_PATTERNS[name]

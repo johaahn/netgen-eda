@@ -19,7 +19,7 @@ from pcbc import design, placement, routing
 
 from userlib.parts import Capacitor0603_100n, Resistor0603_10k
 
-OUT = os.path.join("out", "exotic")  # relatif au cwd, like rc_filter_bnc_board.py
+OUT = os.path.join("out", "exotic")  # relatif at cwd, like rc_filter_bnc_board.py
 
 R1 = C1 = None
 

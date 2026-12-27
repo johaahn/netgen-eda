@@ -3,7 +3,7 @@
 - `ng.lib("mylib")` : `ComponentLib` Python -> `lib.add(...)` -> `lib.save(...)`
   product a `.kicad_sym` (format KiCad 8 complet : version/generator, unit
   graphique, propertys Reference/Footprint, pins with at/length/name/number)
-  and éventuellement a folder `*.pretty` of `.kicad_mod` for the footprints
+  and possibly a folder `*.pretty` of `.kicad_mod` for the footprints
   construites with `ng.footprint(...)`.
 - Round-trip garanti with the lecteur : `kcadlib(path).get(name)` relit the
   file Written (same pins, prefix, footprint).
@@ -45,7 +45,7 @@ def _pin_line(number, name, elec, x, y, angle):
 
 
 def symbol_to_kicad_sym(sym):
-    """A symbole -> text s-expr d'a (symbol ...) KiCad 8 complet."""
+    """A symbole -> text s-expr of a (symbol ...) KiCad 8 complet."""
     name = sym["name"]
     w = sym.get("symbol_w_mm", 5.08)
     h = sym.get("symbol_h_mm", 5.08)

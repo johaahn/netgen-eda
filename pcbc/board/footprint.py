@@ -3,7 +3,7 @@
     fp = ng.footprint(4.0, 2.0)              # encombrement w_mm x h_mm
     fp.pad("1", net=R1.pin1, x=-2, y=0, size_mm=1.0)      # pad rond
     fp.pad("2", net=gnd,      x= 2, y=0, shape="rect", w_mm=1.6, h_mm=0.8)  # pad rect
-    ng.preplace(R1, x=10, y=10, footprint=fp)           # accepte l'object Footprint
+    ng.preplace(R1, x=10, y=10, footprint=fp)           # accepte the object Footprint
 """
 
 
@@ -43,7 +43,7 @@ class Footprint:
             raise ValueError(f"Footprint.pad: shape inconnu {shape!r} (circle|rect)")
         if drill_mm is not None:
             if float(drill_mm) <= 0 or float(drill_mm) >= pad.get("size_mm", pad.get("w_mm", 1.0)):
-                raise ValueError("Footprint.pad: 0 < drill_mm < diameter of pad requis")
+                raise ValueError("Footprint.pad: 0 < drill_mm < diameter of pad required")
             pad["drill_mm"] = float(drill_mm)
         if mask is False:
             pad["mask"] = False          # pad exposed : ouverture masque forced

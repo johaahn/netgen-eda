@@ -3,7 +3,7 @@
 Sources officielles : github.com/KiCad/kicad-footprints (folders *.pretty) and
 github.com/KiCad/kicad-symbols. On parse the s-expr and on convertit in footprint
 pcbc.board : {"w_mm","h_mm","pads":[{"number","x","y","w_mm","h_mm","drill_mm"}]}.
-Pads sont mapped on nets via the symbole (number of pin -> nom).
+Pads are mapped on nets via the symbole (number of pin -> nom).
 """
 
 import os
@@ -107,7 +107,7 @@ def load_kicad_mod(path):
             ys += [p["y"] - p["h_mm"] / 2, p["y"] + p["h_mm"] / 2]
     w = (max(xs) - min(xs)) if xs else 2.0
     h = (max(ys) - min(ys)) if ys else 2.0
-    # pads in coordinates centered on the middle of l'encombrement
+    # pads in coordinates centered on the middle of the encombrement
     cx = (max(xs) + min(xs)) / 2 if xs else 0.0
     cy = (max(ys) + min(ys)) / 2 if ys else 0.0
     for p in pads:
@@ -136,7 +136,7 @@ def load_kicad_sym_pins(path, symbol_name=None):
 
 def kicad_footprint(lib_dir, name):
     """Charge `<name>.kicad_mod` in `lib_dir`, a of its `*.pretty`, or in
-    récursif under `lib_dir` (root d'a clone kicad-footprints)."""
+    recursive under `lib_dir` (root of a clone kicad-footprints)."""
     candidates = [
         os.path.join(lib_dir, name + ".kicad_mod"),
         os.path.join(lib_dir, name, "footprint.kicad_mod"),
@@ -164,9 +164,9 @@ def footprint_for_component(lib_dir, kicad_fp_name, pin_net_names):
 
 
 def footprint_from_component(comp, lib_root):
-    """Construit the footprint board d'a Component from its attribute
-    `footprint` ("Lib:Nom" ou "Nom"), in mappant each pad on the pin
-    d'IO of same number (pad["net"] = PinRef)."""
+    """Construit the footprint board of a Component from its attribute
+    `footprint` ("Lib:Nom" or "Nom"), in mappant each pad on the pin
+    of IO of same number (pad["net"] = PinRef)."""
     lib, sep, fp_name = (comp.footprint or "").partition(":")
     if not sep:
         lib, fp_name = "", lib
@@ -216,7 +216,7 @@ class KicadLib:
     def get(self, name, **comp_kwargs):
         """Creates a instance of component from the symbole : pins (IO with
         number), prefix (property Reference), and footprint (property Footprint,
-        ex. "Resistor_SMD:R_0603_1608Metric") automatiquement rattachée."""
+        ex. "Resistor_SMD:R_0603_1608Metric") automatically attached."""
         from ..core.component import Component
         from ..core.io import IO, IOType
         sym = self._symbol_node(name)

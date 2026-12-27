@@ -66,10 +66,10 @@ class TestSetPower(unittest.TestCase):
     def test_set_power_marks_io(self):
         reset()
         r = Resistor()
-        r.pin1.set_power(5.0, plan="main", current_limit=500)
+        r.pin1.set_power(5.0, plan="hand", current_limit=500)
         self.assertEqual(r.pin1.io.type, IOType.POWER)
         self.assertEqual(r.pin1.io.voltage, 5.0)
-        self.assertEqual(r.pin1.io.plan, "main")
+        self.assertEqual(r.pin1.io.plan, "hand")
         self.assertEqual(r.pin1.io.current_limit, 500)
 
 
@@ -123,8 +123,8 @@ class TestDRC(unittest.TestCase):
     def test_zero_ohm_mounted_is_wire(self):
         reset()
         s1, s2 = _PowerSrc(), _PowerSrc()
-        s1.P.set_power(5.0, plan="main")
-        s2.P.set_power(5.0, plan="aux")
+        s1.P.set_power(5.0, plan="hand")
+        s2.P.set_power(5.0, plan="at")
         rb = Resistor(value="0")
         rb.pin1 = s1.P
         rb.pin2 = s2.P
@@ -134,8 +134,8 @@ class TestDRC(unittest.TestCase):
     def test_zero_ohm_nc_ignored(self):
         reset()
         s1, s2 = _PowerSrc(), _PowerSrc()
-        s1.P.set_power(5.0, plan="main")
-        s2.P.set_power(5.0, plan="aux")
+        s1.P.set_power(5.0, plan="hand")
+        s2.P.set_power(5.0, plan="at")
         rb = Resistor(value="0", mounted=False)
         rb.pin1 = s1.P
         rb.pin2 = s2.P
