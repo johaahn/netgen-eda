@@ -1081,7 +1081,7 @@ class TestFeaturesE2E(unittest.TestCase):
         ]}
         state.place("R1", 10, 15, layer="top", footprint=fp)
         # via borgne L1->L2 (autorisé) + via through pour GND
-        state.route_net("SIG", segments=[{"from": [8, 15], "to": [20, 15], "layer": "top"}],
+        state.route_net("SIG", segments=[{"from": [8, 15], "to": [8, 16.4], "layer": "top"}, {"from": [8, 16.4], "to": [20, 16.4], "layer": "top"}, {"from": [20, 16.4], "to": [20, 15], "layer": "top"}],
                         vias=[{"x": 20, "y": 15, "drill_mm": 0.3, "pad_mm": 0.6,
                                "type": "blind", "from_layer": "L1", "to_layer": "L2"}])
         state.route_net("GND", vias=[{"x": 12, "y": 15, "drill_mm": 0.4, "pad_mm": 0.7}])
@@ -1353,8 +1353,9 @@ class TestIPCComplianceE2E(unittest.TestCase):
         p.place("R1", 10, 10, footprint=fp)
         p.place("R2", 30, 10, footprint=fp)
         from netgen_eda.board import width_for_current_amps, clearance_for_voltage
-        p.route_net("SIG", segments=[{"from": [8, 10], "to": [28, 10], "layer": "top",
-                                      "width_mm": max(0.3, width_for_current_amps(1.0))}])
+        p.route_net("SIG", segments=[{"from": [8, 10], "to": [8, 11.4], "layer": "top", "width_mm": max(0.3, width_for_current_amps(1.0))},
+                                      {"from": [8, 11.4], "to": [28, 11.4], "layer": "top", "width_mm": max(0.3, width_for_current_amps(1.0))},
+                                      {"from": [28, 11.4], "to": [28, 10], "layer": "top", "width_mm": max(0.3, width_for_current_amps(1.0))}])
         p.route_net("GND", segments=[{"from": [12, 10], "to": [32, 10], "layer": "bottom",
                                       "width_mm": 0.3}],
                     vias=[{"x": 12, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6},
@@ -1671,7 +1672,7 @@ class TestGerberStairSmoothingE2E(unittest.TestCase):
                          auto_planes_from_schematic=False)
         fp = {"w_mm": 4, "h_mm": 2, "pads": [
             {"net": "SIG", "x": -2, "y": 0, "size_mm": 1.0},
-            {"net": "GND", "x": 2, "y": 0, "size_mm": 1.0}]}
+            {"net": "GND", "x": 2, "y": -2.5, "size_mm": 1.0}]}
         p.place("R1", 10, 10, footprint=fp)
         p.place("R2", 30, 10, footprint=fp)
         # escalier manuel en top : 4 coins à 90°
@@ -1682,10 +1683,10 @@ class TestGerberStairSmoothingE2E(unittest.TestCase):
             {"from": [16, 14], "to": [16, 10], "layer": "top", "width_mm": 0.5},
             {"from": [16, 10], "to": [28, 10], "layer": "top", "width_mm": 0.5},
         ])
-        p.route_net("GND", segments=[{"from": [12, 10], "to": [32, 10], "layer": "bottom",
+        p.route_net("GND", segments=[{"from": [12, 7.5], "to": [32, 7.5], "layer": "bottom",
                                       "width_mm": 0.5}],
-                    vias=[{"x": 12, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6},
-                          {"x": 32, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6}])
+                    vias=[{"x": 12, "y": 7.5, "drill_mm": 0.3, "pad_mm": 0.6},
+                          {"x": 32, "y": 7.5, "drill_mm": 0.3, "pad_mm": 0.6}])
         with tempfile.TemporaryDirectory() as d:
             files = write_gerber(p.state, d, check=True)
             fcu = open(os.path.join(d, "F.Cu.gbr"), encoding="utf-8").read()
