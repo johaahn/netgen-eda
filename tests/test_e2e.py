@@ -1752,3 +1752,36 @@ class TestSvgLogoE2E(unittest.TestCase):
             self.assertIn("G37*", silk)
             self.assertTrue(os.path.exists(os.path.join(d, "bom.csv")))
             self.assertTrue(os.path.exists(os.path.join(d, "F.Mask.gbr")))
+
+
+class TestOrangeCrabE2E(unittest.TestCase):
+    """Scénario 1 OrangeCrab (sous-ensemble, orangecrab-fpga/orangecrab-hardware
+    r0.2.1, CERN OHL v1.2) : placement + routage extraits tels quels du
+    .kicad_pcb amont (6 couches) -> DRC netgen seule, aucun routage netgen."""
+
+    def test_kicad_placement_routing_netgen_drc_only(self):
+        import sys as _sys
+        _sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from orangecrab import scenario_kicad_drc
+        from orangecrab_upstream_layout import ORANGECRAB_SUBNETS
+        state, violations, (n_seg, n_via) = scenario_kicad_drc()
+        # le routage amont a bien été importé
+        self.assertGreater(n_seg, 500)
+        self.assertGreater(n_via, 100)
+        errors = [v for v in violations if v.severity == "error"]
+        rules = {v.rule for v in errors}
+        # tous les nets du sous-ensemble sont routés (pas de net_routed)
+        self.assertNotIn("net_routed", rules)
+        # pads alignés sur la grille board 0.0001 mm (rotations snappées 90 deg)
+        self.assertNotIn("pad_grid_alignment", rules)
+        # placement propre : contour, recouvrements, keep-out, NPTH
+        self.assertNotIn("board_outline", rules)
+        self.assertNotIn("component_clearance", rules)
+        # connectivité : seuls 4 pads amont sont en cause, reliés upstream par des
+        # vias de stitching sans segment amont (pontés par des pads de composants
+        # hors sous-ensemble) — pas une erreur de notre import
+        conn = {v.net for v in errors if v.rule == "net_connectivity"}
+        self.assertEqual(conn, {"GND", "PUSB_VBUS", "VSYS", "P3.3V"})
+        # les règles de largeur/via signalent fidèlement les valeurs amont
+        # (pistes 0.089 mm < min classe, µvias 0.15 < via_drill 0.4)
+        self.assertIn("min_trace_width", rules)
