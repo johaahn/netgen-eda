@@ -323,6 +323,7 @@ class BoardProject:
             from .placement import _gcd_of_pad_offsets
             from .drc import ipc_rules
             tw = board_rules(self.state.data["board"])["trace_width_mm"]
+            clr = board_rules(self.state.data["board"])["clearance_mm"]
             # log condensé : UNE ligne par empreinte distincte (pas par composant),
             # avec un exemple de composant — pour identifier le coupable rapidement
             from math import gcd as _gcd
@@ -338,8 +339,12 @@ class BoardProject:
             for offs, refs in empreintes.items():
                 print(f"GRILLE empreinte x{len(refs)} (ex. {refs[0]}): offsets min={offs[0]:.2f} mm, tous={list(offs)}")
             print(f"GRILLE largeur de piste (classe IPC): {tw} mm")
+            print(f"GRILLE clearance (classe IPC): {clr} mm")
             g = _gcd(g, int(round(tw * 100)))
+            g = _gcd(g, int(round(clr * 100)))  # règle d'or : la grille divise aussi le clearance
             g = g / 100.0 if g else None
+            if g:
+                g = g / 2.0  # puis divisé par 2 : deux pistes sur cellules voisines restent >= clearance
             if g:
                 print(f"GRILLE finale = PGCD = {g} mm (posée sur board.grid_mm avant placement)")
                 self.state.data["board"]["grid_mm"] = g
@@ -399,13 +404,15 @@ class BoardProject:
                                         "pad_mm": rules["via_pad_mm"]})
 
     def route_all(self, grid_mm=None, skip_plane_nets=True, use_pathfinder=False,
-                  pathfinder_iter=12, time_budget_ms=500, fanout=True, pth_multilayer=False):
+                  pathfinder_iter=12, time_budget_ms=500, fanout=True, pth_multilayer=False,
+                  escape=True, retry_max_total_ms=300000, rescue_max_total_ms=60000):
         """Route tous les nets de la netlist (sauf ceux servis par un plan).
 
         Les paires différentielles déclarées (diff_pair) sont routées via
         route_diff_pair (P puis M + length matching), les autres nets
         individuellement. **Refuse de router si le placement a des erreurs**
-        (passe DRC de placement en garde-fou)."""
+        (passe DRC de placement en garde-fou). Grille auto = min(clearance,
+        trace)/2 sauf `grid_mm` explicite (forçage)."""
         self.state.data.setdefault("rules", {})["fanout"] = fanout
         self.state.data["rules"]["pth_multilayer"] = pth_multilayer
         if grid_mm is None:
@@ -459,7 +466,13 @@ class BoardProject:
             for net in singles:
                 results[net] = ok
         else:
-            from .router import connect_nets_batch
+            from .router import connect_nets_batch, escape_fanout_pass
+            if fanout and escape:
+                # passe d'escape dédiée AVANT le batch : via au point libre le plus
+                # proche hors footprint pour chaque pad fine-pitch, pad -> via direct
+                n_esc = escape_fanout_pass(self.state, grid_mm=grid_mm)
+                if n_esc:
+                    print(f"escape fanout : {n_esc} via(s) posée(s) avant le batch", flush=True)
             def _progress(done, total, name):
                 pct = 100.0 * done / max(total, 1)
                 bar = "#" * int(pct / 5) + "-" * (20 - int(pct / 5))
@@ -471,25 +484,38 @@ class BoardProject:
         # retry des nets toujours non connectes À LA MÊME GRILLE (elle ne change jamais)
         from .drc import run_drc, board_rules
         from .router import length_match_groups
+        import time as _t
+        retry_deadline = _t.time() + retry_max_total_ms / 1000.0
         for factor in (1,):
             failing = sorted({v.net for v in run_drc(self.state, expected_nets=self.expected_nets)
                               if v.rule == "net_connectivity" and v.severity == "error"})
             if not failing:
                 break
             for net in failing:
-                # retry avec plus de tentatives et un budget plus large : les
-                # derniers nets (souvent petits mais enclaves) passent alors
+                if _t.time() > retry_deadline:
+                    # budget global de retry épuisé : les nets restants passent au
+                    # rescue puis seront rapportés, pas retentés à l'infini
+                    results[net] = False
+                    continue
+                # retry avec budget strict (le deadline Rust est un vrai timeout) :
+                # les derniers nets (souvent petits mais enclavés) passent alors
                 results[net] = self.route(net, grid_mm=grid_mm,
-                                          max_attempts=12, time_budget_ms=1500)
+                                          max_attempts=4, time_budget_ms=250)
         # passe de secours : congestion négociée (PathFinder) pour les derniers nets
         # encore coupés, avec rip-up des nets en conflit -> re-routage dur
+        # budgets stricts : max_iter capé, time_budget_ms réel, deadline global
         failing = sorted({v.net for v in run_drc(self.state, expected_nets=self.expected_nets)
                           if v.rule == "net_connectivity" and v.severity == "error"})
         if failing:
             from .router import pathfinder_rescue
-            pathfinder_rescue(self.state, failing, grid_mm=grid_mm)
+            pathfinder_rescue(self.state, failing, grid_mm=grid_mm,
+                              max_iter=4, time_budget_ms=250,
+                              max_total_ms=rescue_max_total_ms)
+            # ne marquer OK que ce qui est réellement connecté (vérifié par DRC)
+            still = {v.net for v in run_drc(self.state, expected_nets=self.expected_nets)
+                     if v.rule == "net_connectivity" and v.severity == "error"}
             for net in failing:
-                results[net] = True
+                results[net] = net not in still
         results["_length_matched"] = length_match_groups(self.state)
         from .router import ROUTE_STATS as _RS
         failed = _RS.get("failed_nets", [])

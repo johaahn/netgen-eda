@@ -102,7 +102,12 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
   seuls les pads PTH (`drill_mm`) bloquent toutes les couches (trou métallisé).
   Avant, les boîtiers bloquaient toutes les couches : un mur de boîtiers rendait
   toute route interne impossible. Les keep-out restent multi-couches.
-- **Escape routing (fanout dogbone)** : si la route directe pad→pad échoue,
+- **Escape routing (fanout dogbone)** : passe dédiée `escape_fanout_pass(state)`
+  lancée par `route_all(...)` **avant** le batch (option `escape=False` pour
+  désactiver) : pour chaque pad de composant fine-pitch (pitch <= 1,0 mm),
+  une via est posée au point libre le plus proche hors des footprints, en
+  direction radiale depuis le centre du composant, puis le pad est routé
+  pad→via en direct sur sa couche. Si la route directe pad→pad échoue ensuite,
   `connect_net` tente un fanout automatique : courte piste depuis le pad dans la
   direction opposée au centre du composant, via placée dans l'interstice
   (distances 0,75–4 mm, 12 directions, couches médianes hors plans), puis route
@@ -110,6 +115,13 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
   désactiver. Comme dans le projet KiCad amont (antmicro/jetson-nano-baseboard) :
   pas de via-in-pad sur les connecteurs SMD — fanout sur la couche externe puis
   vias traversantes entre les pads.
+- **Budgets stricts de secours** : la boucle de retry et la passe PathFinder
+  (`pathfinder_rescue`) ont des budgets capés — `max_attempts=4`,
+  `time_budget_ms=250` par appel A*, `max_iter=4`, deadline globale
+  `retry_max_total_ms=300 s` / `rescue_max_total_ms=60 s` dans `route_all(...)`.
+  Les nets non sauvés au-delà des budgets sont **rapportés** dans
+  `results["_failed_nets"]` (vérifiés par DRC, jamais marqués OK à l'aveugle) :
+  pas de retentative infinie.
 - **Pads traversants multi-couches (option)** : `route_all(...,
   pth_multilayer=True)` débloque les pads avec `drill_mm` (PTH) sur toutes les
   couches cuivre — le trou métallisé connecte toutes les couches. Par défaut

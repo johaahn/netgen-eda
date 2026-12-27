@@ -167,6 +167,68 @@ def _fanout_route(state, a, b, net, grid_mm, soft, penalty, history,
     return False
 
 
+def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0):
+    """Passe d'escape dédiée AVANT le batch : pour chaque pad de composant
+    fine-pitch (pitch <= fine_pitch_mm), poser une via au point libre le plus
+    proche hors des footprints (direction radiale depuis le centre du composant),
+    puis router pad -> via en direct sur la couche du pad. Le batch peut ensuite
+    emprunter ces segments (owner == net_id, passables pour le net)."""
+    from .drc import _bbox
+    if grid_mm is None:
+        grid_mm = board_grid_mm(state.data["board"])
+    rules = board_rules(state.data["board"])
+    clearance = float(rules.get("clearance_mm", 0.2))
+    via_pad = float(rules.get("via_pad_mm", 0.5))
+    plane_nets = {p["net"] for p in state.data.get("planes", {}).values()}
+    placed = state.data["placement"]
+    boxes = [list(_bbox(e)) for e in placed.values()]
+    margin = via_pad / 2 + clearance
+    made = 0
+    for ref, entry in placed.items():
+        pads = [p for p in _pad_positions(ref, entry) if p.get("net")]
+        if len(pads) < 2:
+            continue
+        pitch = min((math.hypot(pads[i]["x"] - pads[j]["x"], pads[i]["y"] - pads[j]["y"])
+                     for i in range(len(pads)) for j in range(i + 1, len(pads))),
+                    default=99.0)
+        if pitch > fine_pitch_mm:
+            continue  # pas fine-pitch
+        cx, cy = entry["x"], entry["y"]
+        for pad in pads:
+            net = pad["net"]
+            if net in plane_nets:
+                continue
+            entry_r = state.data["routing"]["nets"].get(net) or {}
+            if any(math.hypot(v["x"] - pad["x"], v["y"] - pad["y"]) < pitch
+                   for v in entry_r.get("vias", [])):
+                continue  # pad déjà doté d'une via d'escape
+            dx, dy = pad["x"] - cx, pad["y"] - cy
+            n = math.hypot(dx, dy) or 1.0
+            ux, uy = dx / n, dy / n
+            d = max(pitch, 0.3)
+            while d <= max_dist_mm:
+                vx = round((pad["x"] + ux * d) / grid_mm) * grid_mm
+                vy = round((pad["y"] + uy * d) / grid_mm) * grid_mm
+                if any(b[0] - margin <= vx <= b[2] + margin and
+                       b[1] - margin <= vy <= b[3] + margin for b in boxes):
+                    d += grid_mm
+                    continue  # encore dans un footprint
+                r = astar_route(state, (pad["x"], pad["y"]), (vx, vy), net=net,
+                                layer=pad["layer"], goal_layer=pad["layer"], grid_mm=grid_mm,
+                                allow_via=False, soft=False, penalty=3.0, history=None,
+                                max_expansions=20000, time_budget_ms=300)
+                if r is not None:
+                    for seg in r["segments"]:
+                        state.add_segment(net, seg)
+                    state.add_via(net, {"x": vx, "y": vy, "type": "through",
+                                        "drill_mm": rules["via_drill_mm"],
+                                        "pad_mm": via_pad})
+                    made += 1
+                    break
+                d += grid_mm
+    return made
+
+
 def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3.0, history=None,
                 max_expansions=200000, time_budget_ms=2000, fanout=None, pth_multilayer=None):
     """Connecte entre eux tous les pads d'un net (A* Rust + vias), journalisé.
@@ -274,18 +336,21 @@ def _net_conflicts(state, nets, grid_mm):
 
 
 def pathfinder_route_all(state, nets, grid_mm=0.5, max_iter=12, penalty=3.0,
-                        max_expansions=30000, time_budget_ms=300):
+                        max_expansions=30000, time_budget_ms=300, deadline=None):
     """Routage avec congestion négociée (PathFinder) : à chaque itération, tous
     les nets sont re-routés, les cellules déjà occupées par un autre net
     coûtent `penalty * (1 + it)` de plus ; les cellules en conflit voient leur
     coût d'historique augmenté et les nets concernés sont rip-up et re-routés.
-    Retourne True si aucun conflit ne reste."""
+    `deadline` (time.time()) : arrêt entre deux nets au-delà. Retourne True si
+    aucun conflit ne reste."""
     nets = [n for n in nets if state.data["routing"]["nets"].get(n) is not None or True]
     history = []
     for it in range(max_iter):
         for net in nets:
             state.route_net(net, segments=[], vias=[])
         for net in nets:
+            if deadline is not None and _time.time() > deadline:
+                return False
             connect_net(state, net, grid_mm=grid_mm, soft=True,
                         penalty=penalty * (1.0 + it), history=history,
                         max_attempts=4, max_expansions=max_expansions,
@@ -333,21 +398,25 @@ def _conflict_nets(state, grid_mm):
     return out
 
 
-def pathfinder_rescue(state, nets, grid_mm=None, max_iter=6, time_budget_ms=250, rounds=2):
+def pathfinder_rescue(state, nets, grid_mm=None, max_iter=4, time_budget_ms=250,
+                     rounds=2, max_total_ms=60000):
     """Passe de secours pour nets en échec : congestion négociée (soft) sur ces nets,
     puis rip-up des AUTRES nets impliqués dans un conflit -> re-routage dur, et
-    re-routage dur des nets de secours. But : 0 conflit résiduel (DRC propre).
-    Budgets volontairement faibles : c'est une passe de secours, pas la passe
-    principale."""
+    re-routage dur des nets de secours. Budgets stricts : `time_budget_ms` réel
+    par appel A*, `max_iter` capé, et deadline global `max_total_ms` — au-delà,
+    les nets restants sont rendus tels quels (rapportés, pas retentés)."""
     if grid_mm is None:
         grid_mm = board_grid_mm(state.data["board"])
     from .drc import run_drc
+    deadline = _time.time() + max_total_ms / 1000.0
     nets = list(nets)
     for _ in range(rounds):
-        if not nets:
+        if not nets or _time.time() > deadline:
             break
         pathfinder_route_all(state, nets, grid_mm=grid_mm, max_iter=max_iter,
-                             time_budget_ms=time_budget_ms)
+                             time_budget_ms=time_budget_ms, deadline=deadline)
+        if _time.time() > deadline:
+            break
         conflicts = _conflict_nets(state, grid_mm)
         if not conflicts:
             break
@@ -355,15 +424,21 @@ def pathfinder_rescue(state, nets, grid_mm=None, max_iter=6, time_budget_ms=250,
         for net in victims:
             state.route_net(net, segments=[], vias=[])  # rip-up
         for net in victims:
-            connect_net(state, net, grid_mm=grid_mm, max_attempts=4, time_budget_ms=500)
+            if _time.time() > deadline:
+                break
+            connect_net(state, net, grid_mm=grid_mm, max_attempts=4,
+                        time_budget_ms=time_budget_ms)
         # re-tente les nets de secours en dur après libération d'espace (un seul
         # run_drc global, pas un par net)
         failing_now = {v.net for v in run_drc(state) if v.rule == "net_connectivity"
                        and v.severity == "error"}
         nets = [n for n in nets if n in failing_now]
-    # dernier essai dur sur ceux qui restent (budget court)
+    # dernier essai dur sur ceux qui restent (budget court, deadline global)
     for net in nets:
-        connect_net(state, net, grid_mm=grid_mm, max_attempts=4, time_budget_ms=500)
+        if _time.time() > deadline:
+            break
+        connect_net(state, net, grid_mm=grid_mm, max_attempts=4,
+                    time_budget_ms=time_budget_ms)
     return nets
 
 

@@ -52,7 +52,11 @@ struct Payload {
     #[serde(default)] unblock_boxes: Vec<(f64, f64, f64, f64)>, // bboxes des composants du net courant (débloquées)
     #[serde(default)] comp_boxes: Vec<(f64, f64, f64, f64, u8)>, // bboxes composants (x0,y0,x1,y1,couche) : ne bloquent QUE leur couche
     #[serde(default)] pad_layers: Vec<(f64, f64, f64, u32, u32)>, // pads (x,y,r,nid,mask) : SMD = sa couche, PTH = toutes
+    #[serde(default = "default_budget_ms")] time_budget_ms: f64, // VRAI deadline : vérifié dans la boucle A*
+    #[serde(default = "default_max_expansions")] max_expansions: usize, // plafond dur d'expansions
 }
+fn default_budget_ms() -> f64 { 2000.0 }
+fn default_max_expansions() -> usize { 200000 }
 fn default_nl() -> usize { 2 }
 fn default_w() -> f64 { 2.0 }
 fn default_via() -> f64 { 5.0 }
@@ -340,6 +344,7 @@ fn astar_core(p: Payload) -> Option<Out> {
     // 4 directions uniquement : PAS de diagonale pour l'instant
     let dirs: [(i64, i64, f64); 4] = [(1,0,1.0),(-1,0,1.0),(0,1,1.0),(0,-1,1.0)];
     let mut expansions = 0usize;
+    let t0 = std::time::Instant::now(); // deadline réel : time_budget_ms est un VRAI timeout
     let goal_node = loop {
         match heap.pop() {
             None => return None,
@@ -348,8 +353,9 @@ fn astar_core(p: Payload) -> Option<Out> {
                 let key = idx(n.x, n.y, n.l as usize);
                 if n.g > rd!(s_g, gscore, key, f64::INFINITY) { continue; }
                 expansions += 1;
-                // PAS de limite interne : l'A* va jusqu'au bout (goal ou tas vide).
-                // Le seul arrêt est au niveau Python : max_attempts dans connect_net.
+                if expansions >= p.max_expansions { return None; }
+                if expansions % 1024 == 0
+                    && t0.elapsed().as_secs_f64() * 1000.0 > p.time_budget_ms { return None; }
                 for &(dx, dy, cost) in &dirs {
                     let (jx, jy) = (n.x + dx, n.y + dy);
                     if jx < 0 || jy < 0 || jx >= nx || jy >= ny { continue; }

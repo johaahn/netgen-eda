@@ -179,6 +179,8 @@ def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None,
         payload["goal_layer"] = L(goal_layer)
     payload["allow_via"] = allow_via
     payload["via_cost"] = via_cost
+    payload["time_budget_ms"] = float(time_budget_ms)
+    payload["max_expansions"] = int(max_expansions)
     out = netgen_rust.astar_route(json.dumps(payload))
     if out == "null":
         return None
