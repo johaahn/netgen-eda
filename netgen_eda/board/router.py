@@ -394,18 +394,23 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                     vx = round((pad["x"] + ux * d) / grid_mm) * grid_mm
                     vy = round((pad["y"] + uy * d) / grid_mm) * grid_mm
                     d += 0.25
-                    if not (_free(vx, vy, net, own_box) and _seg_clear(pad, vx, vy, net)):
+                    if not _free(vx, vy, net, own_box):
                         continue  # la via ne tient pas ici, on continue plus loin
-                    # piste droite pad -> via (logique KiCad), pas d'A* nécessaire
-                    state.add_segment(net, {"from": [pad["x"], pad["y"]],
-                                            "to": [vx, vy],
-                                            "layer": pad["layer"],
-                                            "width_mm": rules["trace_width_mm"]})
-                    state.add_via(net, {"x": vx, "y": vy, "type": "through",
-                                        "drill_mm": rules["via_drill_mm"],
-                                        "pad_mm": via_pad})
-                    made += 1
-                    placed_via = True
+                    # escape = A* avec goal intermédiaire (vx,vy) : le trajet respecte
+                    # les couloirs (clearance) au lieu d'une piste droite forcée
+                    r = _astar_no_timeout(state, (pad["x"], pad["y"]), (vx, vy), net=net,
+                                         layer=pad["layer"], goal_layer=pad["layer"],
+                                         grid_mm=grid_mm, allow_via=False, soft=False,
+                                         penalty=3.0, history=None,
+                                         max_expansions=20000, time_budget_ms=100)
+                    if r is not None:
+                        for seg in r["segments"]:
+                            state.add_segment(net, seg)
+                        state.add_via(net, {"x": vx, "y": vy, "type": "through",
+                                            "drill_mm": rules["via_drill_mm"],
+                                            "pad_mm": via_pad})
+                        made += 1
+                        placed_via = True
             if not placed_via:
                 # généralisation : même sans via, la piste droite de fanout sort
                 # le pad de la rangée (comme KiCad sur J15 : 0 via, pistes seules)
@@ -419,11 +424,15 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                     if _free(vx, vy, net, own_box) and _seg_clear(pad, vx, vy, net):
                         best = (vx, vy)
                 if best is not None:
-                    state.add_segment(net, {"from": [pad["x"], pad["y"]],
-                                            "to": [best[0], best[1]],
-                                            "layer": pad["layer"],
-                                            "width_mm": rules["trace_width_mm"]})
-                    made += 1
+                    r = _astar_no_timeout(state, (pad["x"], pad["y"]), (best[0], best[1]), net=net,
+                                         layer=pad["layer"], goal_layer=pad["layer"],
+                                         grid_mm=grid_mm, allow_via=False, soft=False,
+                                         penalty=3.0, history=None,
+                                         max_expansions=20000, time_budget_ms=100)
+                    if r is not None:
+                        for seg in r["segments"]:
+                            state.add_segment(net, seg)
+                        made += 1
                 else:
                     missing.append(f"{ref}.{pad.get('number')}")
     missing += [f"{r}.{p.get('number')}" for (r, p) in todo
