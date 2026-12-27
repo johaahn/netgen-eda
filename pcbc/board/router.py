@@ -800,9 +800,10 @@ def add_trombone(state, net, extra_mm, amplitude_mm=1.0):
     return extra_mm
 
 
-def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
+def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None, total_budget_ms=None):
     """Route a list of nets in A SEULE passe Rust (the boucle tourne Side Rust,
     `progress_cb(done, total, name)` is called ~1 times/s for a barre of progression).
+    `total_budget_ms` : budget total of la batch (nets restants markés en échec).
     Returns {net: bool}."""
     from .router_rust import rust_route_all, HAS_RUST
     from .drc import class_rules, ipc_rules, _pad_positions
@@ -841,7 +842,8 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
         jobs.append((net, nid, pairs))
     if not jobs:
         return {n: True for n in nets}
-    results = rust_route_all(state, jobs, grid_mm=grid_mm, progress_cb=progress_cb)
+    results = rust_route_all(state, jobs, grid_mm=grid_mm, progress_cb=progress_cb,
+                             total_budget_ms=total_budget_ms)
     out = {}
     for r in results:
         net = r["name"]

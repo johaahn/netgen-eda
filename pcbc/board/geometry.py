@@ -100,6 +100,31 @@ def polygon_bbox(poly):
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def clip_polygon_halfplane(poly, px, py, nx, ny):
+    """Keeps the part of the polygon on the side of the line through (px, py) with
+    normal (nx, ny) : (p - (px, py)) . (nx, ny) >= 0 (Sutherland-Hodgman)."""
+    def inside(p):
+        return (p[0] - px) * nx + (p[1] - py) * ny >= -1e-9
+
+    def inter(a, b):
+        da = (a[0] - px) * nx + (a[1] - py) * ny
+        db = (b[0] - px) * nx + (b[1] - py) * ny
+        t = da / (da - db) if abs(da - db) > 1e-12 else 0.0
+        return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+
+    out = []
+    n = len(poly)
+    for i in range(n):
+        cur, prev = poly[i], poly[i - 1]
+        if inside(cur):
+            if not inside(prev):
+                out.append(inter(prev, cur))
+            out.append(cur)
+        elif inside(prev):
+            out.append(inter(prev, cur))
+    return out
+
+
 def polygon_centroid(poly):
     """Centroid surfacique of a polygon (formule of shoelace) ; repli on the
     moyenne of vertices if the area is nulle. Used like barycentre of start

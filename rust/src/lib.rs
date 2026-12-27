@@ -453,6 +453,7 @@ struct AllPayload {
     #[serde(flatten)]
     base: Payload,
     nets: Vec<NetJob>,
+    #[serde(default)] budget_ms: f64, // budget total of la batch (0 = illimité)
 }
 
 #[pyfunction]
@@ -461,6 +462,7 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     let total = ap.nets.len();
     let mut results: Vec<serde_json::Value> = Vec::new();
+    let t_batch = std::time::Instant::now();
     let mut last_cb = std::time::Instant::now();
     let mut last_pct = -1i64;
     // segments already routed during this batch : re-marked in ROUTED via p.segs
@@ -471,12 +473,26 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
     ap.base.net_widths = net_widths.iter().map(|(k, v)| (*k, *v)).collect();
     for (i, job) in ap.nets.iter().enumerate() {
         let t0 = std::time::Instant::now();
+        // budget total épuisé : the nets restants sont marqués en échec sans A*
+        if ap.budget_ms > 0.0 && t_batch.elapsed().as_secs_f64() * 1000.0 >= ap.budget_ms {
+            results.push(serde_json::json!({
+                "name": job.name, "ok": false, "segments": [], "vias": [],
+                "expansions": 0usize, "ms": 0.0,
+            }));
+            continue;
+        }
         let w_job = job.width.unwrap_or(0.2);
         let mut segments = Vec::new();
         let mut vias = Vec::new();
         let mut expansions = 0usize;
         let mut ok = true;
         for &(sx, sy, gx, gy, sl) in &job.pairs {
+            // budget total aussi entre les paires d'un même net (un rail a des
+            // dizaines of pads : ne not bloque pas sur la première paire lente)
+            if ap.budget_ms > 0.0 && t_batch.elapsed().as_secs_f64() * 1000.0 >= ap.budget_ms {
+                ok = false;
+                break;
+            }
             let mut p = ap.base.clone();
             p.start = (sx, sy);
             p.goal = (gx, gy);
@@ -710,6 +726,7 @@ struct PlacePayload {
     #[serde(default)] power_neighbors: Vec<Vec<usize>>, // voisins of same rail of alim (attraction strengthened)
     #[serde(default)] near_neighbors: Vec<Vec<usize>>,  // pairs `near` (attraction forte, poids 0.5)
     init: Vec<(f64, f64)>,                 // position initiale by ref
+    #[serde(default)] chain_pins: Vec<usize>, // indices of membres of a chaîne seedés sur the contour : rappel élastique vers init
     #[serde(default)] rots: Vec<f64>,      // rotation initiale (degrees) by ref
     #[serde(default)] outline: Vec<(f64, f64)>,   // outline aplati ; vide = rectangle width×height
     #[serde(default)] cutouts: Vec<Vec<(f64, f64)>>, // Cutouts internes (polygons absolus)
@@ -1013,6 +1030,13 @@ fn auto_place(payload: &str, progress: PyObject) -> PyResult<String> {
                             let ny = nb.iter().map(|&j| pos_snap[j].1).sum::<f64>() / nb.len() as f64;
                             fx += (nx - x) * 0.15;
                             fy += (ny - y) * 0.15;
+                        }
+                        // membres of a chaîne seedés on the contour (anneau) : rappel
+                        // élastique vers leur position init, pour that the chaîne suive
+                        // the contour in order au lieu of s'effondrer vers the centre.
+                        if p.chain_pins.contains(&i) {
+                            fx += (p.init[i].0 - x) * 0.8;
+                            fy += (p.init[i].1 - y) * 0.8;
                         }
                         // components partageant a rail of alim : grouped for itself servir of plan
                         let pn = p.power_neighbors.get(i).map(|v| v.as_slice()).unwrap_or(&[]);

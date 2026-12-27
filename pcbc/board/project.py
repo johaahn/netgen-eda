@@ -335,8 +335,16 @@ class BoardProject:
         # Pads are snapped at ceil to the pose (state.place) : they fall
         # always on the grid, same if the footprint not in is not a multiple.
         cb = progress_cb if progress_cb is not None else PLACEMENT_PROGRESS_CB
-        return _ap(self.state, self.schematic, footprints=fps or None,
-                   init_positions=init_positions, progress_cb=cb, **kw)
+        placed = _ap(self.state, self.schematic, footprints=fps or None,
+                     init_positions=init_positions, progress_cb=cb, **kw)
+        # DRC of placement bloquant en sortie of placement : not of routing possible
+        # on a placement invalide (outline, cutout, overlap, grille pads...).
+        bad = self.check_placement()
+        if bad:
+            raise ValueError(
+                f"auto_place: {len(bad)} erreur(s) DRC de placement — placement invalide "
+                f"(voir ci-dessus) ; corriger footprints/contraintes/preplace.")
+        return placed
 
     def route(self, net, grid_mm=None, max_attempts=50, time_budget_ms=2000):
         """Route a net (A* + vias), logged. `time_budget_ms` : budget by
@@ -360,7 +368,7 @@ class BoardProject:
 
     PLACEMENT_RULES = ("board_outline", "cutout_clearance", "component_clearance",
                        "keep_out", "npth_clearance", "max_component_distance",
-                       "pad_grid_alignment")  # NO-GO : not of routing if a pad is off grid
+                       "pad_grid_alignment", "net_clearance")  # NO-GO : not of routing if a pad is off grid or pad-to-pad < clearance
 
     def check_placement(self):
         """Passe DRC of placement only (outline, cutouts, overlaps,
@@ -403,7 +411,7 @@ class BoardProject:
     def route_all(self, grid_mm=None, skip_plane_nets=True, use_pathfinder=False,
                   pathfinder_iter=12, time_budget_ms=500, fanout=True, pth_multilayer=False,
                   escape=True, via_in_pad=False, retry_max_total_ms=60000, rescue_max_total_ms=60000,
-                  progress_cb=None):
+                  total_budget_ms=30000, strict=True, progress_cb=None):
         """Route all nets of the netlist (except the ones servis by a plan).
 
         The differential pairs declared (diff_pair) are routed via
@@ -493,7 +501,8 @@ class BoardProject:
                 if done == total:
                     print()
             results.update(connect_nets_batch(self.state, singles, grid_mm=grid_mm,
-                                             progress_cb=_progress))
+                                             progress_cb=_progress,
+                                             total_budget_ms=total_budget_ms))
         # retry nets always no connectes TO THE SAME GRILLE (she not change never)
         from .drc import run_drc, board_rules
         from .router import length_match_groups
@@ -537,6 +546,16 @@ class BoardProject:
             for net, why in failed:
                 print("  %s : %s" % (net, why))
         results["_failed_nets"] = [n for n, _ in failed]
+        if strict:
+            # DRC bloquant en sortie of routage : not of validation/gerber on a
+            # routage en erreur (connectivity, clearance, plans...).
+            remaining = [v for v in run_drc(self.state, expected_nets=self.expected_nets)
+                         if v.severity == "error"]
+            if remaining:
+                raise ValueError(
+                    f"route_all: {len(remaining)} erreur(s) DRC persistante(s) après "
+                    f"routage : " + "; ".join(
+                        f"{v.rule}({v.net or v.ref})" for v in remaining[:8]))
         return results
 
     def suggest_layers(self, utilization_max=0.45):

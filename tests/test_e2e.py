@@ -469,6 +469,81 @@ class TestRingE2E(unittest.TestCase):
             self.assertIn("density footprint", out)
 
 
+class TestSquare100E2E(unittest.TestCase):
+    """Carre of 100x100 mm (dupliqué of the test anneau, sans outline ni cutout) :
+    connector of edge (preplace_edge on the rectangle), placement auto, routing A*
+    remaining in the board, DRC clean, Gerber."""
+
+    W = H = 100.0
+
+    def _schematic(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from pcbc import new_schematic
+        from userlib.connectors import BNC
+        from userlib.parts import Capacitor0603_100n, Resistor0603_10k
+        sch = new_schematic("rc_square")
+        J1 = BNC(role="input")
+        R1 = Resistor0603_10k(value="10k"); C1 = Capacitor0603_100n(value="100n")
+        J1.signal = R1.pin1
+        R1.pin2 = C1.pin1 = "SIG"
+        C1.pin2 = "GND"; J1.shield = "GND"
+        return sch, J1, R1, C1
+
+    @staticmethod
+    def _fp(net1, net2, w=4.0, h=2.0):
+        return {"w_mm": w, "h_mm": h, "pads": [
+            {"net": net1, "x": -w / 2 + 0.5, "y": 0, "size_mm": 1.0},
+            {"net": net2, "x": w / 2 - 0.5, "y": 0, "size_mm": 1.0},
+        ]}
+
+    def test_square_preplace_edge_place_route_gerber(self):
+        from pcbc.board.geometry import inside_board
+        from pcbc.board.placement import auto_place, placement_stats
+        sch, J1, R1, C1 = self._schematic()
+        state = BoardState()
+        state.set_board(self.W, self.H, layers=2)  # rectangle, no outline
+        # connector in edge, milieu of the droite x=W : t = (W + H/2) / 2(W+H) = 0.375 ;
+        # offset_mm negative for rentrer the package (pads restants in the zone routable)
+        state.preplace_edge("J1", t=0.375, offset_mm=-4.0, footprint=self._fp("SIG_IN", "GND", 8, 8))
+        e = state.data["placement"]["J1"]
+        self.assertTrue(e["on_edge"])
+        self.assertAlmostEqual(e["x"], self.W - 4.0, places=1)
+        self.assertAlmostEqual(e["y"], self.H / 2, places=1)
+        placed = auto_place(state, sch, footprints={"R1": self._fp("SIG_IN", "SIG"),
+                                                   "C1": self._fp("SIG", "GND", 2, 1.6)},
+                            iterations=300)
+        self.assertEqual(set(placed), {"R1", "C1"})
+        # placement : no component out board, not of overlap
+        viol = run_drc(state)
+        self.assertEqual([v for v in viol if v.rule in ("board_outline", "cutout_clearance",
+                                                        "component_clearance")], [])
+        # routing of 3 nets
+        for net in ("GND", "SIG_IN", "SIG"):
+            self.assertTrue(connect_net(state, net, grid_mm=0.25, time_budget_ms=30000), net)
+        # garanties : connectivity + no component/trace out board
+        viol = run_drc(state, expected_nets=["SIG_IN", "SIG", "GND"])
+        self.assertEqual([v for v in viol if v.rule in (
+            "board_outline", "cutout_clearance", "component_clearance",
+            "net_connectivity", "net_routed")], [], f"DRC: {viol}")
+        for entry in state.data["routing"]["nets"].values():
+            for seg in entry.get("segments", []):
+                for p in (seg["from"], seg["to"]):
+                    self.assertTrue(inside_board(state, p[0], p[1]), (p, seg))
+            for v in entry.get("vias", []):
+                self.assertTrue(inside_board(state, v["x"], v["y"]))
+        # stats : area = 100x100, density cohérente
+        s = placement_stats(state, sch)
+        self.assertEqual(s["n_components"], 3)
+        self.assertAlmostEqual(s["board_area_mm2"], self.W * self.H)
+        self.assertAlmostEqual(s["density_pct"],
+                               100.0 * s["footprint_area_mm2"] / s["board_area_mm2"])
+        self.assertGreater(s["n_nets_routed"], 0)
+        with tempfile.TemporaryDirectory() as d:
+            files = write_gerber(state, d, check=False)
+            names = {os.path.basename(f) for f in files}
+            self.assertIn("Edge.Cuts.gbr", names)
+
+
 class TestPowerAwarePlacementAndManualReroute(unittest.TestCase):
     """Placement regroupant components of same rail of alim, then boucle
     analyse DRC -> retouche manuelle chirurgicale -> re-routing automatique."""
@@ -1581,7 +1656,7 @@ class TestBusLengthMatchE2E(unittest.TestCase):
                     footprint={"w_mm": 2, "h_mm": 2,
                                "pads": [{"net": "D%d" % i, "x": 0, "y": 0, "size_mm": 1.0}]})
         p.add_length_group("BUS", nets, tolerance_mm=0.5)
-        p.route_all()
+        p.route_all(strict=False)  # ce scénario laisse des net_clearance : test du length-match seul
         # all nets routed, lengths finales in the tolerance of group
         lengths = {n: net_length_mm(p.state, n) for n in nets}
         self.assertTrue(all(l > 0 for l in lengths.values()), lengths)

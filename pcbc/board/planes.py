@@ -1,3 +1,5 @@
+import math
+
 from .core_schematic import power_plans
 
 
@@ -60,12 +62,103 @@ def auto_planes(state, schematic, layer="bottom"):
     return created
 
 
-def _split_power_regions(state, layer, power, gap=1.0):
+def _med_spread(angs):
+    """Median angle and max angular deviation (circular) of a list of angles."""
+    if not angs:
+        return 0.0, 0.0
+    a0 = angs[0]
+    rel = sorted(((a - a0 + math.pi) % (2 * math.pi)) - math.pi for a in angs)
+    med = a0 + rel[len(rel) // 2]
+    sp = max(abs(((a - med + math.pi) % (2 * math.pi)) - math.pi) for a in angs)
+    return med, sp
+
+
+def _sector_poly(poly, cx, cy, a0, a1):
+    """Part of the polygon whose angle around (cx, cy) is in [a0, a1] (trigo)."""
+    from .geometry import clip_polygon_halfplane
+    pts = clip_polygon_halfplane(poly, cx, cy, -math.sin(a0), math.cos(a0))
+    pts = clip_polygon_halfplane(pts, cx, cy, math.sin(a1), -math.cos(a1))
+    return pts
+
+
+def _angular_power_sectors(state, schematic, power, gap_rad=0.06):
+    """Cut the outline into angular sectors (around its centroid), one per rail,
+    according to the angular position of the components of each rail : the most
+    localized rail gets its own sector (pads envelope + margin), the most spread
+    rail (ex. VBUS distributed over the whole ring) gets the complement. Returns
+    {net: polygon}, or {} if it cannot be computed."""
+    from .geometry import outline_polygon, polygon_centroid
+    board = state.data["board"]
+    poly = outline_polygon(board)
+    cx, cy = polygon_centroid(poly)
+    plac = state.data.get("placement") or {}
+    info = {}
+    for net in power:
+        angs = []
+        if schematic is not None:
+            for n in schematic.nets:
+                if n.name != net:
+                    continue
+                for p in n.pins:
+                    d = getattr(p.component, "designator", None)
+                    if d in plac:
+                        e = plac[d]
+                        angs.append(math.atan2(float(e["y"]) - cy, float(e["x"]) - cx))
+        info[net] = _med_spread(angs)
+    if len(power) == 1 or any(not info[n][1] and not info[n][0] for n in power):
+        return {}
+    bg = max(power, key=lambda n: info[n][1])
+    others = sorted((n for n in power if n != bg), key=lambda n: info[n][0])
+    if not others:
+        return {}
+    m = len(others)
+    mids = []
+    for i in range(m):
+        med_i = info[others[i]][0]
+        med_j = info[others[(i + 1) % m]][0]
+        diff = ((med_j - med_i + math.pi) % (2 * math.pi)) - math.pi
+        mids.append(med_i + diff / 2)
+    sectors = {}
+    for i, net in enumerate(others):
+        med, sp = info[net]
+        half = max(sp, math.radians(10.0)) + gap_rad
+        low = max(med - half, mids[i - 1])
+        high = min(med + half, mids[i])
+        if high - low > 1e-6:
+            sectors[net] = _sector_poly(poly, cx, cy, low, high)
+    # the background rail takes the complement of the other sectors
+    bg_poly = poly
+    for net in others:
+        if net not in sectors:
+            continue
+        med, sp = info[net]
+        # recover low/high stored implicitly : recompute from sector polygon angles
+        angs = [math.atan2(p[1] - cy, p[0] - cx) for p in sectors[net]]
+        if not angs:
+            continue
+        a0, a1 = min(angs), max(angs)
+        from .geometry import clip_polygon_halfplane
+        bg_poly = clip_polygon_halfplane(bg_poly, cx, cy, math.sin(a0), -math.cos(a0))
+        bg_poly = clip_polygon_halfplane(bg_poly, cx, cy, -math.sin(a1), math.cos(a1))
+    if len(bg_poly) >= 3:
+        sectors[bg] = bg_poly
+    return sectors
+
+
+def _split_power_regions(state, layer, power, gap=1.0, schematic=None):
     """A plan by rail of alim on `layer`. Board rectangulaire : regions side to
-    side (gap between they). Shape complexe (board.outline) : region=None, each
-    plan follows the outline (a bande verticale traverserait the Cutout)."""
+    side (gap between they). Shape complexe (board.outline) : the outline is cut
+    into angular sectors, one per rail, according to the placement (the rails are
+    localized zones) ; without placement information, each plan follows the whole
+    outline (a single rail per layer then)."""
     board = state.data["board"]
     if board.get("outline"):
+        sectors = _angular_power_sectors(state, schematic, power) if schematic is not None else {}
+        if sectors:
+            for net, spoly in sectors.items():
+                state.add_plane(f"PWR_{net}", net, layer=layer,
+                                region={"polygon": spoly}, clearance_mm=gap)
+            return
         for net in sorted(power):
             state.add_plane(f"PWR_{net}", net, layer=layer, region=None, clearance_mm=gap)
         return
@@ -108,14 +201,14 @@ def apply_plane_strategy(state, schematic=None, stackup="4L"):
         board["layers"] = 2
         if gnd_net:
             state.add_plane("AGND", gnd_net, layer="bottom")
-        _split_power_regions(state, "top", power)
+        _split_power_regions(state, "top", power, schematic=schematic)
         return list(state.data["planes"].values())
     if stackup == "4L":
         board["layers"] = 4
         board["signal_layers"] = ["L1", "L4"]
         if gnd_net:
             state.add_plane("AGND", gnd_net, layer="L2")
-        _split_power_regions(state, "L3", power)
+        _split_power_regions(state, "L3", power, schematic=schematic)
         return list(state.data["planes"].values())
     if stackup == "6L":
         board["layers"] = 6
@@ -123,7 +216,7 @@ def apply_plane_strategy(state, schematic=None, stackup="4L"):
         if gnd_net:
             state.add_plane("AGND", gnd_net, layer="L2")
             state.add_plane("AGND2", gnd_net, layer="L5")
-        _split_power_regions(state, "L4", power)
+        _split_power_regions(state, "L4", power, schematic=schematic)
         return list(state.data["planes"].values())
     if stackup == "8L":
         board["layers"] = 8
@@ -132,7 +225,7 @@ def apply_plane_strategy(state, schematic=None, stackup="4L"):
             state.add_plane("AGND", gnd_net, layer="L2")
             state.add_plane("AGND2", gnd_net, layer="L7")
         half = (len(power) + 1) // 2
-        _split_power_regions(state, "L4", power[:half])
-        _split_power_regions(state, "L5", power[half:])
+        _split_power_regions(state, "L4", power[:half], schematic=schematic)
+        _split_power_regions(state, "L5", power[half:], schematic=schematic)
         return list(state.data["planes"].values())
     raise ValueError(f"stackup inconnu: {stackup} (2L/4L/6L/8L)")

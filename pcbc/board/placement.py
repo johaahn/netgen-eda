@@ -145,6 +145,64 @@ def repair_near(state):
     return moved
 
 
+def _chain_init_positions(schematic, refs, board):
+    """Detects the chains of components (nets with exactly 2 members, power/ground
+    excluded) and proposes start positions ordered along the perimeter of the
+    outline : a chain (ex. ring of WS2812B LEDs) then follows the contour in the
+    order of the chain, instead of tangling in the middle of the board. Only the
+    internal members of the chain (degree 2) are seeded, the ends stay free
+    (attracted by their neighbor). The angular gap left between the last and the
+    first seeded member sits at t=0, where an edge connector is typically placed.
+    Returns {designator: (x, y)} snapped on the board grid, {} without outline."""
+    if not board.get("outline"):
+        return {}
+    from ..core.io import IOType
+    from .geometry import outline_point_at
+    idx = set(refs)
+    adj = {r: [] for r in refs}
+    for net in schematic.nets:
+        if any(pin.io.type in (IOType.POWER, IOType.GROUND) for pin in net.pins):
+            continue
+        members = sorted({p.component.designator for p in net.pins
+                          if getattr(p.component, "designator", None) in idx})
+        if len(members) == 2:
+            adj[members[0]].append(members[1])
+            adj[members[1]].append(members[0])
+    seen = set()
+    chains = []
+    for r in refs:
+        if r in seen or len(adj[r]) != 1:
+            continue
+        chain = []
+        cur, prev = r, None
+        while cur is not None and cur not in seen and len(adj[cur]) <= 2:
+            seen.add(cur)
+            chain.append(cur)
+            nxts = [o for o in adj[cur] if o != prev]
+            if len(nxts) != 1:
+                break
+            prev, cur = cur, nxts[0]
+        if len(chain) >= 4:
+            chains.append(chain)
+    if not chains:
+        return {}
+    chain = max(chains, key=len)
+    inner = [r for r in chain if len(adj[r]) == 2]
+    if len(inner) < 4:
+        return {}
+    m = len(inner)
+    cx, cy = polygon_centroid(outline_polygon(board))
+    g = board_grid_mm(board) or 0.05
+    out = {}
+    for k, ref in enumerate(inner):
+        (x, y), _normal = outline_point_at(board, t=(k + 0.5) / m)
+        d = math.hypot(cx - x, cy - y) or 1.0
+        inset = min(10.0, max(3.0, 0.08 * d))
+        x, y = x + (cx - x) / d * inset, y + (cy - y) / d * inset
+        out[ref] = (round(x / g) * g, round(y / g) * g)
+    return out
+
+
 def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
                init_positions=None, progress_cb=None):
     """Place automatically components no fixed (Rust). Returns {ref: (x, y, rot)}.
@@ -233,6 +291,13 @@ def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
                 radius = grid_mm * 2 * math.sqrt(i + 1)
                 pos[ref] = (cx + radius * math.cos(angle), cy + radius * math.sin(angle))
 
+    # Chaines of composants (ex. anneau of LEDs) : start positions ordonnees along
+    # of the perimeter, they priment on the treillis for the composants libres.
+    chain_init = _chain_init_positions(schematic, refs, board)
+    for ref, xy in chain_init.items():
+        if ref not in fixed:
+            pos[ref] = (float(xy[0]), float(xy[1]))
+
     sizes = {r: _size_of(footprints, r) for r in refs}
     payload = {
         "width": w_board, "height": h_board, "grid": grid_mm, "clearance": clearance,
@@ -244,6 +309,7 @@ def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
         "power_neighbors": [sorted(idx[o] for o in power_neighbors[r] if o in idx) for r in refs],  # vide : the rails are of zones, not of poids
         "near_neighbors": [sorted(idx[o] for o in near_neighbors[r] if o in idx) for r in refs],
         "init": [pos[r] for r in refs],
+        "chain_pins": [idx[ref] for ref in chain_init if ref in idx and ref not in fixed],
         "rots": [init_rot.get(r, 0) for r in refs],
         # outline decimated for the placeur (the DRC garde the polygon exact) : point_in_poly
         # is O(vertices) and the phase strength-directed in calls of millions. The

@@ -10,7 +10,7 @@ from .markers import STAGE_ORDER
 
 PLACEMENT_RULES = ("board_outline", "cutout_clearance", "component_clearance",
                    "keep_out", "npth_clearance", "max_component_distance",
-                   "pad_grid_alignment")
+                   "pad_grid_alignment", "net_clearance")
 
 
 def _cache_path(design_path):

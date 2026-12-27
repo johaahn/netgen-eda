@@ -2,7 +2,7 @@ import fnmatch
 import math
 from dataclasses import asdict, dataclass
 
-from .planes import in_region, region_of
+from .planes import in_region, plane_contains, region_of
 from .impedance import stackup_of, width_for_impedance
 from .geometry import (
     board_grid_mm,

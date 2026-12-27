@@ -1151,6 +1151,41 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
                 }
             }
         }
+        // pad (nets different) vs pad : clearance pad-to-pad (meme layer, or PTH traversant)
+        fn pad_pad_gap(a: &PadSimple, b: &PadSimple) -> f64 {
+            let rect = |p: &PadSimple| p.w.map(|w| (w / 2.0, p.h.unwrap_or(p.size) / 2.0));
+            match (rect(a), rect(b)) {
+                (None, None) => (a.x - b.x).hypot(a.y - b.y) - a.size / 2.0 - b.size / 2.0,
+                (Some((haw, hah)), Some((hbw, hbh))) => {
+                    let dx = (a.x - b.x).abs() - haw - hbw;
+                    let dy = (a.y - b.y).abs() - hah - hbh;
+                    if dx <= 0.0 && dy <= 0.0 { -1.0 } else { dx.max(0.0).hypot(dy.max(0.0)) }
+                }
+                (Some((hw, hh)), None) => {
+                    let dx = (a.x - b.x).abs() - hw;
+                    let dy = (a.y - b.y).abs() - hh;
+                    let d = if dx <= 0.0 && dy <= 0.0 { 0.0 } else { dx.max(0.0).hypot(dy.max(0.0)) };
+                    d - b.size / 2.0
+                }
+                (None, Some(_)) => pad_pad_gap(b, a),
+            }
+        }
+        let mut pp_done: std::collections::HashSet<(usize, usize)> = std::collections::HashSet::new();
+        for (pi, a) in p.pads.iter().enumerate() {
+            if a.net.is_empty() { continue; }
+            for (pj, b) in p.pads.iter().enumerate() {
+                if pj <= pi || a.net == b.net || a.ref_ == b.ref_ || !pp_done.insert((pi, pj)) { continue; }
+                // meme layer, ou l'un des deux est un pad traversant (PTH) ;
+                // pads d'un meme composant (ref_) exclus : pas checkés intra-footprint
+                if a.layer != b.layer && a.drill.is_none() && b.drill.is_none() { continue; }
+                let gap = pad_pad_gap(a, b);
+                if gap < p.clearance - 1e-4 {
+                    out.push(Viol::new("net_clearance", b.net.clone(), b.x, b.y, format!(
+                        "clearance pad-to-pad between {} ({}) and {} ({}) : {:.3} mm < {:.3} mm required",
+                        a.ref_, a.net, b.ref_, b.net, gap, p.clearance)));
+                }
+            }
+        }
         let mut pad_done: std::collections::HashSet<(usize, usize)> = std::collections::HashSet::new();
         for (pi, pad) in p.pads.iter().enumerate() {
             if pad.net.is_empty() {
