@@ -423,9 +423,20 @@ def prefill_grid(state, grid_mm=None):
             nid = net_ids.setdefault(pd["net"], len(net_ids) + 2)
             all_pads.append([pd["x"], pd["y"], pd["size_mm"] / 2, nid])
             pad_rects.append([pd["x"], pd["y"], pd.get("w_mm", pd["size_mm"]), pd.get("h_mm", pd["size_mm"]), nid])
-    from .drc import board_rules, ipc_rules
+    from .drc import board_rules, class_rules, ipc_rules
+    from .geometry import snap_width_2n1
     _rules = board_rules(board)
-    _clr = _rules["clearance_mm"] + _rules["trace_width_mm"] / 2  # marge trace around of interdits
+    # halo around of interdits = clearance + HALF of the width MAX of the traces,
+    # snappée 2N+1 x grille comme the pistes routées (ex. 0.3 -> 0.35 a grille 0.05)
+    _tw_raw = max([_rules["trace_width_mm"]] +
+                  [float(o["width_mm"]) for o in
+                   state.data["rules"].get("net_options", {}).values() if o.get("width_mm")] +
+                  [float(class_rules(state, n)["trace_width_mm"])
+                   for n in state.data.get("_net_ids", {})])
+    _g0 = pgcd or float(board.get("grid_mm") or 0.05)
+    _tw = snap_width_2n1(_tw_raw, _g0, _tw_raw)
+    # + 1 cellule de grille : couvre l'arrondi SUP du halo et les vias (pad_mm > trace)
+    _clr = _rules["clearance_mm"] + _tw / 2 + _g0
     payload = {
         "width": float(board["width_mm"]), "height": float(board["height_mm"]),
         "grid": g,
@@ -445,6 +456,8 @@ def prefill_grid(state, grid_mm=None):
     import uuid as _uuid
     payload["board_uid"] = _uid_str(state.data)
     payload["grid_key"] = f'{payload["board_uid"]}:{state.data.get("_grid_ver", 0)}'
+    from .drc import layer_order as _lo
+    payload["n_layers"] = len(_lo(state))
     if HAS_RUST:
         pcbc_rust.prefill_grid(json.dumps(payload))
     state.data["_occupancy_grid"] = {"grid_mm": g, "refs": refs}

@@ -21,6 +21,10 @@ static BASE: std::sync::Mutex<Option<(String, usize, Vec<u32>)>> = std::sync::Mu
 // traces/vias already routed (all nets) : marquage CUMULATIF, persistant between calls
 // of a same board (uid) ; remis to zero if the board change
 static ROUTED: std::sync::Mutex<Option<(String, Vec<u32>)>> = std::sync::Mutex::new(None);
+// Halo dynamique des pistes posees (refcount par pixel) : cnt>0 = couvert, nets =
+// masque u64 des net_id < 64, big_cnt = pistes de net_id >= 64. Permet d'effacer
+// une piste (remove) sans rebuilder la grille : on decremente le corridor.
+static HALO: std::sync::Mutex<Option<(String, usize, usize, Vec<u16>, Vec<u64>, Vec<u16>)>> = std::sync::Mutex::new(None);
 
 static REUSE: std::sync::Mutex<Reuse> = std::sync::Mutex::new(Reuse {
     owner: Vec::new(), pen: Vec::new(),
@@ -46,6 +50,7 @@ struct Payload {
     #[serde(default = "default_nl")] n_layers: usize,
     #[serde(default)] layer_names: Vec<String>,
     #[serde(default)] net_id: u32, // id digital of net routed (0 = no) : owner==net_id is unblockable
+    #[serde(default)] halo_block: bool, // bloque sur le halo dynamique des pistes (opt-in)
     #[serde(default)] net_widths: Vec<(u32, f64)>, // net_id -> width propre : corridor of segs_own = w/2 + w_self/2 + clearance
     #[serde(default = "default_w")] heuristic_weight: f64, // w : f = g + w*h (w>1 = search more gloutonne)
     #[serde(default)] board_uid: String, // board courante : invalide BASE/ROUTED if changed
@@ -142,6 +147,9 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
             }
             drop(g);
             // pads with masque of layers : SMD -> its layer, PTH -> all the layers
+            // halo = demi-taille pad + clearance + demi-largeur MAX of the pistes :
+            // the clearance is compté UNE SEUL fois (cuivre a cuivre), the w/2 of the
+            // trace must be added or the gap falls to clearance - w/2 (< clearance)
             for &(px, py, pw, ph, nid, mask) in &p.pad_layers {
                 // blocage rectangulaire (not a circle) : the DRC mesure the pad
                 // like a rectangle, a circle under-bloquerait the corners of pad
@@ -175,8 +183,30 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
         *routed_guard = Some((p.board_uid.clone(), vec![0u32; cells]));
     }
     let routed: &mut Vec<u32> = &mut routed_guard.as_mut().unwrap().1;
-    macro_rules! rd_own { ($i:expr) => {
-        if s_own[$i] == gen { owner[$i] } else if routed[$i] != 0 { routed[$i] } else { base[$i] } } }
+    // halo dynamique des pistes (refcount) : bloque si couvert par un AUTRE net
+    let halo_guard = HALO.lock().unwrap();
+    let hzero: Vec<u16> = vec![0; cells];
+    let hzero64: Vec<u64> = vec![0; cells];
+    let (hcnt, hmask, hbig) = match halo_guard.as_ref() {
+        Some((k, hx, hy, c, m, b)) if k == &gkey && *hx * *hy * nl == cells => {
+            (c.as_slice(), m.as_slice(), b.as_slice())
+        }
+        _ => (hzero.as_slice(), hzero64.as_slice(), hzero.as_slice()),
+    };
+    macro_rules! rd_own { ($i:expr) => {{
+        if s_own[$i] == gen { owner[$i] }
+        else if routed[$i] != 0 { routed[$i] }
+        else if p.halo_block && p.net_id != 0 && hcnt[$i] > 0 {
+            // passable seulement si the halo couvre UNIQUEMENT this net
+            let nid = p.net_id;
+            let only_mine = if nid < 64 {
+                hmask[$i] == (1u64 << nid) && hbig[$i] == 0
+            } else {
+                hbig[$i] == 1 && hmask[$i] == 0
+            };
+            if only_mine { base[$i] } else { 1 }  // halo ne débloque jamais la base (cutout/outline)
+        }
+        else { base[$i] } } } }
     macro_rules! wr_routed { ($i:expr) => { if routed[$i] == 0 { routed[$i] = 1; } } }
     // (ancien block scanline deleted IC-dessous)
     let _ = (clr_cells,);
@@ -551,6 +581,7 @@ struct GridPayload {
     #[serde(default)] board_uid: String,
     #[serde(default)] grid_key: String, // board_uid + version : key of cache statique GRID
     #[serde(default)] clearance: f64, // marge of clearance around outline/Cutout/NPTH
+    #[serde(default)] n_layers: usize,
 }
 static GRID: std::sync::Mutex<Option<(String, usize, usize, Vec<u32>, Vec<String>)>> = std::sync::Mutex::new(None);
 
@@ -568,27 +599,40 @@ fn prefill_grid(payload: &str) -> PyResult<String> {
     }
     let mut owner = vec![0u32; nx * ny];
     // obstacles of abord (pre-filter permissif) : out outline / Cutout / keep-out
-    // marge in NUMBER INTEGER of cellules : clr_cells = ceil(clearance / grid)
+    // Remplissage par SCANLINE (O(pixels + sommets*lignes)) au lieu de point_in_poly
+    // par cellule (O(pixels*sommets)) ; la marge of clearance est une dilatation 1D
+    // (distance de Chebyshev, conservative) : the jugement final reste géométrique
+    // exact en Python (DRC).
     let clr_cells = (p.clearance / p.grid).ceil().max(0.0) as i64;
     let clr_mm = clr_cells as f64 * p.grid;
-    for x in 0..nx {
-        for y in 0..ny {
-            let (px, py) = (x as f64 * p.grid, y as f64 * p.grid);
-            let mut blocked = false;
-            if !p.outline.is_empty() {
-                if !point_in_poly(px, py, &p.outline) || dist_point_poly(px, py, &p.outline) < clr_mm {
-                    blocked = true;
-                }
-            }
-            for c in &p.cutouts {
-                if point_in_poly(px, py, c) || dist_point_poly(px, py, c) < clr_mm {
-                    blocked = true;
-                }
-            }
-            if blocked {
-                owner[x * ny + y] = 1;
+    // Marge exacte (dist_point_poly) mais seulement pour les pixels de la bbox
+    // élargie de la marge -> O(bbox*sommets) au lieu de O(grille*sommets).
+    let mut mark_poly = |poly: &[(f64, f64)], invert: bool| {
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for &(px, py) in poly {
+            x0 = x0.min(px); y0 = y0.min(py); x1 = x1.max(px); y1 = y1.max(py);
+        }
+        let ix0 = ((x0 - clr_mm) / p.grid).floor().max(0.0) as usize;
+        let ix1 = ((x1 + clr_mm) / p.grid).ceil().min((nx - 1) as f64) as usize;
+        let iy0 = ((y0 - clr_mm) / p.grid).floor().max(0.0) as usize;
+        let iy1 = ((y1 + clr_mm) / p.grid).ceil().min((ny - 1) as f64) as usize;
+        for x in ix0..=ix1 {
+            for y in iy0..=iy1 {
+                let (px, py) = (x as f64 * p.grid, y as f64 * p.grid);
+                let inside = point_in_poly(px, py, poly);
+                let d = dist_point_poly(px, py, poly);
+                // outline (invert=true) : bloque si hors ou a moins de clr du bord ;
+                // cutout (invert=false) : bloque si dedans ou a moins de clr du bord
+                let blocked = if invert { !inside || d < clr_mm } else { inside || d < clr_mm };
+                if blocked { owner[x * ny + y] = 1; }
             }
         }
+    };
+    if !p.outline.is_empty() {
+        mark_poly(&p.outline, true);
+    }
+    for c in &p.cutouts {
+        mark_poly(c, false);
     }
     for &(cx, cy, r) in &p.npth_circles {
         let r_cells = (r / p.grid).ceil().max(1.0) as i64; // r inclut already the marge, arrondi in cellules
@@ -664,12 +708,84 @@ fn prefill_grid(payload: &str) -> PyResult<String> {
         }
     }
     let gkey = if p.grid_key.is_empty() { p.board_uid.clone() } else { p.grid_key.clone() };
-    *GRID.lock().unwrap() = Some((gkey, nx, ny, owner, p.refs));
+    *GRID.lock().unwrap() = Some((gkey.clone(), nx, ny, owner, p.refs));
     Ok(format!("{{\"nx\": {}, \"ny\": {}}}", nx, ny))
 }
 
 // Candidats DRC from the grid : components out outline (cellule to 1 in their bbox)
 // and pairs of components adjacents. The jugement final remains geometric exact (Python).
+#[derive(Deserialize)]
+struct HaloPayload {
+    width: f64, height: f64, grid: f64, clearance: f64,
+    #[serde(default)] board_uid: String,
+    #[serde(default)] grid_key: String,
+    #[serde(default)] remove: bool,
+    #[serde(default)] n_layers: usize,
+    segs: Vec<(f64, f64, f64, f64, f64, u8, u32)>, // x1,y1,x2,y2,w,layer,nid
+}
+
+#[pyfunction]
+fn halo_mark(payload: &str) -> PyResult<String> {
+    let p: HaloPayload = serde_json::from_str(payload)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let nx = (p.width / p.grid).round() as usize + 1; // meme formule que astar_core
+    let ny = (p.height / p.grid).round() as usize + 1;
+    let nl = p.n_layers.max(1);
+    let cells = nx * ny * nl;
+    let key = if p.grid_key.is_empty() { p.board_uid.clone() } else { p.grid_key.clone() };
+    let mut h = HALO.lock().unwrap();
+    if h.as_ref().map(|(k, _, _, _, _, _)| k.as_str()) != Some(key.as_str())
+        || h.as_ref().map(|(_, x, y, _, _, _)| (*x, *y)) != Some((nx, ny))
+    {
+        *h = Some((key.clone(), nx, ny, vec![0u16; cells], vec![0u64; cells], vec![0u16; cells]));
+    }
+    let (_, _, _, cnt, mask, big) = h.as_mut().unwrap();
+    let idx = |x: i64, y: i64, l: usize| ((x * ny as i64 + y) as usize) * nl + l;
+    let clr = p.clearance;
+    for &(x1, y1, x2, y2, w, l, nid) in &p.segs {
+        // corridor bord-a-bord : w/2 (segment) + clearance + w/2 (piste a venir)
+        let r_cells = (((w + clr) / p.grid).ceil() as i64).max(1);
+        let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
+        let steps = (len / (p.grid / 2.0)).ceil() as i64;
+        let l = (l as usize).min(nl - 1);
+        for s in 0..=steps {
+            let t = s as f64 / steps as f64;
+            let (cx, cy) = (x1 + t * (x2 - x1), y1 + t * (y2 - y1));
+            let ccx = (cx / p.grid).round() as i64;
+            let ccy = (cy / p.grid).round() as i64;
+            for x in (ccx - r_cells).max(0)..=(ccx + r_cells).min(nx as i64 - 1) {
+                for y in (ccy - r_cells).max(0)..=(ccy + r_cells).min(ny as i64 - 1) {
+                    let dx = x - ccx;
+                    let dy = y - ccy;
+                    if dx * dx + dy * dy > r_cells * r_cells { continue; }
+                    let i = idx(x, y, l);
+                    if p.remove {
+                        if cnt[i] > 0 { cnt[i] -= 1; }
+                        if nid < 64 { mask[i] &= !(1u64 << nid); }
+                        else if big[i] > 0 { big[i] -= 1; }
+                    } else {
+                        cnt[i] += 1;
+                        if nid < 64 { mask[i] |= 1u64 << nid; } else { big[i] += 1; }
+                    }
+                }
+            }
+        }
+    }
+    let total: u64 = cnt.iter().map(|&c| c as u64).sum();
+    Ok(format!("{{\"halo_cells\": {}}}", total))
+}
+
+#[pyfunction]
+fn halo_info() -> PyResult<String> {
+    let h = HALO.lock().unwrap();
+    match h.as_ref() {
+        Some((k, nx, ny, c, _, _)) => Ok(format!(
+            "{{\"key\": \"{}\", \"nx\": {}, \"ny\": {}, \"cells\": {}, \"sum\": {}}}",
+            k, nx, ny, c.len(), c.iter().map(|&x| x as u64).sum::<u64>())),
+        None => Ok("null".to_string()),
+    }
+}
+
 #[pyfunction]
 fn grid_candidates() -> PyResult<String> {
     let g = GRID.lock().unwrap();
@@ -712,6 +828,8 @@ fn pcbc_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(route_all, m)?)?;
     m.add_function(wrap_pyfunction!(auto_place, m)?)?;
     m.add_function(wrap_pyfunction!(prefill_grid, m)?)?;
+    m.add_function(wrap_pyfunction!(halo_mark, m)?)?;
+    m.add_function(wrap_pyfunction!(halo_info, m)?)?;
     m.add_function(wrap_pyfunction!(grid_candidates, m)?)?;
     Ok(())
 }

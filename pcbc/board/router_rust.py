@@ -148,6 +148,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
         "grid_key": f'{uid}:{state.data.get("_grid_ver", 0)}',
         "width": board["width_mm"], "height": board["height_mm"],
         "grid": grid_mm, "clearance": clearance,
+        "halo_block": bool(state.data.get("rules", {}).get("halo_block", False)),
         "boxes": boxes, "layer_boxes": layer_boxes, "segs": segs, "unblock_boxes": unblock_boxes,
         "comp_boxes": comp_boxes, "pad_layers": pad_layers,
         "vias": vias,
