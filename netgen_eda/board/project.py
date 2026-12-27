@@ -471,7 +471,19 @@ class BoardProject:
         # puis rails d'alim, puis le reste par nom
         pr = self.state.data["rules"].get("route_priority", [])
         prank = {n: i for i, n in enumerate(pr)}
-        singles.sort(key=lambda n: (n not in prank, prank.get(n, 0), n not in power_nets, n))
+        # méthodologie façon KiCad : priorités déclarées d'abord, puis rails
+        # d'alim, puis nets TRIÉS PAR LONGUEUR CROISSANTE (HPWL Manhattan) — les
+        # nets courts d'abord libèrent moins de couloirs et passent mieux
+        from .drc import _pad_positions
+        def _hpwl(net):
+            pads = [p for ref, e in self.state.data["placement"].items()
+                    for p in _pad_positions(ref, e) if p.get("net") == net]
+            if len(pads) < 2:
+                return 0.0
+            xs = [p["x"] for p in pads]; ys = [p["y"] for p in pads]
+            return (max(xs) - min(xs)) + (max(ys) - min(ys))
+        singles.sort(key=lambda n: (n not in prank, prank.get(n, 0), n not in power_nets,
+                                    _hpwl(n), n))
         if use_pathfinder and singles:
             from .router import pathfinder_route_all
             ok = pathfinder_route_all(self.state, singles, grid_mm=grid_mm,

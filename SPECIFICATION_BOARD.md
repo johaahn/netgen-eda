@@ -129,6 +129,12 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
   plafond (`_cap_budget`), dans `astar_route`, `connect_net` et le payload Rust.
   La durée ne résout pas les problèmes de design : un net qui ne passe pas en 60 s
   est un problème de source (obstacles, ordre, escape), pas de budget.
+- **Méthodologie de routage façon KiCad** (`route_all`) : ordre = priorités
+  déclarées (`ng.priority`) → rails d'alim/masse → nets triés par **HPWL croissant**
+  (nets courts d'abord) ; paires différentielles routées avant via
+  `route_diff_pair` ; escape fanout par composant avant le batch
+  (`ng.escape_fanout()`, bloquante) ; batch Rust ; retry individuel des nets en
+  échec (budgets capés) ; rescue PathFinder capé. Jamais de routage manuel.
 - **Budgets stricts de secours** : la boucle de retry et la passe PathFinder
   (`pathfinder_rescue`) ont des budgets capés — `max_attempts=4`,
   `time_budget_ms=250` par appel A*, `max_iter=4`, deadline globale
