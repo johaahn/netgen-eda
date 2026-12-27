@@ -15,6 +15,7 @@ Usage in the script of design (same file, contexte current) :
     b.gerber("gerber/")       # Gerber (refused if DRC no clean)
 """
 
+import math
 import os
 from .geometry import board_grid_mm
 
@@ -383,30 +384,66 @@ class BoardProject:
 
     def _stitch_plane_pads(self):
         """Via of stitching : each pad of a net servi by a plan and located on a
-        other layer receives a via crossing to its position -> the DRC the connecte at plan."""
+        other layer receives a via crossing -> the DRC the connecte at plan. The via
+        is posed AT the pad if the pad is in the region of the plan, otherwise at the
+        point of the region the more close of the pad (plans découpés en zones :
+        a via on a pad hors zone traverserait the cuivre of a autre net) ; the routing
+        of the net then connects pad -> via."""
         from .drc import _pad_positions, layer_index, layer_order, ipc_rules
+        from .geometry import inside_board
+        from .planes import plane_contains
         state = self.state
         order = layer_order(state)
         rules = board_rules(state.data["board"])
+        board = state.data["board"]
+        g = float(board.get("grid_mm") or 0.05)
         for pname, plane in state.data.get("planes", {}).items():
             if plane.get("layer") not in order:
                 continue
             pli = layer_index(state, plane["layer"])
             net = plane["net"]
+
+            def _via_point_in_plane(px, py):
+                """Point of the région of the plan the more close of (px, py), on the
+                grid, in the board ; the pad lui-same if he y is already."""
+                if plane_contains(plane, board, px, py) and inside_board(state, px, py, margin=0.3):
+                    return px, py
+                best = None
+                r = g
+                while r <= 40.0:
+                    for k in range(32):
+                        a = 2 * math.pi * k / 32
+                        x = round((px + r * math.cos(a)) / g) * g
+                        y = round((py + r * math.sin(a)) / g) * g
+                        if plane_contains(plane, board, x, y) and inside_board(state, x, y, margin=0.3):
+                            d = math.hypot(x - px, y - py)
+                            if best is None or d < best[0]:
+                                best = (d, x, y)
+                    if best is not None:
+                        return best[1], best[2]
+                    r += 1.0
+                return px, py
+
             for ref, entry in state.data["placement"].items():
                 for pad in _pad_positions(ref, entry):
                     if pad["net"] != net:
                         continue
                     if layer_index(state, pad["layer"]) == pli:
                         continue  # pad already on the layer of plan
+                    vx, vy = _via_point_in_plane(float(pad["x"]), float(pad["y"]))
                     entry_r = state.data["routing"]["nets"].setdefault(
                         net, {"segments": [], "vias": []})
-                    if any(abs(v["x"] - pad["x"]) < 1e-9 and abs(v["y"] - pad["y"]) < 1e-9
+                    if any(abs(v["x"] - vx) < 1e-9 and abs(v["y"] - vy) < 1e-9
                            for v in entry_r["vias"]):
                         continue
-                    state.add_via(net, {"x": pad["x"], "y": pad["y"], "type": "through",
+                    state.add_via(net, {"x": vx, "y": vy, "type": "through",
                                         "drill_mm": rules["via_drill_mm"],
                                         "pad_mm": rules["via_pad_mm"]})
+                    # pad hors of the région of the plan : short piste directe pad -> via
+                    # (on not route not the whole rail net : the via alone connecte at plan)
+                    if abs(vx - float(pad["x"])) > 1e-9 or abs(vy - float(pad["y"])) > 1e-9:
+                        state.add_segment(net, {"from": [float(pad["x"]), float(pad["y"])],
+                                                "to": [vx, vy], "layer": pad["layer"]})
 
     def route_all(self, grid_mm=None, skip_plane_nets=True, use_pathfinder=False,
                   pathfinder_iter=12, time_budget_ms=500, fanout=True, pth_multilayer=False,

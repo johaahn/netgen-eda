@@ -59,7 +59,15 @@ def ring_design():
     global sch, J1, Rcc, U1, U2, U3, D3, LEDS, LED_CAPS
     sch = new_schematic("stm32_led_matrix_ring_8x8")
 
+    # rails nommés explicitement (sinon the nom of the net = première pin connectée,
+    # ex. "C6.pin1" au lieu of "VBUS")
+    vbus = sch.net("VBUS")
+    gnd = sch.net("GND")
+    v3v3 = sch.net("V3V3")
+
     J1 = USBC()
+    J1.VBUS = vbus
+    J1.GND = gnd
     J1.VBUS.set_power(5.0, current_limit=3000, plan="vbus")
     J1.GND.set_power(0.0, plan="hand")
 
@@ -71,6 +79,7 @@ def ring_design():
     LDO_3V3.decoupling_alimentation(U2)
     U2.VIN = J1.VBUS
     U2.GND = J1.GND
+    U2.VOUT = v3v3
     U2.VOUT.set_power(3.3, current_limit=200, plan="v3v3")
 
     U1 = STM32L053()
