@@ -31,7 +31,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from netgen_eda import new_schematic, Component, IO, IOType, board, write_netlist
+from pcbc import new_schematic, Component, IO, IOType, board, write_netlist
 from openesc_upstream_layout import ESC_FPS, ESC_POS, ESC_BOARD_W, ESC_BOARD_H
 
 

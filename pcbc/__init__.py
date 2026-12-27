@@ -66,3 +66,5 @@ def __getattr__(name):
     # délégation vers la carte courante : preplace(...), auto_place(...), route_all(),
     # check(), gerber(...), net_options(...), save(), checkpoint(...)...
     return getattr(_current_board(), name)
+
+from .markers import STAGE_ORDER, design, placement, routing

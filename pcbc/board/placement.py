@@ -1,7 +1,7 @@
-"""Placement automatique : force-directed en Rust (netgen_rust, obligatoire).
+"""Placement automatique : force-directed en Rust (pcbc_rust, obligatoire).
 
 Le Python pur a été supprimé. Build : cd rust && cargo build --release &&
-cp target/release/libnetgen_rust.so netgen_rust.so (voir rust/build.sh).
+cp target/release/libpcbc_rust.so pcbc_rust.so (voir rust/build.sh).
 """
 
 import json
@@ -18,12 +18,12 @@ import math
 
 from .drc import board_rules, ipc_rules
 from .geometry import cutout_polygons, outline_polygon, polygon_centroid, board_grid_mm
-from .router_rust import HAS_RUST, netgen_rust
+from .router_rust import HAS_RUST, pcbc_rust
 
 if not HAS_RUST:
     raise ImportError(
-        "netgen_rust (extension Rust) requise pour le placement : "
-        "cd rust && cargo build --release && cp target/release/libnetgen_rust.so netgen_rust.so"
+        "pcbc_rust (extension Rust) requise pour le placement : "
+        "cd rust && cargo build --release && cp target/release/libpcbc_rust.so pcbc_rust.so"
     )
 
 
@@ -254,7 +254,7 @@ def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
         "cutouts": [[list(pt) for pt in cut] for cut in cutout_polygons(board)],
         "iterations": iterations,
     }
-    out = json.loads(netgen_rust.auto_place(json.dumps(payload)))
+    out = json.loads(pcbc_rust.auto_place(json.dumps(payload)))
     placed = {}
     for i, ref in enumerate(refs):
         pos[ref] = tuple(out["pos"][i])
@@ -328,7 +328,7 @@ def prefill_grid(state, grid_mm=None):
     0 = libre, 1 = hors contour/découpe/keep-out, i+2 = composant i."""
     from .drc import _bbox
     from .geometry import outline_polygon, cutout_polygons, npth_circle_obstacles
-    from .router_rust import netgen_rust, HAS_RUST
+    from .router_rust import pcbc_rust, HAS_RUST
     board = state.data["board"]
     from .drc import board_rules as _br2, ipc_rules as _ir2
     pgcd = compute_grid_from_pitches(state, extra=[_br2(board)["trace_width_mm"]])
@@ -379,7 +379,7 @@ def prefill_grid(state, grid_mm=None):
     payload["board_uid"] = _uid_str(state.data)
     payload["grid_key"] = f'{payload["board_uid"]}:{state.data.get("_grid_ver", 0)}'
     if HAS_RUST:
-        netgen_rust.prefill_grid(json.dumps(payload))
+        pcbc_rust.prefill_grid(json.dumps(payload))
     state.data["_occupancy_grid"] = {"grid_mm": g, "refs": refs}
     state.data["_grid_uid"] = payload["board_uid"]
     return state.data["_occupancy_grid"]

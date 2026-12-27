@@ -1,7 +1,7 @@
-"""Routage : A* en Rust (netgen_rust, obligatoire) + orchestration connect_net.
+"""Routage : A* en Rust (pcbc_rust, obligatoire) + orchestration connect_net.
 
 Le A* pur Python a été supprimé : build requis, `cd rust && cargo build --release`
-puis copier libnetgen_rust.so en netgen_rust.so (voir rust/build.sh).
+puis copier libpcbc_rust.so en pcbc_rust.so (voir rust/build.sh).
 """
 
 import math
@@ -12,8 +12,8 @@ from .router_rust import HAS_RUST, rust_astar_route
 
 if not HAS_RUST:
     raise ImportError(
-        "netgen_rust (extension Rust) requise pour le routage : "
-        "cd rust && cargo build --release && cp target/release/libnetgen_rust.so netgen_rust.so"
+        "pcbc_rust (extension Rust) requise pour le routage : "
+        "cd rust && cargo build --release && cp target/release/libpcbc_rust.so pcbc_rust.so"
     )
 
 

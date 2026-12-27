@@ -1,5 +1,5 @@
 #!/bin/sh
-# Valide une librairie écrite par netgen-eda avec le vrai KiCad (headless).
+# Valide une librairie écrite par pcbc avec le vrai KiCad (headless).
 # Usage : ./tests/validate_with_kicad.sh <lib.kicad_sym> [lib.pretty]
 # Nécessite kicad-cli (KiCad 7+). Sans kicad-cli, le script sort en 0 avec un
 # avertissement (les tests Python de compatibilité sont dans

@@ -5,10 +5,10 @@ import unittest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from netgen_eda import new_schematic, board
-from netgen_eda.core.component import Component
-from netgen_eda.core.io import IO, IOType
-from netgen_eda.board.drc import run_drc
+from pcbc import new_schematic, board
+from pcbc.core.component import Component
+from pcbc.core.io import IO, IOType
+from pcbc.board.drc import run_drc
 
 
 def _mk(path):

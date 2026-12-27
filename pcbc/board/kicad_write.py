@@ -13,7 +13,7 @@ import os
 
 from .footprint import Footprint
 
-# IOType netgen-eda -> type électrique KiCad
+# IOType pcbc -> type électrique KiCad
 _ELEC_MAP = {
     "passive": "passive",
     "entree": "input",
@@ -98,7 +98,7 @@ def write_kicad_sym(symbols, path):
     content = (
         "(kicad_symbol_lib\n"
         f'  (version {_SYM_VERSION})\n'
-        '  (generator "netgen-eda")\n'
+        '  (generator "pcbc")\n'
         f"{body}\n"
         ")\n"
     )
@@ -115,7 +115,7 @@ def footprint_to_kicad_mod(fp, name):
     lines = [
         f'(footprint {_q(name)}',
         f'  (version {_MOD_VERSION})',
-        '  (generator "netgen-eda")',
+        '  (generator "pcbc")',
         f'  (attr smd)',
         f'  (fp_text reference "REF**" (at 0 {-h / 2 - 1.5:.2f}) (layer "F.SilkS") '
         '(effects (font (size 1 1) (thickness 0.15))))',
@@ -182,7 +182,7 @@ class ComponentLib:
             "pins": [(str(n), str(pn), str(el)) for n, pn, el in pins],
             "value": value or name,
             "datasheet": datasheet,
-            "description": description or f"{name} (netgen-eda lib {self.name})",
+            "description": description or f"{name} (pcbc lib {self.name})",
             "footprint": footprint,
             "fp": fp if isinstance(fp, Footprint) else None,
         }

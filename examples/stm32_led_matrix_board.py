@@ -15,8 +15,8 @@ Lancer depuis examples/ :  PYTHONPATH=.. python stm32_led_matrix_board.py
 
 import os
 
-import netgen_eda as ng
-from netgen_eda import new_schematic, write_netlist
+import pcbc as ng
+from pcbc import new_schematic, write_netlist
 
 from userlib.esd import TVS_2CH
 from userlib.leds import WS2812B
@@ -33,7 +33,7 @@ def get_passive(kind, **kw):
     """Composant passif depuis kcadlib (Device.kicad_sym) si dispo, sinon userlib."""
     sym = os.path.join(KICAD_SYMBOLS, "Device.kicad_sym")
     if os.path.isfile(sym):
-        from netgen_eda.board import kcadlib
+        from pcbc.board import kcadlib
         lib = kcadlib(sym, footprints_root=KICAD_FP)
         return lib.get("R" if kind == "R" else "C", **kw)
     from userlib.parts import Capacitor0603, Resistor0603_5k1
@@ -126,7 +126,7 @@ for k, c in enumerate(others):
 ng.auto_place(iterations=300, init_positions=hints)
 
 # vias de descente des pads d'alim vers les plans
-from netgen_eda.board.drc import _pad_positions
+from pcbc.board.drc import _pad_positions
 state = ng.current_board().state
 for net in {p["net"] for p in state.data["planes"].values()}:
     ng.route_net(net, vias=[{"x": p["x"], "y": p["y"], "drill_mm": 0.3, "pad_mm": 0.6}
@@ -138,7 +138,7 @@ for led in LEDS[:-1]:
     ng.route(led.DOUT, grid_mm=0.5)
 ng.route(LEDS[0].DIN, grid_mm=0.5)
 import time as _t
-from netgen_eda.board.router import ROUTE_STATS
+from pcbc.board.router import ROUTE_STATS
 _t0 = _t.time()
 ng.route_all(grid_mm=0.5, time_budget_ms=500)
 print("route_all: %.1fs, appels A*: %d, echecs: %d, ms A* total: %.1fs" % (

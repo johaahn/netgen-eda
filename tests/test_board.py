@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from netgen_eda.board import BoardState, Violation, ipc_rules, run_drc
+from pcbc.board import BoardState, Violation, ipc_rules, run_drc
 
 
 def make_state(**board):
@@ -205,7 +205,7 @@ if __name__ == "__main__":
 class TestArbitraryRotation(unittest.TestCase):
     def test_bbox_arbitrary_angle(self):
         import math
-        from netgen_eda.board.drc import _bbox
+        from pcbc.board.drc import _bbox
         e = {"x": 10.0, "y": 10.0, "rot": 45, "footprint": {"w_mm": 10, "h_mm": 2}}
         x0, y0, x1, y1 = _bbox(e)
         exp = 10 * math.cos(math.radians(45)) + 2 * math.sin(math.radians(45))
@@ -217,7 +217,7 @@ class TestArbitraryRotation(unittest.TestCase):
 
     def test_pad_positions_arbitrary_angle(self):
         import math
-        from netgen_eda.board.drc import _pad_positions
+        from pcbc.board.drc import _pad_positions
         e = {"x": 10.0, "y": 10.0, "rot": 90,
              "footprint": {"w_mm": 10, "h_mm": 2, "pads": [{"x": 5, "y": 0}]}}
         self.assertEqual(_pad_positions("R", e)[0]["x"], 10.0)
@@ -229,7 +229,7 @@ class TestArbitraryRotation(unittest.TestCase):
         self.assertAlmostEqual(p["y"], 5 * math.sin(math.radians(45)))
 
     def test_obb_overlap_and_clearance(self):
-        from netgen_eda.board.drc import _obb_overlap, _component_dist
+        from pcbc.board.drc import _obb_overlap, _component_dist
         # deux boîtes 6x2 horizontales qui se touchent : gap 0
         a = {"x": 10.0, "y": 10.0, "rot": 0, "footprint": {"w_mm": 6, "h_mm": 2}}
         b = {"x": 17.0, "y": 10.0, "rot": 0, "footprint": {"w_mm": 6, "h_mm": 2}}
@@ -249,7 +249,7 @@ class TestArbitraryRotation(unittest.TestCase):
         self.assertEqual(violations, [])
 
     def test_polygon_centroid(self):
-        from netgen_eda.board.geometry import polygon_centroid
+        from pcbc.board.geometry import polygon_centroid
         square = [[0, 0], [10, 0], [10, 10], [0, 10]]
         self.assertEqual(polygon_centroid(square), (5.0, 5.0))
         # L : 60x60 moins le carré haut-droite 30x30 -> centroïde (25, 25)
@@ -295,7 +295,7 @@ class TestEdgeConnectorAndStats(unittest.TestCase):
         self.assertTrue(any(v.ref == "R1" for v in viol))
 
     def test_outline_point_at_square(self):
-        from netgen_eda.board.geometry import outline_point_at
+        from pcbc.board.geometry import outline_point_at
         board = {"width_mm": 10.0, "height_mm": 10.0, "outline": None, "cutouts": []}
         (x, y), n = outline_point_at(board, t=0.0)
         self.assertEqual((x, y), (0.0, 0.0))
@@ -309,7 +309,7 @@ class TestEdgeConnectorAndStats(unittest.TestCase):
 
     def test_placement_stats_ring(self):
         import math
-        from netgen_eda.board.placement import placement_stats
+        from pcbc.board.placement import placement_stats
         C, R_OUT, R_IN = 80.0, 76.0, 56.0
         ring = [[C + R_OUT, C],
                 {"arc": {"to": [C - R_OUT, C], "center": [C, C], "clockwise": True}},
@@ -331,7 +331,7 @@ class TestEdgeConnectorAndStats(unittest.TestCase):
 
 class TestRender(unittest.TestCase):
     def test_render_svg_contains_elements(self):
-        from netgen_eda.board import render_svg
+        from pcbc.board import render_svg
         state = make_state(width_mm=50, height_mm=40)
         state.add_keep_out(30, 30, 40, 38)
         state.place("R1", 10, 10, footprint={"w_mm": 2, "h_mm": 1})
@@ -346,26 +346,26 @@ class TestRender(unittest.TestCase):
 
 class TestAgent(unittest.TestCase):
     def test_extract_patch_from_markdown(self):
-        from netgen_eda.board import extract_patch
+        from pcbc.board import extract_patch
         raw = 'Voici le patch:\n```json\n{"ops": [{"op": "place", "ref": "R1", "x": 5, "y": 5}]}\n```'
         patch = extract_patch(raw)
         self.assertEqual(patch["ops"][0]["ref"], "R1")
 
     def test_apply_patch_places_and_logs(self):
-        from netgen_eda.board import apply_patch
+        from pcbc.board import apply_patch
         state = make_state()
         apply_patch(state, {"ops": [{"op": "place", "ref": "R1", "x": 10, "y": 10, "rot": 90}]})
         self.assertEqual(state.data["placement"]["R1"]["rot"], 90)
         self.assertEqual(state.data["history"][-1]["action"], "place")
 
     def test_apply_patch_rejects_unknown_op(self):
-        from netgen_eda.board import apply_patch
+        from pcbc.board import apply_patch
         state = make_state()
         with self.assertRaises(ValueError):
             apply_patch(state, {"ops": [{"op": "delete_everything"}]})
 
     def test_run_stage_with_fake_llm_fixes_violation(self):
-        from netgen_eda.board import BoardAgent
+        from pcbc.board import BoardAgent
         state = make_state(ipc_class="2")
         state.place("R1", 10, 10, footprint={"w_mm": 4, "h_mm": 4})
         state.place("C1", 11, 10, footprint={"w_mm": 4, "h_mm": 4})  # recouvrement
@@ -380,7 +380,7 @@ class TestAgent(unittest.TestCase):
         self.assertEqual(state.data["drc"]["violations"], [])
 
     def test_vision_check_requires_vision_llm(self):
-        from netgen_eda.board import BoardAgent
+        from pcbc.board import BoardAgent
         agent = BoardAgent(make_state(), llm=lambda p: "{}")
         with self.assertRaises(ValueError):
             agent.vision_check("/tmp/board.svg")
@@ -388,7 +388,7 @@ class TestAgent(unittest.TestCase):
     def test_vision_check_renders_and_calls(self):
         import os
         import tempfile
-        from netgen_eda.board import BoardAgent
+        from pcbc.board import BoardAgent
         state = make_state()
         state.place("R1", 10, 10)
         seen = {}
@@ -477,7 +477,7 @@ class TestConnectivity(unittest.TestCase):
 
 class TestNetClassRules(unittest.TestCase):
     def test_net_class_trace_width(self):
-        from netgen_eda.board import clearance_between
+        from pcbc.board import clearance_between
         state = make_state(ipc_class="2")  # min 0.15
         state.add_net_class("power", trace_width_mm=0.5, clearance_mm=0.4)
         state.assign_net_class("VCC", "power")
@@ -529,7 +529,7 @@ class TestFanoutEscapeRouting(unittest.TestCase):
         return state
 
     def test_fanout_dogbone_places_via(self):
-        from netgen_eda.board.router import _fanout_route
+        from pcbc.board.router import _fanout_route
         state = self._dense_conn_state()
         a = {"ref": "J1", "x": 5.0, "y": 10.0, "layer": "top"}
         b = {"ref": "J2", "x": 35.0, "y": 10.0, "layer": "top"}
@@ -542,7 +542,7 @@ class TestFanoutEscapeRouting(unittest.TestCase):
         self.assertLess(d, 5.0)
 
     def test_fanout_disabled_by_rule(self):
-        from netgen_eda.board import connect_net
+        from pcbc.board import connect_net
         state = self._dense_conn_state()
         state.data.setdefault("rules", {})["fanout"] = False
         # pas de fanout : le filet reste routable en direct ici, on vérifie juste
@@ -551,7 +551,7 @@ class TestFanoutEscapeRouting(unittest.TestCase):
                                     time_budget_ms=500, fanout=False))
 
     def test_pth_multilayer_option(self):
-        from netgen_eda.board.router import astar_route
+        from pcbc.board.router import astar_route
         state = make_state(width_mm=40, height_mm=20, layers=4)
         # pad traversant (drill) sur L1
         fp = {"w_mm": 2, "h_mm": 2, "pads": [
@@ -571,7 +571,7 @@ class TestOccupancyGridCap(unittest.TestCase):
     """La grille d'occupation Rust est plafonnee en nombre de cellules (anti-OOM)."""
 
     def test_occupancy_grid_clamped(self):
-        from netgen_eda.board.placement import occupancy_grid_mm, MAX_OCCUPANCY_CELLS
+        from pcbc.board.placement import occupancy_grid_mm, MAX_OCCUPANCY_CELLS
         board = {"width_mm": 100.226, "height_mm": 55.0, "grid_mm": 0.001}
         g = occupancy_grid_mm(board)
         nx = board["width_mm"] / g + 1
@@ -581,7 +581,7 @@ class TestOccupancyGridCap(unittest.TestCase):
 
     def test_prefill_grid_refuses_absurd_grid(self):
         import json as _json
-        from netgen_eda.board.router_rust import netgen_rust, HAS_RUST
+        from pcbc.board.router_rust import pcbc_rust, HAS_RUST
         if not HAS_RUST:
             self.skipTest("extension Rust requise")
         payload = _json.dumps({"width": 100.0, "height": 55.0, "grid": 0.0001,
@@ -589,7 +589,7 @@ class TestOccupancyGridCap(unittest.TestCase):
                                "npth_circles": [], "pad_circles": [], "keep_out": [],
                                "boxes": [], "refs": [], "board_uid": "t"})
         with self.assertRaises(Exception):
-            netgen_rust.prefill_grid(payload)
+            pcbc_rust.prefill_grid(payload)
 
 
 class TestRoutingScenarios(unittest.TestCase):
@@ -605,14 +605,14 @@ class TestRoutingScenarios(unittest.TestCase):
         return state
 
     def test_direct_link(self):
-        from netgen_eda.board import connect_net
+        from pcbc.board import connect_net
         state = self._two_pads()
         self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
         errs = [v for v in run_drc(state) if v.severity == "error"]
         self.assertFalse(errs, [str(v) for v in errs])
 
     def test_perpendicular_net_between(self):
-        from netgen_eda.board import connect_net
+        from pcbc.board import connect_net
         state = self._two_pads()
         # mur vertical au milieu sur top : SIG doit contourner
         state.route_net("BLK", segments=[{"from": [20, 2], "to": [20, 12], "layer": "top", "width_mm": 0.2}])
@@ -621,7 +621,7 @@ class TestRoutingScenarios(unittest.TestCase):
         self.assertFalse(errs, [str(v) for v in errs])
 
     def test_layer_jump_when_both_signal_layers_blocked(self):
-        from netgen_eda.board import connect_net
+        from pcbc.board import connect_net
         state = self._two_pads(layers=4)  # 4L : signaux L1/L4, via vers L2/L3
         # bloque L1 et L4 au milieu : SIG doit sauter de couche
         state.route_net("BLK", segments=[{"from": [20, 0], "to": [20, 20], "layer": "L1", "width_mm": 0.2},
@@ -633,7 +633,7 @@ class TestRoutingScenarios(unittest.TestCase):
         self.assertFalse(errs, [str(v) for v in errs])
 
     def test_s_shaped_board_4l(self):
-        from netgen_eda.board import connect_net
+        from pcbc.board import connect_net
         # PCB en S : barre haute (y2-8) + connecteur droit (x28-38, y8-14) + barre basse (y14-20)
         outline = [[2, 2], [38, 2], [38, 20], [2, 20], [2, 14], [28, 14], [28, 8], [2, 8]]
         state = make_state(width_mm=40, height_mm=22, layers=4)
@@ -651,7 +651,7 @@ class TestRoutingScenarios(unittest.TestCase):
     def test_s_shaped_diff_pair(self):
         # paire différentielle S+/S- : 2 pads de chaque côté d'un PCB en S,
         # la paire doit parcourir le S pour rejoindre l'autre côté (4L)
-        from netgen_eda.board.router import route_diff_pair
+        from pcbc.board.router import route_diff_pair
         outline = [[2, 2], [38, 2], [38, 20], [2, 20], [2, 14], [28, 14], [28, 8], [2, 8]]
         state = make_state(width_mm=40, height_mm=22, layers=4)
         state.set_outline(outline)
@@ -670,7 +670,7 @@ class TestRoutingScenarios(unittest.TestCase):
         # de demi-largeur) : 1 pad en haut à gauche, 1 en bas à droite, à largeur
         # 1x, 3x puis 5x la grille
         import math
-        from netgen_eda.board import connect_net
+        from pcbc.board import connect_net
         d = 3.0 / math.sqrt(2)
         outline = [[5 - d, 5 + d], [25 - d, 25 + d], [25 + d, 25 - d], [5 + d, 5 - d]]
         for mult in (1, 3, 5):
@@ -702,7 +702,7 @@ class TestRouterComplexity(unittest.TestCase):
         return state
 
     def _assert_clean(self, state, net="SIG"):
-        from netgen_eda.board import connect_net
+        from pcbc.board import connect_net
         self.assertTrue(connect_net(state, net, grid_mm=0.5))
         errs = [v for v in run_drc(state) if v.severity == "error" and v.rule != "same_net_clearance"]
         self.assertFalse(errs, [str(v) for v in errs])
@@ -730,7 +730,7 @@ class TestRouterComplexity(unittest.TestCase):
         for i in (1, 3, 5, 7):
             state.data["placement"]["R%d" % (i + 1)]["footprint"]["pads"][0]["net"] = "SIG"
         state.data["placement"]["R5"]["footprint"]["pads"][0]["net"] = "SIG"
-        from netgen_eda.board import connect_net
+        from pcbc.board import connect_net
         self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
 
     def test_crossing_nets_no_short(self):
@@ -743,7 +743,7 @@ class TestRouterComplexity(unittest.TestCase):
         state.place("R2", 35, 10, footprint=fp1)
         state.place("R3", 20, 4, footprint=fp2)
         state.place("R4", 20, 16, footprint=fp2)
-        from netgen_eda.board import connect_net
+        from pcbc.board import connect_net
         self.assertTrue(connect_net(state, "A", grid_mm=0.5))
         self.assertTrue(connect_net(state, "B", grid_mm=0.5))
         errs = [v for v in run_drc(state) if v.severity == "error"]
@@ -751,7 +751,7 @@ class TestRouterComplexity(unittest.TestCase):
 
     def test_ripup_and_reroute(self):
         state = self._two_pads()
-        from netgen_eda.board import connect_net
+        from pcbc.board import connect_net
         self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
         n0 = len(state.data["routing"]["nets"]["SIG"]["segments"])
         # rip-up : on efface SIG et on re-route par-dessus un mur BLK
@@ -762,8 +762,8 @@ class TestRouterComplexity(unittest.TestCase):
         self.assertFalse(errs, [str(v) for v in errs])
 
     def test_isolated_pad_in_keepout_fails_cleanly(self):
-        from netgen_eda.board import connect_net
-        from netgen_eda.board.router import ROUTE_STATS
+        from pcbc.board import connect_net
+        from pcbc.board.router import ROUTE_STATS
         state = self._two_pads()
         # keep-out circulaire autour du pad d'arrivée : aucun chemin possible
         state.data["constraints"]["keep_out"].append({"x0": 33, "y0": 8, "x1": 37, "y1": 12})
@@ -773,14 +773,14 @@ class TestRouterComplexity(unittest.TestCase):
 
     def test_detour_length_vs_straight(self):
         import math
-        from netgen_eda.board import connect_net
-        from netgen_eda.board.drc import net_length_mm
+        from pcbc.board import connect_net
+        from pcbc.board.drc import net_length_mm
         state = self._two_pads(width=60, height=30)
         # mur haut : oblige un détour par le bas
         state.route_net("BLK", segments=[{"from": [10, 0], "to": [10, 20], "layer": "top", "width_mm": 0.2},
                                         {"from": [50, 10], "to": [50, 30], "layer": "top", "width_mm": 0.2}])
         self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
-        pads = [p for ref, e in state.data["placement"].items() for p in __import__("netgen_eda.board.drc", fromlist=["_pad_positions"])._pad_positions(ref, e) if p["net"] == "SIG"]
+        pads = [p for ref, e in state.data["placement"].items() for p in __import__("pcbc.board.drc", fromlist=["_pad_positions"])._pad_positions(ref, e) if p["net"] == "SIG"]
         straight = math.hypot(pads[0]["x"] - pads[1]["x"], pads[0]["y"] - pads[1]["y"])
         routed = net_length_mm(state, "SIG")
         self.assertGreaterEqual(routed, straight - 1e-6)
@@ -794,7 +794,7 @@ class TestRouter(unittest.TestCase):
         return state
 
     def test_astar_straight(self):
-        from netgen_eda.board import astar_route
+        from pcbc.board import astar_route
         state = self._board()
         result = astar_route(state, (3.5, 9), (23.5, 9), net="IN", grid_mm=0.5)
         self.assertIsNotNone(result)
@@ -803,7 +803,7 @@ class TestRouter(unittest.TestCase):
     def test_astar_diagonal_single_segment(self):
         # 8 directions : une diagonale sur la grille produit UN segment,
         # pas un escalier d'un segment par cellule
-        from netgen_eda.board import astar_route
+        from pcbc.board import astar_route
         state = self._board()
         result = astar_route(state, (5.0, 5.0), (15.0, 15.0), net="IN", grid_mm=0.25)
         self.assertIsNotNone(result)
@@ -818,7 +818,7 @@ class TestRouter(unittest.TestCase):
         # mur vertical haut sur les 2 couches : aucune diagonale ne coupe le
         # coin du mur en traversant x=10 dans la zone du mur (y>=6), le chemin
         # passe dessous
-        from netgen_eda.board import astar_route
+        from pcbc.board import astar_route
         state = self._board()
         for lay in ("top", "bottom"):
             state.route_net(f"BLK_{lay}", segments=[{"from": [10, 8], "to": [10, 20], "layer": lay, "width_mm": 0.2}])
@@ -831,14 +831,14 @@ class TestRouter(unittest.TestCase):
                 self.assertLess(y_cross, 6.0, f"diagonale coupant le coin du mur: {s}")
 
     def test_astar_detours_around_partial_wall(self):
-        from netgen_eda.board import astar_route
+        from pcbc.board import astar_route
         state = self._board()
         state.route_net("BLK", segments=[{"from": [15, 5], "to": [15, 15], "layer": "top", "width_mm": 0.2}])
         result = astar_route(state, (3.5, 9), (23.5, 9), net="IN", grid_mm=0.5)
         self.assertIsNotNone(result)
 
     def test_astar_uses_via_when_top_blocked(self):
-        from netgen_eda.board import astar_route
+        from pcbc.board import astar_route
         state = self._board()
         state.route_net("BLK", segments=[{"from": [15, 0], "to": [15, 20], "layer": "top", "width_mm": 0.2}])
         result = astar_route(state, (3.5, 9), (23.5, 9), net="IN", grid_mm=0.5)
@@ -846,7 +846,7 @@ class TestRouter(unittest.TestCase):
         self.assertTrue(result["vias"])
 
     def test_astar_returns_none_when_fully_blocked(self):
-        from netgen_eda.board import astar_route
+        from pcbc.board import astar_route
         state = self._board()
         state.route_net("BLK", segments=[
             {"from": [15, 0], "to": [15, 20], "layer": "top", "width_mm": 0.2},
@@ -855,7 +855,7 @@ class TestRouter(unittest.TestCase):
         self.assertIsNone(astar_route(state, (3.5, 9), (23.5, 9), net="IN", grid_mm=0.5))
 
     def test_connect_net_makes_drc_connectivity_clean(self):
-        from netgen_eda.board import connect_net
+        from pcbc.board import connect_net
         state = self._board()
         self.assertTrue(connect_net(state, "IN", grid_mm=0.5))
         self.assertTrue(connect_net(state, "OUT", grid_mm=0.5))
@@ -863,7 +863,7 @@ class TestRouter(unittest.TestCase):
         self.assertFalse(any(v.rule == "net_connectivity" for v in violations))
 
     def test_connect_net_is_undoable(self):
-        from netgen_eda.board import connect_net
+        from pcbc.board import connect_net
         state = self._board()
         before = len(state.data["history"])
         connect_net(state, "IN", grid_mm=0.5)
@@ -885,7 +885,7 @@ def golden_state():
 
 class TestGerber(unittest.TestCase):
     def test_golden_files_match(self):
-        from netgen_eda.board import write_gerber
+        from pcbc.board import write_gerber
         with tempfile.TemporaryDirectory() as d:
             write_gerber(golden_state(), d, check=False)
             for name in ("F.Cu.gbr", "B.Cu.gbr", "Edge.Cuts.gbr"):
@@ -896,7 +896,7 @@ class TestGerber(unittest.TestCase):
                 self.assertEqual(produced, expected, f"Gerber {name} différent du golden")
 
     def test_export_is_deterministic(self):
-        from netgen_eda.board import write_gerber
+        from pcbc.board import write_gerber
         with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
             write_gerber(golden_state(), d1, check=False)
             write_gerber(golden_state(), d2, check=False)
@@ -905,7 +905,7 @@ class TestGerber(unittest.TestCase):
                     self.assertEqual(a.read(), b.read())
 
     def test_check_refuses_dirty_board(self):
-        from netgen_eda.board import write_gerber
+        from pcbc.board import write_gerber
         state = golden_state()
         state.place("C2", 5.5, 10, footprint=rlc_footprint())  # recouvrement
         with tempfile.TemporaryDirectory() as d:
@@ -913,7 +913,7 @@ class TestGerber(unittest.TestCase):
                 write_gerber(state, d, check=True)
 
     def test_bottom_layer_and_via_exported(self):
-        from netgen_eda.board import write_gerber
+        from pcbc.board import write_gerber
         state = golden_state()
         state.route_net("IN", segments=[
             {"from": [3.5, 9], "to": [12, 9], "layer": "top", "width_mm": 0.3},
@@ -988,7 +988,7 @@ class TestPlanesMCU(unittest.TestCase):
         self.assertFalse(any(v.rule == "plane_overlap" for v in run_drc(state)))
 
     def test_router_avoids_other_net_plane(self):
-        from netgen_eda.board import astar_route
+        from pcbc.board import astar_route
         state = self._board()
         # route un signal de (5,10) à (55,10) en top : doit passer sous les plans
         # (les plans top couvrent y>=20, la route reste en y<20 -> pas de via)
@@ -1037,9 +1037,9 @@ class TestPlanesUSBIsolation(unittest.TestCase):
 
 class TestAutoPlanes(unittest.TestCase):
     def test_auto_planes_from_schematic(self):
-        from netgen_eda import Component, IO, IOType, new_schematic
-        from netgen_eda.board import auto_planes
-        from netgen_eda.components.passives import Resistor
+        from pcbc import Component, IO, IOType, new_schematic
+        from pcbc.board import auto_planes
+        from pcbc.components.passives import Resistor
 
         class USBConn(Component):
             ref_prefix = "J"
@@ -1071,7 +1071,7 @@ class TestAutoPlanes(unittest.TestCase):
 
 class TestLengthMatching(unittest.TestCase):
     def test_length_match_violation_then_trombone_fixes(self):
-        from netgen_eda.board import add_trombone, net_length_mm
+        from pcbc.board import add_trombone, net_length_mm
         state = make_state(width_mm=40, height_mm=20, ipc_class="2")
         state.add_length_group("BUS", ["D0", "D1"], tolerance_mm=0.5)
         state.route_net("D0", segments=[{"from": [0, 5], "to": [10, 5], "layer": "top"}])
@@ -1095,12 +1095,12 @@ class TestLengthMatching(unittest.TestCase):
 
 class TestImpedance(unittest.TestCase):
     def test_width_for_impedance_roundtrip(self):
-        from netgen_eda.board import microstrip_impedance, width_for_impedance
+        from pcbc.board import microstrip_impedance, width_for_impedance
         w = width_for_impedance(50.0, h_mm=1.6, er=4.5, t_mm=0.035)
         self.assertAlmostEqual(microstrip_impedance(w, 1.6, 4.5, 0.035), 50.0, places=1)
 
     def test_impedance_rule_violation(self):
-        from netgen_eda.board import width_for_impedance
+        from pcbc.board import width_for_impedance
         state = make_state(width_mm=40, height_mm=20, ipc_class="2")
         state.data["board"]["stackup"] = {"er": 4.5, "h_mm": 1.6, "t_mm": 0.035}
         state.add_impedance_rule("USB diff", 90.0, "USB*", tolerance_pct=10.0)
@@ -1114,7 +1114,7 @@ class TestImpedance(unittest.TestCase):
 
 class TestRoutingKeepOutAndPreplace(unittest.TestCase):
     def test_routing_keep_out_blocks_traces_not_components(self):
-        from netgen_eda.board import astar_route
+        from pcbc.board import astar_route
         state = make_state(width_mm=30, height_mm=20, ipc_class="2")
         state.add_routing_keep_out(12, 5, 18, 20, reason="zone analogique isolée")
         state.place("U1", 15, 10, footprint=rlc_footprint())  # composant autorisé
@@ -1156,7 +1156,7 @@ class TestNetOptions(unittest.TestCase):
         self.assertTrue(any(r.get("kind") == "impedance" and r.get("net_a") == "USB_DP"
                             for r in state.data["rules"]["custom_rules"]))
         # class_rules reflète les options
-        from netgen_eda.board import class_rules
+        from pcbc.board import class_rules
         self.assertEqual(class_rules(state, "USB_DP")["trace_width_mm"], 0.25)
         self.assertEqual(class_rules(state, "USB_DP")["clearance_mm"], 0.5)
         # undoable
@@ -1193,8 +1193,8 @@ SAMPLE_KICAD_SYM = '''(kicad_symbol_lib (version 20231120)
 
 class TestRoutePriority(unittest.TestCase):
     def test_priority_orders_route_all(self):
-        from netgen_eda.board.project import BoardProject
-        from netgen_eda import new_schematic, Component, IO, IOType
+        from pcbc.board.project import BoardProject
+        from pcbc import new_schematic, Component, IO, IOType
 
         class U(Component):
             ref_prefix = "U"
@@ -1216,7 +1216,7 @@ class TestRoutePriority(unittest.TestCase):
         prj.priority("N_C", "N_A")
         self.assertEqual(prj.state.data["rules"]["route_priority"], ["N_C", "N_A"])
         order = []
-        from netgen_eda.board import router as _r
+        from pcbc.board import router as _r
         _orig = _r.connect_nets_batch
         _r.connect_nets_batch = lambda state, nets, **kw: (order.extend(nets), {n: True for n in nets})[1]
         try:
@@ -1230,7 +1230,7 @@ class TestRoutePriority(unittest.TestCase):
 class TestKicadLib(unittest.TestCase):
     def test_parse_and_load_footprint(self):
         import tempfile, os
-        from netgen_eda.board.kicad_lib import load_kicad_mod, load_kicad_sym_pins, footprint_for_component
+        from pcbc.board.kicad_lib import load_kicad_mod, load_kicad_sym_pins, footprint_for_component
         with tempfile.TemporaryDirectory() as d:
             mod = os.path.join(d, "R_0603_1608Metric.kicad_mod")
             sym = os.path.join(d, "device.kicad_sym")
@@ -1247,16 +1247,16 @@ class TestKicadLib(unittest.TestCase):
             self.assertEqual(fp2["pads"][0]["net"], "SIG_IN")
 
     def test_missing_footprint_raises(self):
-        from netgen_eda.board.kicad_lib import kicad_footprint
+        from pcbc.board.kicad_lib import kicad_footprint
         with self.assertRaises(FileNotFoundError):
             kicad_footprint("/nonexistent", "Nope")
 
 
 class TestPlaneStrategy(unittest.TestCase):
     def test_strategy_4l(self):
-        from netgen_eda.board import BoardState
-        from netgen_eda.board.planes import apply_plane_strategy
-        from netgen_eda import new_schematic, Component, IO, IOType
+        from pcbc.board import BoardState
+        from pcbc.board.planes import apply_plane_strategy
+        from pcbc import new_schematic, Component, IO, IOType
 
         class Reg(Component):
             ref_prefix = "U"
@@ -1283,9 +1283,9 @@ class TestPlaneStrategy(unittest.TestCase):
         self.assertEqual(run_drc(state), [])
 
     def test_strategy_2l_splits_power_regions(self):
-        from netgen_eda.board import BoardState
-        from netgen_eda.board.planes import apply_plane_strategy
-        from netgen_eda import new_schematic, Component, IO, IOType
+        from pcbc.board import BoardState
+        from pcbc.board.planes import apply_plane_strategy
+        from pcbc import new_schematic, Component, IO, IOType
 
         class Reg2(Component):
             ref_prefix = "U"
@@ -1313,8 +1313,8 @@ class TestPlaneStrategy(unittest.TestCase):
 
 class TestDiffPair(unittest.TestCase):
     def test_diff_pair_declaration_routing_and_drc(self):
-        from netgen_eda.board.drc import run_drc
-        from netgen_eda.board.router import route_diff_pair, connect_net
+        from pcbc.board.drc import run_drc
+        from pcbc.board.router import route_diff_pair, connect_net
         state = make_state(width_mm=60, height_mm=40)
         state.place("U1", 10, 20, footprint={"w_mm": 4, "h_mm": 4,
                    "pads": [{"name": "DP", "net": "USB_DP", "x": 2, "y": -2, "size_mm": 0.6},
@@ -1356,9 +1356,9 @@ class TestDiffPair(unittest.TestCase):
         self.assertTrue(any(x.rule == "diff_pair_width" for x in v))
 
     def test_route_all_handles_diff_pairs(self):
-        from netgen_eda.board.project import BoardProject
-        from netgen_eda.board.drc import run_drc, net_length_mm
-        from netgen_eda import new_schematic, Component, IO, IOType
+        from pcbc.board.project import BoardProject
+        from pcbc.board.drc import run_drc, net_length_mm
+        from pcbc import new_schematic, Component, IO, IOType
 
         class U(Component):
             ref_prefix = "U"
@@ -1385,9 +1385,9 @@ class TestDiffPair(unittest.TestCase):
         self.assertLessEqual(skew, 0.5 + 1e-9)
 
     def test_route_all_length_matches_groups_and_impedance_sets_width(self):
-        from netgen_eda.board.project import BoardProject
-        from netgen_eda.board.drc import run_drc, net_length_mm
-        from netgen_eda import new_schematic, Component, IO, IOType
+        from pcbc.board.project import BoardProject
+        from pcbc.board.drc import run_drc, net_length_mm
+        from pcbc import new_schematic, Component, IO, IOType
 
         class U(Component):
             ref_prefix = "U"
@@ -1410,7 +1410,7 @@ class TestDiffPair(unittest.TestCase):
         # largeur auto calculee pour Z0=50 : PAS de snap grille (2N+1) quand une
         # regle d'impedance s'applique — la largeur est imposee par Z0
         w = prj.state.data["rules"]["net_options"]["N2"]["width_mm"]
-        from netgen_eda.board.impedance import width_for_impedance, stackup_of
+        from pcbc.board.impedance import width_for_impedance, stackup_of
         st = stackup_of(prj.state)
         self.assertAlmostEqual(w, width_for_impedance(50.0, st["h_mm"], st["er"], st["t_mm"]), places=6)
         self.assertAlmostEqual(w, 2.973, places=2)  # largeur Z0 exacte, non snappee
@@ -1427,8 +1427,8 @@ class TestDiffPair(unittest.TestCase):
 
 class TestViaTypes(unittest.TestCase):
     def test_via_types_and_antipads(self):
-        from netgen_eda.board import BoardState
-        from netgen_eda.board.planes import apply_plane_strategy
+        from pcbc.board import BoardState
+        from pcbc.board.planes import apply_plane_strategy
         state = make_state(width_mm=40, height_mm=30)
         state.data["board"]["layers"] = 4
         state.data["board"]["signal_layers"] = ["L1", "L4"]
@@ -1443,7 +1443,7 @@ class TestViaTypes(unittest.TestCase):
         self.assertGreaterEqual(antipads[0]["r"], 0.4 / 2 + 0.5 - 1e-9)
         # si on supprime l'anti-pad du plan, le DRC doit le détecter (erreur)
         state.data["planes"]["AGND"]["antipads"].clear()
-        from netgen_eda.board import drc as drc_mod
+        from pcbc.board import drc as drc_mod
         orig = drc_mod.sync_plane_antipads
         drc_mod.sync_plane_antipads = lambda s: None  # état trafiqué à la main
         try:
@@ -1464,7 +1464,7 @@ class TestViaTypes(unittest.TestCase):
 
 class TestOutlineAndNPTH(unittest.TestCase):
     def test_default_outline_is_rectangle(self):
-        from netgen_eda.board.geometry import outline_polygon
+        from pcbc.board.geometry import outline_polygon
         state = make_state(width_mm=40, height_mm=30)
         self.assertEqual(outline_polygon(state.data["board"]),
                          [(0.0, 0.0), (40.0, 0.0), (40.0, 30.0), (0.0, 30.0)])
@@ -1546,7 +1546,7 @@ class TestOutlineAndNPTH(unittest.TestCase):
             state.set_outline([[0, 0], [1, 1]])
 
     def test_gerber_polygon_outline_and_drill(self):
-        from netgen_eda.board import write_gerber
+        from pcbc.board import write_gerber
         state = make_state(width_mm=50, height_mm=50)
         state.set_outline([[0, 0], [50, 0], [50, 30], [30, 30], [30, 50], [0, 50]])
         state.add_npth(10, 10, diameter_mm=3.2)
@@ -1572,7 +1572,7 @@ class TestOutlineAndNPTH(unittest.TestCase):
             self.assertIn("X20.0000Y5.0000", drill)
 
     def test_gerber_default_rectangle_unchanged(self):
-        from netgen_eda.board import write_gerber
+        from pcbc.board import write_gerber
         with tempfile.TemporaryDirectory() as d:
             write_gerber(golden_state(), d, check=False)
             with open(os.path.join(d, "Edge.Cuts.gbr"), encoding="utf-8") as f:
@@ -1581,7 +1581,7 @@ class TestOutlineAndNPTH(unittest.TestCase):
                 self.assertEqual(produced, f.read())
 
     def test_render_svg_polygon_and_npth(self):
-        from netgen_eda.board import render_svg
+        from pcbc.board import render_svg
         state = make_state(width_mm=50, height_mm=50)
         state.set_outline([[0, 0], [50, 0], [50, 30], [30, 30], [30, 50], [0, 50]])
         state.add_npth(10, 10, diameter_mm=3.2)
@@ -1595,7 +1595,7 @@ class TestOutlineAndNPTH(unittest.TestCase):
         self.assertIn("rotate(90.0", svg)
 
     def test_router_avoids_npth(self):
-        from netgen_eda.board import connect_net
+        from pcbc.board import connect_net
         state = make_state(width_mm=40, height_mm=20)
         state.add_npth(20, 10, diameter_mm=6.0)
         state.place("R1", 5, 10, footprint={"w_mm": 2, "h_mm": 1,
@@ -1611,7 +1611,7 @@ class TestOutlineAndNPTH(unittest.TestCase):
 
 class TestExoticExtensions(unittest.TestCase):
     def test_arc_outline_drc_and_gerber(self):
-        from netgen_eda.board import write_gerber
+        from pcbc.board import write_gerber
         state = make_state(width_mm=40, height_mm=40)
         # coin supérieur gauche en quart de cercle concave (encoche), centre (0,0) r=20
         state.set_outline([[20, 0], [40, 0], [40, 40], [0, 40], [0, 20],
@@ -1642,7 +1642,7 @@ class TestExoticExtensions(unittest.TestCase):
         self.assertEqual(len(state.data["board"]["cutouts"]), 1)
 
     def test_cutout_in_edge_cuts(self):
-        from netgen_eda.board import write_gerber
+        from pcbc.board import write_gerber
         state = make_state(width_mm=50, height_mm=50)
         state.add_cutout([[20, 20], [30, 20], [30, 30], [20, 30]])
         with tempfile.TemporaryDirectory() as d:
@@ -1652,7 +1652,7 @@ class TestExoticExtensions(unittest.TestCase):
         self.assertEqual(edge.count("D02*"), 2)  # contour + découpe
 
     def test_npth_flashed_in_edge_cuts(self):
-        from netgen_eda.board import write_gerber
+        from pcbc.board import write_gerber
         state = make_state(width_mm=50, height_mm=50)
         state.add_npth(10, 10, diameter_mm=3.2)
         state.add_npth_slot(30, 30, width_mm=2.0, length_mm=8.0, angle=0)
@@ -1665,7 +1665,7 @@ class TestExoticExtensions(unittest.TestCase):
 
     def test_ipc2581_export(self):
         import xml.etree.ElementTree as ET
-        from netgen_eda.board import write_ipc2581
+        from pcbc.board import write_ipc2581
         state = make_state(width_mm=50, height_mm=50)
         state.set_outline([[0, 0], [50, 0], [50, 30], {"arc": {"to": [30, 50], "center": [40, 40], "clockwise": True}}, [0, 50]])
         state.add_cutout([[40, 5], [45, 5], [45, 10], [40, 10]])
@@ -1697,7 +1697,7 @@ class TestExoticExtensions(unittest.TestCase):
         self.assertEqual(len(traces), 1)
 
     def test_router_avoids_cutout(self):
-        from netgen_eda.board import connect_net
+        from pcbc.board import connect_net
         state = make_state(width_mm=40, height_mm=20)
         state.add_cutout([[18, 4], [22, 4], [22, 16], [18, 16]])
         fp = {"w_mm": 2, "h_mm": 1,
@@ -1712,7 +1712,7 @@ class TestExoticExtensions(unittest.TestCase):
 
 class TestFootprintDSL(unittest.TestCase):
     def test_builder_chainable_and_dict(self):
-        from netgen_eda.board import Footprint, footprint
+        from pcbc.board import Footprint, footprint
         fp = footprint(4.0, 2.0).pad("1", net="SIG", x=-2, y=0, size_mm=1.0) \
                                .pad("2", net="GND", x=2, y=0, shape="rect", w_mm=1.6, h_mm=0.8)
         self.assertIsInstance(fp, Footprint)
@@ -1728,7 +1728,7 @@ class TestFootprintDSL(unittest.TestCase):
             footprint(2, 2).pad("1", shape="rect", w_mm=1)
 
     def test_place_accepts_footprint_object(self):
-        from netgen_eda.board import footprint
+        from pcbc.board import footprint
         state = make_state()
         fp = footprint(4, 2).pad("1", x=-2, size_mm=1.0).pad("2", x=2, size_mm=1.0)
         state.place("R1", 10, 10, footprint=fp)
@@ -1739,7 +1739,7 @@ class TestFootprintDSL(unittest.TestCase):
         self.assertNotIn("R1", state.data["placement"])
 
     def test_rect_pad_in_gerber(self):
-        from netgen_eda.board import footprint, write_gerber
+        from pcbc.board import footprint, write_gerber
         state = make_state(width_mm=30, height_mm=20)
         fp = footprint(4, 2).pad("1", net="A", x=-2, size_mm=1.0) \
                            .pad("2", net="B", x=2, shape="rect", w_mm=1.6, h_mm=0.8)
@@ -1754,7 +1754,7 @@ class TestFootprintDSL(unittest.TestCase):
 
 class TestKicadWrite(unittest.TestCase):
     def _lib(self):
-        from netgen_eda.board import lib, footprint
+        from pcbc.board import lib, footprint
         l = lib("mylib")
         l.add("Resistor0603", ref="R", value="Resistor",
               footprint="Resistor_SMD:R_0603_1608Metric",
@@ -1767,8 +1767,8 @@ class TestKicadWrite(unittest.TestCase):
         return l
 
     def test_sym_structure_kicad8(self):
-        from netgen_eda.board.kicad_write import write_kicad_sym
-        from netgen_eda.board.kicad_lib import parse_sexpr, _find_all, _find
+        from pcbc.board.kicad_write import write_kicad_sym
+        from pcbc.board.kicad_lib import parse_sexpr, _find_all, _find
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "mylib.kicad_sym")
             write_kicad_sym(self._lib().symbols, path)
@@ -1796,7 +1796,7 @@ class TestKicadWrite(unittest.TestCase):
         self.assertIsNotNone(_find(unit, "rectangle"))  # unité graphique
 
     def test_roundtrip_with_kcadlib(self):
-        from netgen_eda.board import kcadlib
+        from pcbc.board import kcadlib
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "mylib.kicad_sym")
             self._lib().save(path)
@@ -1810,9 +1810,9 @@ class TestKicadWrite(unittest.TestCase):
             self.assertEqual(J.footprint, "mylib:MyConn")
 
     def test_kicad_mod_structure_and_roundtrip(self):
-        from netgen_eda.board.kicad_write import write_kicad_mod
-        from netgen_eda.board.kicad_lib import parse_sexpr, load_kicad_mod, _find_all, _find
-        from netgen_eda.board import footprint
+        from pcbc.board.kicad_write import write_kicad_mod
+        from pcbc.board.kicad_lib import parse_sexpr, load_kicad_mod, _find_all, _find
+        from pcbc.board import footprint
         fp = footprint(8, 8).pad("1", x=0, y=-3, size_mm=1.6, drill_mm=1.0) \
                           .pad("2", x=0, y=0, shape="rect", w_mm=2.0, h_mm=1.0)
         with tempfile.TemporaryDirectory() as d:
@@ -1831,7 +1831,7 @@ class TestKicadWrite(unittest.TestCase):
         self.assertEqual(len(loaded["pads"]), 2)
 
     def test_tht_pad_drill_in_drill_file(self):
-        from netgen_eda.board import lib, footprint, write_gerber
+        from pcbc.board import lib, footprint, write_gerber
         state = make_state(width_mm=30, height_mm=20)
         fp = footprint(8, 4).pad("1", x=-2, size_mm=1.6, drill_mm=1.0).pad("2", x=2, size_mm=1.6, drill_mm=1.0)
         state.place("J1", 15, 10, footprint=fp)
@@ -1845,7 +1845,7 @@ class TestKicadWrite(unittest.TestCase):
 
 class TestTraceReport(unittest.TestCase):
     def test_trace_report_fields_and_clearance(self):
-        from netgen_eda.board import trace_report
+        from pcbc.board import trace_report
         state = make_state(width_mm=40, height_mm=20)
         state.route_net("A", segments=[{"from": [0, 5], "to": [10, 5], "layer": "top", "width_mm": 0.4}])
         state.route_net("B", segments=[{"from": [0, 7], "to": [10, 7], "layer": "top", "width_mm": 0.2}])
@@ -1866,7 +1866,7 @@ class TestTraceReport(unittest.TestCase):
 
 class TestKicadPcbAndView(unittest.TestCase):
     def _state(self):
-        from netgen_eda.board import footprint
+        from pcbc.board import footprint
         state = make_state(width_mm=50, height_mm=50)
         state.set_outline([[10, 0], [50, 0], [50, 30], [30, 30], [30, 50], [0, 50], [0, 10],
                            {"arc": {"to": [10, 0], "center": [0, 0], "clockwise": True}}])
@@ -1881,8 +1881,8 @@ class TestKicadPcbAndView(unittest.TestCase):
         return state
 
     def test_kicad_pcb_structure(self):
-        from netgen_eda.board import write_kicad_pcb
-        from netgen_eda.board.kicad_lib import parse_sexpr, _find_all, _find
+        from pcbc.board import write_kicad_pcb
+        from pcbc.board.kicad_lib import parse_sexpr, _find_all, _find
         state = self._state()
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "board.kicad_pcb")
@@ -1920,7 +1920,7 @@ class TestKicadPcbAndView(unittest.TestCase):
         self.assertIsNotNone(_find_all(tree, "gr_circle"))  # NPTH
 
     def test_gerbview_command(self):
-        from netgen_eda.board import gerbview_command, view, write_gerber
+        from pcbc.board import gerbview_command, view, write_gerber
         state = make_state(width_mm=20, height_mm=10)
         with tempfile.TemporaryDirectory() as d:
             write_gerber(state, d, check=False)
@@ -1939,7 +1939,7 @@ class TestKicadPcbAndView(unittest.TestCase):
 
 class TestPlaneStrategyMultiLayer(unittest.TestCase):
     def _state_with_rails(self, n=60):
-        from netgen_eda.board import BoardState
+        from pcbc.board import BoardState
         state = BoardState()
         state.set_board(n, 40, layers=2, ipc_class="2")
         state.add_plane("main", "GND", layer="bottom")
@@ -1952,16 +1952,16 @@ class TestPlaneStrategyMultiLayer(unittest.TestCase):
         return state
 
     def test_layer_order_6l_8l(self):
-        from netgen_eda.board.drc import layer_order
-        from netgen_eda.board import BoardState
+        from pcbc.board.drc import layer_order
+        from pcbc.board import BoardState
         s6 = BoardState(); s6.set_board(60, 40, layers=6)
         self.assertEqual(layer_order(s6), ["L1", "L2", "L3", "L4", "L5", "L6"])
         s8 = BoardState(); s8.set_board(60, 40, layers=8)
         self.assertEqual(layer_order(s8)[-1], "L8")
 
     def test_strategy_6l(self):
-        from netgen_eda.board.planes import apply_plane_strategy
-        from netgen_eda.board import run_drc
+        from pcbc.board.planes import apply_plane_strategy
+        from pcbc.board import run_drc
         state = self._state_with_rails()
         apply_plane_strategy(state, stackup="6L")
         for k in ("main", "vdd", "vdda"):  # plans placeholder (rails) -> retirés
@@ -1976,8 +1976,8 @@ class TestPlaneStrategyMultiLayer(unittest.TestCase):
         self.assertFalse(any(v.rule == "plane_overlap" for v in run_drc(state)))
 
     def test_strategy_8l(self):
-        from netgen_eda.board.planes import apply_plane_strategy
-        from netgen_eda.board import run_drc
+        from pcbc.board.planes import apply_plane_strategy
+        from pcbc.board import run_drc
         state = self._state_with_rails()
         apply_plane_strategy(state, stackup="8L")
         for k in ("main", "vdd", "vdda"):
@@ -1992,9 +1992,9 @@ class TestPlaneStrategyMultiLayer(unittest.TestCase):
         self.assertFalse(any(v.rule == "plane_overlap" for v in run_drc(state)))
 
     def test_6l_pcb_export_inner_layers(self):
-        from netgen_eda.board.planes import apply_plane_strategy
-        from netgen_eda.board import write_kicad_pcb
-        from netgen_eda.board.kicad_lib import parse_sexpr, _find, _find_all
+        from pcbc.board.planes import apply_plane_strategy
+        from pcbc.board import write_kicad_pcb
+        from pcbc.board.kicad_lib import parse_sexpr, _find, _find_all
         state = self._state_with_rails()
         apply_plane_strategy(state, stackup="6L")
         with tempfile.TemporaryDirectory() as d:
@@ -2008,7 +2008,7 @@ class TestPlaneStrategyMultiLayer(unittest.TestCase):
 
 class TestTraceCurrent(unittest.TestCase):
     def test_width_for_current_amps(self):
-        from netgen_eda.board import width_for_current_amps
+        from pcbc.board import width_for_current_amps
         w1 = width_for_current_amps(1.0)
         w5 = width_for_current_amps(5.0)
         self.assertGreater(w5, w1)          # monotone en courant
@@ -2021,7 +2021,7 @@ class TestTraceCurrent(unittest.TestCase):
         state = make_state(width_mm=40, height_mm=20)
         state.net_options("VIN", current_a=3.0)
         self.assertEqual(state.data["rules"]["net_options"]["VIN"]["current_a"], 3.0)
-        from netgen_eda.board import width_for_current_amps
+        from pcbc.board import width_for_current_amps
         w_req = width_for_current_amps(3.0)
         # piste trop étroite -> violation trace_ampacity
         state.route_net("VIN", segments=[{"from": [0, 5], "to": [10, 5], "layer": "top",
@@ -2043,7 +2043,7 @@ class TestTraceCurrent(unittest.TestCase):
             state2.net_options("X", current_a=-1)
 
     def test_inner_layer_needs_more_width(self):
-        from netgen_eda.board import width_for_current_amps
+        from pcbc.board import width_for_current_amps
         state = make_state(width_mm=40, height_mm=20)
         state.data["board"]["layers"] = 4
         state.net_options("PWR", current_a=2.0)
@@ -2058,7 +2058,7 @@ class TestTraceCurrent(unittest.TestCase):
 
 class TestVoltageIsolation(unittest.TestCase):
     def test_clearance_for_voltage(self):
-        from netgen_eda.board import clearance_for_voltage
+        from pcbc.board import clearance_for_voltage
         self.assertAlmostEqual(clearance_for_voltage(0), 0.13, places=6)
         self.assertGreater(clearance_for_voltage(230), clearance_for_voltage(12))
         self.assertGreater(clearance_for_voltage(500), clearance_for_voltage(100))
@@ -2073,7 +2073,7 @@ class TestVoltageIsolation(unittest.TestCase):
         state = make_state(width_mm=60, height_mm=20)
         state.net_options("HV", voltage_v=230.0)
         state.net_options("LV", voltage_v=5.0)
-        req = __import__("netgen_eda.board", fromlist=["clearance_for_voltage"]).clearance_for_voltage(225.0)
+        req = __import__("pcbc.board", fromlist=["clearance_for_voltage"]).clearance_for_voltage(225.0)
         state.route_net("HV", segments=[{"from": [0, 5], "to": [20, 5], "layer": "top", "width_mm": 0.3}])
         state.route_net("LV", segments=[{"from": [0, 5 + req - 0.1], "to": [20, 5 + req - 0.1], "layer": "top", "width_mm": 0.3}])
         v = run_drc(state)
@@ -2087,7 +2087,7 @@ class TestVoltageIsolation(unittest.TestCase):
         self.assertFalse(any(x.rule == "voltage_clearance" for x in v2))
 
     def test_ambient_pressure_option_worsens_isolation(self):
-        from netgen_eda.board import clearance_for_voltage
+        from pcbc.board import clearance_for_voltage
         state = make_state(width_mm=60, height_mm=20, ambient_pressure_hpa=600) if False else make_state(width_mm=60, height_mm=20)
         state.data["board"]["ambient_pressure_hpa"] = 600.0  # altitude ~4000 m
         state.net_options("HV", voltage_v=230.0)
@@ -2103,7 +2103,7 @@ class TestVoltageIsolation(unittest.TestCase):
 
 class TestIPCStandards(unittest.TestCase):
     def test_ipc9592_hv_and_creepage(self):
-        from netgen_eda.board import clearance_for_voltage, creepage_for_voltage
+        from pcbc.board import clearance_for_voltage, creepage_for_voltage
         # >500 V : 2.5 mm/kV au niveau de la mer
         self.assertAlmostEqual(clearance_for_voltage(1000.0), 2.5, places=6)
         # altitude : exposant 1.0 (rigidité de l'air) -> x2 à ~500 hPa
@@ -2131,7 +2131,7 @@ class TestIPCStandards(unittest.TestCase):
         self.assertTrue(any(x.rule == "aspect_ratio" for x in v3))
 
     def test_ipc7351_land_patterns(self):
-        from netgen_eda.board import land_pattern, land_pattern_2pin
+        from pcbc.board import land_pattern, land_pattern_2pin
         fp = land_pattern("0603", nets=["A", "B"])
         d = fp.to_dict()
         self.assertEqual(len(d["pads"]), 2)
@@ -2149,7 +2149,7 @@ class TestIPCStandards(unittest.TestCase):
         self.assertEqual(len(fp2.to_dict()["pads"]), 2)
 
     def test_land_pattern_in_gerber(self):
-        from netgen_eda.board import land_pattern, write_gerber
+        from pcbc.board import land_pattern, write_gerber
         state = make_state(width_mm=30, height_mm=20)
         state.place("R1", 15, 10, footprint=land_pattern("0603", nets=["A", "B"]))
         with tempfile.TemporaryDirectory() as d:
@@ -2160,7 +2160,7 @@ class TestIPCStandards(unittest.TestCase):
 
 class TestIPCIsolationFull(unittest.TestCase):
     def test_internal_clearance_no_pressure_derating(self):
-        from netgen_eda.board import clearance_for_voltage
+        from pcbc.board import clearance_for_voltage
         # interne : ~2x plus faible que externe
         self.assertLess(clearance_for_voltage(230, internal=True),
                         clearance_for_voltage(230, internal=False))
@@ -2172,7 +2172,7 @@ class TestIPCIsolationFull(unittest.TestCase):
                            clearance_for_voltage(230, pressure_hpa=1013.25, internal=False))
 
     def test_voltage_clearance_internal_layer(self):
-        from netgen_eda.board import clearance_for_voltage
+        from pcbc.board import clearance_for_voltage
         state = make_state(width_mm=60, height_mm=30)
         state.data["board"]["layers"] = 4
         state.net_options("HV", voltage_v=230.0)
@@ -2216,7 +2216,7 @@ class TestIPCIsolationFull(unittest.TestCase):
         self.assertFalse(any(x.rule == "dielectric_withstand" for x in v2))
 
     def test_ipc_compliance_report(self):
-        from netgen_eda.board import ipc_compliance_report
+        from pcbc.board import ipc_compliance_report
         state = make_state(width_mm=40, height_mm=20)
         rep = ipc_compliance_report(state)
         self.assertTrue(rep["compliant"])
@@ -2233,7 +2233,7 @@ class TestIPCIsolationFull(unittest.TestCase):
 
 class TestFabPackage(unittest.TestCase):
     def _state(self):
-        from netgen_eda.board import footprint
+        from pcbc.board import footprint
         state = make_state(width_mm=40, height_mm=20)
         fp = footprint(4, 2).pad("1", net="SIG", x=-2, size_mm=1.0) \
                              .pad("2", net="GND", x=2, size_mm=1.6, drill_mm=1.0)
@@ -2243,7 +2243,7 @@ class TestFabPackage(unittest.TestCase):
         return state
 
     def test_fab_package_files(self):
-        from netgen_eda.board import fab_package
+        from pcbc.board import fab_package
         state = self._state()
         with tempfile.TemporaryDirectory() as d:
             files = fab_package(state, d)
@@ -2264,7 +2264,7 @@ class TestFabPackage(unittest.TestCase):
             self.assertIn("top", pnp)
 
     def test_pnp_csv(self):
-        from netgen_eda.board import write_pnp_csv
+        from pcbc.board import write_pnp_csv
         state = self._state()
         content = write_pnp_csv(state, None)
         self.assertIn("Ref;Value;Footprint;X_mm;Y_mm;Rot;Side", content)
@@ -2273,7 +2273,7 @@ class TestFabPackage(unittest.TestCase):
 
 class TestMaskSilkPasteOptions(unittest.TestCase):
     def _state(self):
-        from netgen_eda.board import footprint
+        from pcbc.board import footprint
         state = make_state(width_mm=40, height_mm=20, mask_swell_mm=0.2, paste_shrink_pct=10.0)
         fp = footprint(4, 2).pad("1", net="SIG", x=-2, size_mm=1.0) \
                              .pad("2", net="TP", x=2, size_mm=1.6, mask=False)
@@ -2294,7 +2294,7 @@ class TestMaskSilkPasteOptions(unittest.TestCase):
         self.assertEqual(state.data["constraints"]["paste_keep_out"], [])
 
     def test_mask_gerber_swell_exposed_openings_keepout(self):
-        from netgen_eda.board.fab import _mask_gerber
+        from pcbc.board.fab import _mask_gerber
         state = self._state()
         mask = _mask_gerber(state, "top")
         self.assertIn("C,1.400000", mask)   # pad 1.0 + 2*0.2
@@ -2303,7 +2303,7 @@ class TestMaskSilkPasteOptions(unittest.TestCase):
         self.assertIn("%LPC*%", mask)        # mask_keepout en clear
 
     def test_paste_shrink_and_keepout(self):
-        from netgen_eda.board.fab import _paste_gerber
+        from pcbc.board.fab import _paste_gerber
         state = self._state()
         paste = _paste_gerber(state, "top")
         self.assertIn("C,0.900000", paste)   # 1.0 * 0.9 (shrink 10%)
@@ -2311,7 +2311,7 @@ class TestMaskSilkPasteOptions(unittest.TestCase):
         self.assertIn("%LPC*%", paste)       # paste_keepout
 
     def test_silk_gerber_text_and_rect(self):
-        from netgen_eda.board.fab import _silkscreen_gerber
+        from pcbc.board.fab import _silkscreen_gerber
         state = self._state()
         silk = _silkscreen_gerber(state, "top")
         self.assertIn("G04 REV A*", silk)
@@ -2319,7 +2319,7 @@ class TestMaskSilkPasteOptions(unittest.TestCase):
 
     def test_silk_on_pad_warning(self):
         state = make_state(width_mm=40, height_mm=20)
-        from netgen_eda.board import footprint
+        from pcbc.board import footprint
         state.place("R1", 10, 10, footprint=footprint(4, 2).pad("1", net="A", x=-2, size_mm=1.0))
         state.add_silk_text("X", 7.5, 9.5, size=2.0)  # boîte (7.5,9.5)-(8.7,11.5) chevauche le pad (8,10)
         v = run_drc(state)
@@ -2337,7 +2337,7 @@ SVG_DEMO = '''<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm"
 
 class TestSvgLogo(unittest.TestCase):
     def test_parse_subset_and_warnings(self):
-        from netgen_eda.board.logo import svg_to_polygons
+        from pcbc.board.logo import svg_to_polygons
         polys, warnings = svg_to_polygons(SVG_DEMO)
         self.assertEqual(len(polys), 3)          # rect + path + cercle
         self.assertTrue(any("<text>" in w for w in warnings))
@@ -2349,13 +2349,13 @@ class TestSvgLogo(unittest.TestCase):
         self.assertAlmostEqual(ys[-1], 9.0)
 
     def test_width_mm_scaling(self):
-        from netgen_eda.board.logo import svg_to_polygons
+        from pcbc.board.logo import svg_to_polygons
         polys, _ = svg_to_polygons(SVG_DEMO, width_mm=40)
         xs = [pt[0] for p in polys for pt in p]
         self.assertAlmostEqual(max(xs) - min(xs), 34.0)  # (18-1) * 2
 
     def test_add_logo_gerber_and_undo(self):
-        from netgen_eda.board.fab import _silkscreen_gerber
+        from pcbc.board.fab import _silkscreen_gerber
         state = make_state(width_mm=60, height_mm=40)
         entry, warnings = state.add_logo(SVG_DEMO, 5, 5, width_mm=20)
         self.assertEqual(len(state.data["board"]["silk"]), 1)
@@ -2366,7 +2366,7 @@ class TestSvgLogo(unittest.TestCase):
         self.assertEqual(state.data["board"]["silk"], [])
 
     def test_logo_on_pad_warning_precise(self):
-        from netgen_eda.board import footprint
+        from pcbc.board import footprint
         state = make_state(width_mm=60, height_mm=40)
         state.place("R1", 10, 10, footprint=footprint(4, 2).pad("1", net="A", x=-2, size_mm=1.0))
         # triangle dont la bbox chevauche le pad mais pas le polygone lui-même
@@ -2411,7 +2411,7 @@ class TestPadGridAlignment(unittest.TestCase):
 
 class TestGridFromComponentGcd(unittest.TestCase):
     def test_grid_is_gcd_of_pad_offsets_and_divisor_override(self):
-        from netgen_eda.board.placement import compute_grid_from_pitches, prefill_grid
+        from pcbc.board.placement import compute_grid_from_pitches, prefill_grid
         state = make_state(width_mm=30, height_mm=20)
         fp = {"w_mm": 4, "h_mm": 2, "pads": [
             {"net": "A", "x": -0.5, "y": 0, "size_mm": 0.4},
@@ -2439,7 +2439,7 @@ class TestTraceWidthGrid(unittest.TestCase):
     def test_trace_width_must_be_multiple_of_grid(self):
         state = make_state(width_mm=30, height_mm=20)
         state.data["board"]["grid_mm"] = 0.1
-        from netgen_eda.board.drc import run_drc, ipc_rules
+        from pcbc.board.drc import run_drc, ipc_rules
         # pas de net routé -> rien à vérifier
         self.assertEqual([v for v in run_drc(state) if v.rule == "trace_width_grid"], [])
         # largeur posée non multiple de la grille -> no-go
@@ -2454,20 +2454,20 @@ class TestGoldenGrid25um(unittest.TestCase):
     (floor->ceil à la peinture, 2N+1 garanti), largeur de piste au ceil + impair."""
 
     def test_operator_grid_25um(self):
-        from netgen_eda.board.geometry import board_grid_mm
+        from pcbc.board.geometry import board_grid_mm
         self.assertEqual(board_grid_mm({}), 0.05)               # placeholder par défaut
         self.assertEqual(board_grid_mm({"grid_mm": 0.025}), 0.025)  # grille fixe 25 um (opérateur)
 
     def test_snap_width_ceil_odd(self):
-        from netgen_eda.board.geometry import snap_width_2n1
+        from pcbc.board.geometry import snap_width_2n1
         self.assertAlmostEqual(snap_width_2n1(0.2, 0.025), 0.225)   # ceil(8)=8 pair -> 9 (2N+1)
         self.assertAlmostEqual(snap_width_2n1(2.973, 0.05), 3.05)   # ceil(59.46)=60 -> 61
         self.assertAlmostEqual(snap_width_2n1(0.2, 0.05, 0.21), 0.25)  # jamais sous le min
 
     def test_pad_offset_snapped_ceil_and_painted_floor_ceil(self):
         import math
-        from netgen_eda.board.geometry import snap_pad_offset_ceil
-        from netgen_eda.board import BoardState, run_drc
+        from pcbc.board.geometry import snap_pad_offset_ceil
+        from pcbc.board import BoardState, run_drc
         g = 0.025
         # offset 0,635 mm = 25,4 g -> ceil = 26 g = 0,650 mm
         self.assertAlmostEqual(snap_pad_offset_ceil(0.635, g), 0.650)
@@ -2490,7 +2490,7 @@ class TestGoldenGrid25um(unittest.TestCase):
         self.assertEqual([v for v in run_drc(state) if v.rule == "pad_grid_alignment"], [])
 
     def test_place_snaps_pad_size_to_odd_when_operator_grid(self):
-        from netgen_eda.board import BoardState, run_drc
+        from pcbc.board import BoardState, run_drc
         # grille posée explicitement (opérateur) -> tailles de pad snappées ceil+impair
         state = BoardState()
         state.set_board(40, 20, layers=2, ipc_class="2", grid_mm=0.025)

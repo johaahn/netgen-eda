@@ -619,7 +619,7 @@ def _check_connectivity(state, expected_nets):
     """
     rust_viol = None
     try:
-        from .router_rust import HAS_RUST, netgen_rust as _nr
+        from .router_rust import HAS_RUST, pcbc_rust as _nr
         import json as _json
         if HAS_RUST:
             board = state.data["board"]
@@ -868,13 +868,13 @@ def drc_placement_from_grid(state, clearance):
     grid = state.data.get("_occupancy_grid")
     if not grid:
         return None
-    from .router_rust import netgen_rust, HAS_RUST
+    from .router_rust import pcbc_rust, HAS_RUST
     from .geometry import inside_board
     refs = grid["refs"]
     out = []
     if HAS_RUST:
         import json as _json
-        pairs = _json.loads(netgen_rust.grid_candidates())
+        pairs = _json.loads(pcbc_rust.grid_candidates())
     else:
         pairs = []
     seen = set()
@@ -906,13 +906,13 @@ def drc_placement_from_grid(state, clearance):
 def _check_net_clearance(state, segs_by_net, board, violations):
     """net_clearance / voltage_clearance entre segments de nets différents, même couche.
 
-    Calcul en Rust (index spatial, O(n)) via netgen_rust.drc_check quand l'extension
+    Calcul en Rust (index spatial, O(n)) via pcbc_rust.drc_check quand l'extension
     est disponible ; sinon boucle Python avec index spatial maison.
     """
     clearance = board_rules(board)["clearance_mm"]
     rust_viol = None
     try:
-        from .router_rust import HAS_RUST, netgen_rust as _nr
+        from .router_rust import HAS_RUST, pcbc_rust as _nr
         import json as _json
         if HAS_RUST:
             segs = []
@@ -1002,7 +1002,7 @@ def _check_planes(state, violations):
     base_clearance = float(board_rules(board)["clearance_mm"])
     rust_viol = None
     try:
-        from .router_rust import HAS_RUST, netgen_rust as _nr
+        from .router_rust import HAS_RUST, pcbc_rust as _nr
         import json as _json
         if HAS_RUST:
             planes = []
@@ -1423,7 +1423,7 @@ def _check_routing(state, violations):
     board = state.data["board"]
     rust_viol = None
     try:
-        from .router_rust import HAS_RUST, netgen_rust as _nr
+        from .router_rust import HAS_RUST, pcbc_rust as _nr
         import json as _json
         if HAS_RUST:
             try:
@@ -1919,7 +1919,7 @@ def _check_placement_misc(state, violations):
     composants, length/diff/impédance) : Rust si disponible, sinon Python.
     Retourne True si Rust a répondu."""
     try:
-        from .router_rust import HAS_RUST, netgen_rust as _nr
+        from .router_rust import HAS_RUST, pcbc_rust as _nr
         import json as _json
         if HAS_RUST:
             rv = _json.loads(_nr.drc_placement(_json.dumps(_placement_payload(state))))

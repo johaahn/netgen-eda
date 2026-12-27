@@ -3,5 +3,5 @@
 set -e
 cd "$(dirname "$0")"
 cargo build --release
-cp target/release/libnetgen_rust.so netgen_rust.so
-echo "OK: rust/netgen_rust.so"
+cp target/release/libpcbc_rust.so pcbc_rust.so
+echo "OK: rust/pcbc_rust.so"

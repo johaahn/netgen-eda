@@ -2,7 +2,7 @@
 
 Sources officielles : github.com/KiCad/kicad-footprints (dossiers *.pretty) et
 github.com/KiCad/kicad-symbols. On parse le s-expr et on convertit en footprint
-netgen_eda.board : {"w_mm","h_mm","pads":[{"number","x","y","w_mm","h_mm","drill_mm"}]}.
+pcbc.board : {"w_mm","h_mm","pads":[{"number","x","y","w_mm","h_mm","drill_mm"}]}.
 Les pads sont mappés sur les nets via le symbole (numéro de broche -> nom).
 """
 

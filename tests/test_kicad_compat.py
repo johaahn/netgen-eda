@@ -18,7 +18,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from netgen_eda.board import lib, footprint  # noqa: E402
+from pcbc.board import lib, footprint  # noqa: E402
 
 
 def build_sample_lib(d):
@@ -120,7 +120,7 @@ class TestKicadPcbCompat(unittest.TestCase):
     """Validation exhaustive du .kicad_pcb avec les librairies du web."""
 
     def _pcb(self, d):
-        from netgen_eda.board import BoardState, write_kicad_pcb
+        from pcbc.board import BoardState, write_kicad_pcb
         state = BoardState()
         state.set_board(40, 20, layers=2, ipc_class="2",
                         outline=[[5, 0], [40, 0], [40, 20], [0, 20], [0, 5],

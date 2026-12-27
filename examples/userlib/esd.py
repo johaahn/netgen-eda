@@ -1,5 +1,5 @@
-from netgen_eda.core.component import Component
-from netgen_eda.core.io import IO, IOType
+from pcbc.core.component import Component
+from pcbc.core.io import IO, IOType
 
 
 class TVS_2CH(Component):

@@ -1,6 +1,6 @@
 """Accélérateur Rust (pyo3) pour le routeur A* — fallback Python si absent.
 
-Build : cd rust && cargo build --release && cp target/release/libnetgen_rust.so netgen_rust.so
+Build : cd rust && cargo build --release && cp target/release/libpcbc_rust.so pcbc_rust.so
 """
 
 import json
@@ -16,16 +16,16 @@ def _uid_str(data):
 import os
 
 try:
-    import netgen_rust  # .so à côté, ou sur PYTHONPATH
+    import pcbc_rust  # .so à côté, ou sur PYTHONPATH
     HAS_RUST = True
 except ImportError:
     try:
         import importlib.util
-        _so = os.path.join(os.path.dirname(__file__), "..", "..", "rust", "netgen_rust.so")
+        _so = os.path.join(os.path.dirname(__file__), "..", "..", "rust", "pcbc_rust.so")
         if os.path.exists(_so):
-            spec = importlib.util.spec_from_file_location("netgen_rust", _so)
-            netgen_rust = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(netgen_rust)
+            spec = importlib.util.spec_from_file_location("pcbc_rust", _so)
+            pcbc_rust = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(pcbc_rust)
             HAS_RUST = True
         else:
             HAS_RUST = False
@@ -182,7 +182,7 @@ def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None,
     payload["via_cost"] = via_cost
     payload["time_budget_ms"] = min(float(time_budget_ms), 60000.0)  # plafond dur 60 s
     payload["max_expansions"] = int(max_expansions)
-    out = netgen_rust.astar_route(json.dumps(payload))
+    out = pcbc_rust.astar_route(json.dumps(payload))
     if out == "null":
         return None
     data = json.loads(out)
@@ -232,5 +232,5 @@ def rust_route_all(state, jobs, grid_mm=0.1, progress_cb=None):
                          "pairs": [[sx, sy, gx, gy, L(l) if isinstance(l, str) else l] for (sx, sy, gx, gy, l) in pairs]}
                         for (name, nid, pairs) in jobs]
     cb = progress_cb if progress_cb is not None else (lambda *a: None)
-    out = netgen_rust.route_all(json.dumps(payload), cb)
+    out = pcbc_rust.route_all(json.dumps(payload), cb)
     return json.loads(out)

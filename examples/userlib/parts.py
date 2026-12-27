@@ -1,4 +1,4 @@
-from netgen_eda.components.passives import Capacitor, Resistor
+from pcbc.components.passives import Capacitor, Resistor
 
 
 class Resistor0603(Resistor):

@@ -1,10 +1,10 @@
 [package]
-name = "netgen_rust"
+name = "pcbc_rust"
 version = "0.1.0"
 edition = "2021"
 
 [lib]
-name = "netgen_rust"
+name = "pcbc_rust"
 crate-type = ["cdylib"]
 
 [dependencies]

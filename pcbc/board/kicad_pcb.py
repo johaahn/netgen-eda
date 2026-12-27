@@ -14,7 +14,7 @@ from .geometry import arc_points, cutout_polygons, npth_absolute_points, outline
 
 _PCB_VERSION = "20241229"
 
-# couche netgen-eda -> (nom KiCad, id)
+# couche pcbc -> (nom KiCad, id)
 def _kicad_layer(state, name):
     order = layer_order(state)
     if name == "top" or name == order[0]:
@@ -76,7 +76,7 @@ def _footprint_block(state, ref, entry, net_ids):
     front = cu == "F.Cu"
     fp = entry.get("footprint") or {}
     lines = [
-        f'  (footprint {_q("netgen:" + ref)}',
+        f'  (footprint {_q("pcbc:" + ref)}',
         f'    (layer {_q(cu)})',
         f'    (at {_f(x)} {_f(y)} {rot:g})',
         f'    (attr smd)',
@@ -204,7 +204,7 @@ def write_kicad_pcb(state, path):
     parts = [
         "(kicad_pcb",
         f'  (version {_PCB_VERSION})',
-        '  (generator "netgen-eda")',
+        '  (generator "pcbc")',
         '  (generator_version "8.0")',
         "  (general (thickness 1.6))",
         _layers_block(state),

@@ -47,7 +47,7 @@ def plane_contains(plane, board, x, y):
 
 
 def auto_planes(state, schematic, layer="bottom"):
-    """Crée les plans d'alimentation à partir d'un Schematic netgen-eda.
+    """Crée les plans d'alimentation à partir d'un Schematic pcbc.
 
     Suit les rails déclarés par `set_power(voltage, plan=...)` : chaque
     (plan, net) d'alimentation/masse devient un plan cuivre sur `layer`.
