@@ -1784,9 +1784,10 @@ class TestOrangeCrabE2E(unittest.TestCase):
         # placement propre : contour, recouvrements, keep-out, NPTH
         self.assertNotIn("board_outline", rules)
         self.assertNotIn("component_clearance", rules)
-        # connectivité : résolue par les plans amont (GND L2/L5/L6, VSYS L1,
-        # vias de stitching) + 2 ponts netgen pour les pads P3.3V/PUSB_VBUS
-        # dont la connexion amont sort du sous-ensemble -> aucune erreur
+        # connectivité : résolue par les zones cuivre amont importées avec leurs
+        # polygones (ORANGECRAB_ZONES : GND/VSYS/P3.3V/PUSB_VBUS) — les vias de
+        # stitching y atterrissent. Seul le pad P3.3V de U1 (net amont
+        # "Net-(U1-Pad6)" sans cuivre propre) est dérogé, documenté.
         self.assertNotIn("net_connectivity", rules)
         # limites fab réelles de la carte amont posées dans design_rules
         # (trace_min 0.0889, via 0.15/0.23) -> plus d'erreur de largeur/via
