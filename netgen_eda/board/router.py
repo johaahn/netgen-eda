@@ -193,6 +193,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
     from .drc import _bbox
     if grid_mm is None:
         grid_mm = board_grid_mm(state.data["board"])
+    deadline = _time.time() + TIME_BUDGET_CAP_MS / 1000.0  # la passe entière est capée à 60 s
     rules = board_rules(state.data["board"])
     clearance = float(rules.get("clearance_mm", 0.2))
     via_pad = float(rules.get("via_pad_mm", 0.5))
@@ -215,6 +216,8 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
     margin = via_pad / 2 + clearance
     made = 0
     for ref, entry in placed.items():
+        if _time.time() > deadline:
+            break
         pads = [p for p in _pad_positions(ref, entry) if p.get("net")]
         if len(pads) < 2:
             continue
@@ -225,6 +228,8 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
             continue  # pas fine-pitch
         cx, cy = entry["x"], entry["y"]
         for pad in pads:
+            if _time.time() > deadline:
+                break
             net = pad["net"]
             if net in plane_nets:
                 continue
