@@ -146,7 +146,7 @@ def repair_near(state):
 
 
 def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
-               init_positions=None):
+               init_positions=None, progress_cb=None):
     """Place automatiquement les composants non fixés (Rust). Retourne {ref: (x, y, rot)}.
 
     `footprints` : {designator: {"w_mm","h_mm", ...}} ; défaut 2x2 mm.
@@ -254,7 +254,8 @@ def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
         "cutouts": [[list(pt) for pt in cut] for cut in cutout_polygons(board)],
         "iterations": iterations,
     }
-    out = json.loads(pcbc_rust.auto_place(json.dumps(payload)))
+    cb = progress_cb if progress_cb is not None else (lambda *a: None)
+    out = json.loads(pcbc_rust.auto_place(json.dumps(payload), cb))
     placed = {}
     for i, ref in enumerate(refs):
         pos[ref] = tuple(out["pos"][i])

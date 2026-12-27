@@ -822,7 +822,7 @@ fn obb_mtv(ax: f64, ay: f64, wa: f64, ha: f64, ra: f64,
 }
 
 #[pyfunction]
-fn auto_place(payload: &str) -> PyResult<String> {
+fn auto_place(payload: &str, progress: PyObject) -> PyResult<String> {
     let p: PlacePayload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     let n = p.refs.len();
     let fixed: std::collections::HashSet<usize> = p.refs.iter().enumerate()
@@ -976,6 +976,13 @@ fn auto_place(payload: &str) -> PyResult<String> {
     let cell_rep = (r_rep + max_dim + 2.0 * p.clearance).max(8.0);
     let chunk = (n + nthreads - 1) / nthreads;
     for it in 0..p.iterations {
+        // callback de progression : tous les ~10% d'itérations (et à 100%)
+        let pct = ((it + 1) as f64 * 100.0 / p.iterations.max(1) as f64) as i64;
+        if it % every == 0 || pct == 100 {
+            Python::with_gil(|py| {
+                let _ = progress.call1(py, (it + 1, p.iterations, pct));
+            });
+        }
         let temp = (1.0 - it as f64 / p.iterations as f64).max(0.05);
         let pos_snap = pos.clone();
         let rots_snap = rots.clone();

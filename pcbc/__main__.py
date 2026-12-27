@@ -26,8 +26,16 @@ def main(argv=None):
         if done >= total:
             print(flush=True)
 
+    def _live_placement(done, total, pct):
+        bar = "#" * int(pct / 5) + "-" * (20 - int(pct / 5))
+        print("\r  placement [%s] %d/%d itérations (%d%%)" % (bar, done, total, pct),
+              end="", flush=True)
+        if pct >= 100:
+            print(flush=True)
+
     print(args.design + ":", flush=True)
     _project.PROGRESS_CB = _live_progress
+    _project.PLACEMENT_PROGRESS_CB = _live_placement
     try:
         results = run_design(
             args.design,
@@ -37,6 +45,7 @@ def main(argv=None):
         )
     finally:
         _project.PROGRESS_CB = None
+        _project.PLACEMENT_PROGRESS_CB = None
     return 0 if results and all(r["ok"] for r in results) else 1
 
 

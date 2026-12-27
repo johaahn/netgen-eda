@@ -25,7 +25,8 @@ from .planes import auto_planes
 from .router import connect_net
 from .state import BoardState
 
-PROGRESS_CB = None  # hook externe route_all : cb(done, total, net) pour une progression live
+PROGRESS_CB = None  # hook externe route_all : cb(done, total, net, ok) pour une progression live
+PLACEMENT_PROGRESS_CB = None  # hook externe auto_place : cb(done, total, pct)
 
 _KICAD_LIB_ROOT = os.environ.get("KICAD_FOOTPRINTS_DIR", "kicad-footprints")
 
@@ -312,7 +313,7 @@ class BoardProject:
         from .planes import apply_plane_strategy
         return apply_plane_strategy(self.state, self.schematic, stackup=stackup)
 
-    def auto_place(self, footprints=None, init_positions=None, **kw):
+    def auto_place(self, footprints=None, init_positions=None, progress_cb=None, **kw):
         if init_positions:
             init_positions = {self.resolve_ref(r): xy for r, xy in init_positions.items()}
         from .placement import auto_place as _ap
@@ -333,8 +334,9 @@ class BoardProject:
         # l'opérateur via board.grid_mm) — plus de dérivation PGCD automatique.
         # Les pads sont snappés au ceil à la pose (state.place) : ils tombent
         # toujours sur la grille, même si l'empreinte n'en est pas un multiple.
+        cb = progress_cb if progress_cb is not None else PLACEMENT_PROGRESS_CB
         return _ap(self.state, self.schematic, footprints=fps or None,
-                   init_positions=init_positions, **kw)
+                   init_positions=init_positions, progress_cb=cb, **kw)
 
     def route(self, net, grid_mm=None, max_attempts=50, time_budget_ms=2000):
         """Route un net (A* + vias), journalisé. `time_budget_ms` : budget par
