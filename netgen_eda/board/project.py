@@ -481,12 +481,9 @@ class BoardProject:
                 results[net] = ok
         else:
             from .router import connect_nets_batch, escape_fanout_pass
-            if fanout and escape:
-                # passe d'escape dédiée AVANT le batch : via au point libre le plus
-                # proche hors footprint pour chaque pad fine-pitch, pad -> via direct
-                n_esc = escape_fanout_pass(self.state, grid_mm=grid_mm, via_in_pad=via_in_pad)
-                if n_esc:
-                    print(f"escape fanout : {n_esc} via(s) posée(s) avant le batch", flush=True)
+            # PAS d'escape automatique ici : appeler ng.escape_fanout() AVANT
+            # route_all() — elle est BLOQUANTE (RuntimeError) si un pad fine-pitch
+            # n'a pas sa via d'escape.
             def _progress(done, total, name):
                 pct = 100.0 * done / max(total, 1)
                 bar = "#" * int(pct / 5) + "-" * (20 - int(pct / 5))

@@ -243,6 +243,23 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
         return True
 
     made = 0
+    # tous les pads fine-pitch à couvrir (ceux restants non traités, ex. cap 60 s,
+    # sont aussi bloquants)
+    todo = []
+    for ref, entry in placed.items():
+        pads = [p for p in _pad_positions(ref, entry) if p.get("net")]
+        if len(pads) < 2:
+            continue
+        pitch = min((math.hypot(pads[i]["x"] - pads[j]["x"], pads[i]["y"] - pads[j]["y"])
+                     for i in range(len(pads)) for j in range(i + 1, len(pads))),
+                    default=99.0)
+        if pitch > fine_pitch_mm:
+            continue
+        for pad in pads:
+            if pad["net"] not in plane_nets:
+                todo.append((ref, pad))
+    todo_set = {(r, id(p)) for r, p in todo}
+    missing = []  # pads fine-pitch sans via d'escape -> bloquant
     for ref, entry in placed.items():
         if _time.time() > deadline:
             break
@@ -258,6 +275,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
         for pad in pads:
             if _time.time() > deadline:
                 break
+            todo_set.discard((ref, id(pad)))
             net = pad["net"]
             if net in plane_nets:
                 continue
@@ -322,6 +340,14 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                         made += 1
                         placed_via = True
                         break
+            if not placed_via:
+                missing.append(f"{ref}.{pad.get('number')}")
+    missing += [f"{r}.{p.get('number')}" for (r, p) in todo
+                if (r, id(p)) in todo_set]
+    if missing:
+        raise RuntimeError(
+            f"escape fanout INCOMPLET : {len(missing)} pad(s) fine-pitch sans via "
+            f"d'escape (bloquant) : {', '.join(missing[:20])}")
     return made
 
 

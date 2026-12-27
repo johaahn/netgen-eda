@@ -103,8 +103,9 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
   Avant, les boîtiers bloquaient toutes les couches : un mur de boîtiers rendait
   toute route interne impossible. Les keep-out restent multi-couches.
 - **Escape routing (fanout dogbone)** : étape dédiée `ng.escape_fanout()` à lancer
-  **avant** `route_all()` (elle y est aussi appelée automatiquement, option
-  `escape=False` pour désactiver ; idempotente). `via_in_pad=True` (option
+  **avant** `route_all()` — **bloquante** : `RuntimeError` si un pad fine-pitch
+  n'obtient pas sa via d'escape (y compris si le cap 60 s coupe la passe avant).
+  `route_all()` ne la relance PAS automatiquement. `via_in_pad=True` (option
   utilisateur, défaut False) : pose en plus une via traversante au centre des
   pads **PTH** (`drill_mm`) — thermique/courant, comme KiCad sur les connecteurs
   traversants ; jamais sur les pads SMD. Pour chaque pad de composant fine-pitch (pitch <= 1,0 mm),
