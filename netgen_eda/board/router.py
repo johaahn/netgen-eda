@@ -265,6 +265,29 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
             if any(math.hypot(v["x"] - pad["x"], v["y"] - pad["y"]) < pitch
                    for v in entry_r.get("vias", [])):
                 continue  # pad déjà doté d'une via d'escape
+            # (2) d'abord : via DANS L'INTERSTICE entre ce pad et son voisin le plus
+            # proche, si le gap libre tient (via_pad + 2*clearance) — comme KiCad
+            nb = min((q for q in pads if q is not pad),
+                     key=lambda q: math.hypot(q["x"] - pad["x"], q["y"] - pad["y"]), default=None)
+            if nb is not None:
+                gap = math.hypot(nb["x"] - pad["x"], nb["y"] - pad["y"]) \
+                      - pad.get("size_mm", 1.0) / 2 - nb.get("size_mm", 1.0) / 2
+                if gap >= via_pad + 2 * clearance - 1e-9:
+                    mx = round((pad["x"] + nb["x"]) / 2 / grid_mm) * grid_mm
+                    my = round((pad["y"] + nb["y"]) / 2 / grid_mm) * grid_mm
+                    if _free(mx, my, net):
+                        r = astar_route(state, (pad["x"], pad["y"]), (mx, my), net=net,
+                                        layer=pad["layer"], goal_layer=pad["layer"], grid_mm=grid_mm,
+                                        allow_via=False, soft=False, penalty=3.0, history=None,
+                                        max_expansions=8000, time_budget_ms=100)
+                        if r is not None:
+                            for seg in r["segments"]:
+                                state.add_segment(net, seg)
+                            state.add_via(net, {"x": mx, "y": my, "type": "through",
+                                                "drill_mm": rules["via_drill_mm"],
+                                                "pad_mm": via_pad})
+                            made += 1
+                            continue  # via posée dans l'interstice, pad suivant
             # 8 directions autour du pad, la radiale (hors composant) d'abord
             dx, dy = pad["x"] - cx, pad["y"] - cy
             n = math.hypot(dx, dy) or 1.0
