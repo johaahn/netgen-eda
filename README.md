@@ -23,9 +23,19 @@ design.py ──pcbc──▶ schematic ─▶ placement ─▶ routing ─▶ D
 ## Install
 
 ```bash
-pip install pcbc          # pure-Python parts
-# the router/placer need the Rust extension:
-cd rust && ./build.sh     # cargo build --release, then cp libpcbc_rust.so pcbc_rust.so
+pip install pcbc
+```
+
+Installs the prebuilt wheel (Linux x86_64/aarch64, macOS) — the Rust router/placer
+is bundled, no Rust toolchain needed. From a source distribution, `pip` builds
+the Rust extension at install time (requires cargo; see `rust/build.sh`).
+
+For development from a clone:
+
+```bash
+git clone <repo> && cd <repo>
+cd rust && ./build.sh && cd ..   # cargo build --release + cp libpcbc_rust.so pcbc_rust.so
+pip install -e .
 ```
 
 ## Quickstart

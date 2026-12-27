@@ -1,10 +1,16 @@
 #!/bin/sh
-# Build and publish pcbc to PyPI.
-# Requires: the Rust extension built (cd rust && ./build.sh), python3 -m build, twine.
+# Build and publish pcbc to PyPI with maturin (wheels manylinux/macOS + sdist).
+# Requires: maturin, twine (or use: maturin publish).
+# Usage: ./publish.sh            # PyPI
+#        REPOSITORY=testpypi ./publish.sh   # TestPyPI
 set -e
 cd "$(dirname "$0")"
-cd rust && ./build.sh && cd ..
-cp pcbc_rust.so pcbc/pcbc_rust.so   # bundle the extension into the wheel
-rm -rf build dist *.egg-info
-python3 -m build
-python3 -m twine upload dist/*
+pip install maturin
+rm -rf target/wheels
+maturin build --release
+maturin sdist
+if [ "$REPOSITORY" = "testpypi" ]; then
+    maturin publish --repository testpypi
+else
+    maturin publish
+fi

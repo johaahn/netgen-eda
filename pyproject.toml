@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools>=68"]
-build-backend = "setuptools.build_meta"
+requires = ["maturin>=1.5"]
+build-backend = "maturin"
 
 [project]
 name = "pcbc"
@@ -16,6 +16,7 @@ classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: GNU Lesser General Public License v2.1 (LGPLv2.1)",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
     "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
 ]
 
@@ -26,11 +27,8 @@ Repository = "https://github.com/johaahn/netgen-eda"
 [project.scripts]
 pcbc = "pcbc.__main__:main"
 
-[tool.setuptools]
-packages = ["pcbc", "pcbc.board", "pcbc.core", "pcbc.components"]
-
-
-
-
-[tool.setuptools.package-data]
-pcbc = ["*.so"]
+[tool.maturin]
+manifest-path = "rust/Cargo.toml"
+module-name = "pcbc_rust"
+python-source = "."
+bindings = "pyo3"
