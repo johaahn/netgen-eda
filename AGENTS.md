@@ -113,3 +113,9 @@ Avant TOUTE évolution/feature du code, suivre impérativement :
    (grep/tail en pipe). Une seule exécution -> sortie écrite dans un FICHIER
    (ex. `/tmp/dbg_run.txt`), puis on parse/filtre ce fichier à volonté
    (jq/python sur le JSON de violations). Objectif : DRC = 0 en sortie de routage.
+7. **Aucune commande exécutée ne dépasse 60 s, jamais** : ni `sleep` d'attente, ni run
+   de routage non borné. Tout appel de routage est capé à 60 s (`TIME_BUDGET_CAP_MS`,
+   `netgen_eda/board/router.py`) — la durée ne résout pas les problèmes de design ;
+   si un appel bute sur les 60 s, on investigue la SOURCE (obstacle, ordre de
+   routage, escape manquant), pas le budget. Les runs longs vont en arrière-plan
+   avec sortie vers un fichier, et on ne fait que des lectures instantanées ensuite.
