@@ -24,6 +24,10 @@ import time as _time
 # les problèmes de design — un net qui ne passe pas en 60 s ne passera pas.
 TIME_BUDGET_CAP_MS = 60_000
 
+class RouteTimeout(Exception):
+    """Levée quand un appel A* atteint le plafond de temps (TIME_BUDGET_CAP_MS)
+    ou le plafond d'expansions — code retour spécifique 'timeout' du Rust."""
+
 def _cap_budget(time_budget_ms):
     """Ramène tout budget demandé sous le plafond par défaut de 60 s."""
     try:
@@ -59,6 +63,9 @@ def astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid
         ROUTE_STATS["per_net_ms"][net] = ROUTE_STATS["per_net_ms"].get(net, 0.0) + dt
     if r is None:
         ROUTE_STATS["failures"] += 1
+    elif r.get("timeout"):
+        ROUTE_STATS["timeouts"] += 1
+        raise RouteTimeout(f"A* timeout après {time_budget_ms:.0f} ms (cap {TIME_BUDGET_CAP_MS} ms)")
     else:
         ROUTE_STATS["expansions"] = ROUTE_STATS.get("expansions", 0) + r.get("expansions", 0)
         if net:

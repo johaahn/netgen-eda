@@ -82,12 +82,13 @@ impl Ord for Node { fn cmp(&self, o: &Self) -> std::cmp::Ordering { o.f.to_bits(
 fn astar_route(payload: &str) -> PyResult<String> {
     let p: Payload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     match astar_core(p) {
-        None => Ok("null".to_string()),
-        Some(out) => Ok(serde_json::to_string(&out).unwrap()),
+        Err("timeout") => Ok(r#"{"timeout":true,"segments":[],"vias":[],"expansions":0}"#.to_string()),
+        Err(_) => Ok("null".to_string()),
+        Ok(out) => Ok(serde_json::to_string(&out).unwrap()),
     }
 }
 
-fn astar_core(p: Payload) -> Option<Out> {
+fn astar_core(p: Payload) -> Result<Out, &'static str> {
     // PAS de fenêtre de recherche : l'A* couvre la grille complète width×height,
     // en coordonnées absolues (offx = offy = 0)
     let (offx, offy) = (0.0, 0.0);
@@ -347,15 +348,15 @@ fn astar_core(p: Payload) -> Option<Out> {
     let t0 = std::time::Instant::now(); // deadline réel : time_budget_ms est un VRAI timeout
     let goal_node = loop {
         match heap.pop() {
-            None => return None,
+            None => return Err("nopath"),
             Some(n) => {
                 if (n.x, n.y) == (gx, gy) && n.l == p.goal_layer.unwrap_or(p.start_layer) { break (n.x, n.y, n.l); }
                 let key = idx(n.x, n.y, n.l as usize);
                 if n.g > rd!(s_g, gscore, key, f64::INFINITY) { continue; }
                 expansions += 1;
-                if expansions >= p.max_expansions { return None; }
+                if expansions >= p.max_expansions { return Err("timeout"); }
                 if expansions % 1024 == 0
-                    && t0.elapsed().as_secs_f64() * 1000.0 > p.time_budget_ms { return None; }
+                    && t0.elapsed().as_secs_f64() * 1000.0 > p.time_budget_ms { return Err("timeout"); }
                 for &(dx, dy, cost) in &dirs {
                     let (jx, jy) = (n.x + dx, n.y + dy);
                     if jx < 0 || jy < 0 || jx >= nx || jy >= ny { continue; }
@@ -422,7 +423,7 @@ fn astar_core(p: Payload) -> Option<Out> {
         i = if j + 1 < path.len() && path[j + 1].2 != path[i].2 { j + 1 } else { j };
         if i <= j { i = j + 1; }
     }
-    Some(Out { segments, vias, expansions })
+    Ok(Out { segments, vias, expansions })
 }
 
 
@@ -470,8 +471,8 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
             p.net_id = job.net_id;
             p.segs_own = acc_segs.clone(); // routé dans ce batch, owner=net_id
             match astar_core(p) {
-                None => { ok = false; }
-                Some(out) => {
+                Err(_) => { ok = false; }
+                Ok(out) => {
                     expansions += out.expansions;
                     for mut seg in out.segments {
                         seg.width_mm = w_job; // largeur réelle du net (pas le défaut 0.2)
