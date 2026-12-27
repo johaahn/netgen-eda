@@ -63,13 +63,15 @@ struct Viol {
     message: String,
     #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
     ref_: Option<String>,
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    type_: Option<String>,
     #[serde(default)]
     severity: String,
 }
 
 impl Viol {
     fn new(rule: &str, net: String, x: f64, y: f64, message: String) -> Self {
-        Viol { rule: rule.to_string(), net, x, y, message, ref_: None, severity: "error".into() }
+        Viol { rule: rule.to_string(), net, x, y, message, ref_: None, type_: None, severity: "error".into() }
     }
 }
 
@@ -880,18 +882,17 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
     }
     for cpoly in &p.cutouts {
         for (ref_, bx0, by0, bx1, by1) in &p.placement_boxes {
-            for &(cx, cy) in &[(bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1)] {
-                let gap = dist_point_poly(*cx, *cy, cpoly);
-                if gap < clearance - eps {
-                    let mut v = Viol::new("cutout_clearance", String::new(), *cx, *cy,
-                        format!("composant {} à {:.3} mm de la découpe < {:.3} mm", ref_, gap, clearance));
-                    v.ref_ = Some(ref_.clone());
-                    out.push(v);
+            // une seule violation par composant et découpe (pire coin)
+            let mut worst: Option<((f64, f64), f64)> = None;
+            for (cx, cy) in [(*bx0, *by0), (*bx1, *by0), (*bx1, *by1), (*bx0, *by1)] {
+                let gap = dist_point_poly(cx, cy, cpoly);
+                if gap < clearance - eps && worst.map(|(_, g)| gap < g).unwrap_or(true) {
+                    worst = Some(((cx, cy), gap));
                 }
             }
-            if point_in_poly((bx0 + bx1) / 2.0, (by0 + by1) / 2.0, cpoly) {
-                let mut v = Viol::new("board_outline", String::new(), (bx0 + bx1) / 2.0, (by0 + by1) / 2.0,
-                    format!("{} hors du contour de carte ({:.1}x{:.1} mm)", ref_, b.w, b.h));
+            if let Some(((cx, cy), gap)) = worst {
+                let mut v = Viol::new("cutout_clearance", String::new(), cx, cy,
+                    format!("composant {} à {:.3} mm de la découpe < {:.3} mm", ref_, gap, clearance));
                 v.ref_ = Some(ref_.clone());
                 out.push(v);
             }
@@ -1141,5 +1142,240 @@ pub fn drc_extensions(payload: &str) -> PyResult<String> {
             { let mut v = Viol::new("silk_on_pad", pad.net.clone(), pad.x, pad.y, format!("sérigraphie recouvre le pad de {}", pad.ref_)); v.severity = "warning".into(); v.ref_ = Some(pad.ref_.clone()); out.push(v); }
         }
     }
+    Ok(serde_json::to_string(&out).unwrap())
+}
+
+// ---------------- placement & règles diverses (board_outline composants, keep_out,
+// annular ring des pads traversants, near, component_clearance, length_match,
+// diff_pair, impedance) ----------------
+
+#[derive(Deserialize)]
+struct PlacePad {
+    #[serde(rename = "ref")]
+    ref_: String,
+    net: String,
+    x: f64,
+    y: f64,
+    size: f64,
+    drill: Option<f64>,
+    number: Option<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+struct LengthGroup {
+    name: String,
+    tol: f64,
+    lengths: Vec<(String, f64)>,
+}
+
+#[derive(Deserialize)]
+struct DiffPairIn {
+    name: String,
+    p: String,
+    m: String,
+    tol: f64,
+    lp: f64,
+    lm: f64,
+    wp: Option<f64>,
+    wm: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct ImpedanceIn {
+    net: String,
+    w_required: f64,
+    tol_pct: f64,
+    w_actual: f64,
+}
+
+#[derive(Deserialize)]
+struct PlacePayload {
+    w: f64,
+    h: f64,
+    boxes: Vec<(String, f64, f64, f64, f64)>, // ref, x0, y0, x1, y1
+    pos: Vec<(String, f64, f64)>,
+    outline_ok: Vec<(String, bool)>,
+    rots: Vec<(String, f64)>,
+    dims: Vec<(String, f64, f64)>, // ref, w, h empreinte
+    pads: Vec<PlacePad>,
+    keep_out: Vec<(f64, f64, f64, f64)>,
+    comp_clearance: f64,
+    min_ar: f64,
+    near: Vec<(String, String, f64)>,
+    length_groups: Vec<LengthGroup>,
+    diff_pairs: Vec<DiffPairIn>,
+    impedance: Vec<ImpedanceIn>,
+}
+
+fn obb_corners(x: f64, y: f64, w: f64, h: f64, rot_deg: f64) -> [(f64, f64); 4] {
+    let r = (rot_deg % 360.0).to_radians();
+    let (c, s) = (r.cos(), r.sin());
+    let hw = w / 2.0;
+    let hh = h / 2.0;
+    [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)]
+        .map(|(lx, ly)| (x + lx * c - ly * s, y + lx * s + ly * c))
+}
+
+fn obb_overlap(ax: f64, ay: f64, wa: f64, ha: f64, ra: f64,
+               bx: f64, by: f64, wb: f64, hb: f64, rb: f64) -> bool {
+    let ca = obb_corners(ax, ay, wa, ha, ra);
+    let cb = obb_corners(bx, by, wb, hb, rb);
+    for base in [ra, rb] {
+        let r = (base % 360.0).to_radians();
+        for (ux, uy) in [(r.cos(), r.sin()), (-r.sin(), r.cos())] {
+            let pa: Vec<f64> = ca.iter().map(|(px, py)| px * ux + py * uy).collect();
+            let pb: Vec<f64> = cb.iter().map(|(px, py)| px * ux + py * uy).collect();
+            let (amin, amax) = pa.iter().fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+            let (bmin, bmax) = pb.iter().fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+            if amax.min(bmax) - amin.max(bmin) <= 0.0 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+#[pyfunction]
+pub fn drc_placement(payload: &str) -> PyResult<String> {
+    let p: PlacePayload = serde_json::from_str(payload)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(format!("payload: {}", e)))?;
+    let eps = 1e-9;
+    let mut out: Vec<Viol> = Vec::new();
+    let pos: HashMap<&str, (f64, f64)> = p.pos.iter().map(|(r, x, y)| (r.as_str(), (*x, *y))).collect();
+    let ok: HashMap<&str, bool> = p.outline_ok.iter().map(|(r, b)| (r.as_str(), *b)).collect();
+    let rots: HashMap<&str, f64> = p.rots.iter().map(|(r, v)| (r.as_str(), *v)).collect();
+    let dims: HashMap<&str, (f64, f64)> = p.dims.iter().map(|(r, w, h)| (r.as_str(), (*w, *h))).collect();
+
+    // contour de carte pour les composants (sauf on_edge / tous pads dedans)
+    for (ref_, x0, y0, x1, y1) in &p.boxes {
+        if !ok.get(ref_.as_str()).copied().unwrap_or(true) {
+            let (px, py) = pos.get(ref_.as_str()).copied().unwrap_or((*x0, *y0));
+            let mut v = Viol::new("board_outline", String::new(), px, py,
+                format!("{} hors du contour de carte ({:.1}x{:.1} mm)", ref_, p.w, p.h));
+            v.type_ = Some("bounds".into());
+            v.ref_ = Some(ref_.clone());
+            out.push(v);
+        }
+        // zones interdites (composants)
+        for &(zx0, zy0, zx1, zy1) in &p.keep_out {
+            if box_distance([*x0, *y0, *x1, *y1], [zx0, zy0, zx1, zy1]) == 0.0 {
+                let mut v = Viol::new("keep_out", String::new(), *x0, *y0,
+                    format!("{} recouvre une zone interdite [{:.3},{:.3} .. {:.3},{:.3}]", ref_, zx0, zy0, zx1, zy1));
+                v.ref_ = Some(ref_.clone());
+                out.push(v);
+            }
+        }
+    }
+
+    // annular ring des pads traversants (IPC-6012)
+    for pad in &p.pads {
+        if let Some(drill) = pad.drill {
+            let ar = (pad.size - drill) / 2.0;
+            if ar < p.min_ar - eps {
+                let num = pad.number.as_ref().map(|n| n.to_string()).unwrap_or_default();
+                let mut v = Viol::new("annular_ring", String::new(), pad.x, pad.y,
+                    format!("pad {} de {} : annular ring {:.3} mm < {:.3} mm (IPC-6012)", num, pad.ref_, ar, p.min_ar));
+                v.ref_ = Some(pad.ref_.clone());
+                out.push(v);
+            }
+        }
+    }
+
+    // règles `near` : distance max entre deux composants
+    for (ra, rb, max_mm) in &p.near {
+        if let (Some(&(xa, ya)), Some(&(xb, yb))) = (pos.get(ra.as_str()), pos.get(rb.as_str())) {
+            let d = (xa - xb).hypot(ya - yb);
+            if d > *max_mm + eps {
+                let mut v = Viol::new("max_component_distance", String::new(), xb, yb,
+                    format!("near: {} et {} à {:.3} mm > {:.3} mm max", ra, rb, d, max_mm));
+                v.type_ = Some("distance".into());
+                v.ref_ = Some(rb.clone());
+                out.push(v);
+            }
+        }
+    }
+
+    // clearance entre composants (distance exacte AABB si rotations multiples de 90°,
+    // sinon SAT sur OBB comme le fallback Python : overlap -> 0, gap < clearance -> clearance/2)
+    let boxes = &p.boxes;
+    for i in 0..boxes.len() {
+        for j in (i + 1)..boxes.len() {
+            let (ra, ax0, ay0, ax1, ay1) = &boxes[i];
+            let (rb, bx0, by0, bx1, by1) = &boxes[j];
+            let dist = {
+                let na = rots.get(ra.as_str()).copied().unwrap_or(0.0) % 90.0;
+                let nb = rots.get(rb.as_str()).copied().unwrap_or(0.0) % 90.0;
+                if na == 0.0 && nb == 0.0 {
+                    box_distance([*ax0, *ay0, *ax1, *ay1], [*bx0, *by0, *bx1, *by1])
+                } else {
+                    let (wa, ha) = dims.get(ra.as_str()).copied().unwrap_or((2.0, 2.0));
+                    let (wb, hb) = dims.get(rb.as_str()).copied().unwrap_or((2.0, 2.0));
+                    let (xa, ya) = pos.get(ra.as_str()).copied().unwrap_or((*ax0, *ay0));
+                    let (xb, yb) = pos.get(rb.as_str()).copied().unwrap_or((*bx0, *by0));
+                    let rota = rots.get(ra.as_str()).copied().unwrap_or(0.0);
+                    let rotb = rots.get(rb.as_str()).copied().unwrap_or(0.0);
+                    if obb_overlap(xa, ya, wa, ha, rota, xb, yb, wb, hb, rotb) {
+                        0.0
+                    } else if obb_overlap(xa, ya, wa + 2.0 * p.comp_clearance, ha + 2.0 * p.comp_clearance, rota,
+                                          xb, yb, wb + 2.0 * p.comp_clearance, hb + 2.0 * p.comp_clearance, rotb) {
+                        p.comp_clearance / 2.0
+                    } else {
+                        p.comp_clearance
+                    }
+                }
+            };
+            if dist < p.comp_clearance - eps {
+                let (xb, yb) = pos.get(rb.as_str()).copied().unwrap_or((*bx0, *by0));
+                let msg = if dist == 0.0 {
+                    format!("recouvrement de {} et {}", ra, rb)
+                } else {
+                    format!("clearance {:.3} mm < {:.3} mm entre {} et {}", dist, p.comp_clearance, ra, rb)
+                };
+                let mut v = Viol::new("component_clearance", String::new(), xb, yb, msg);
+                v.type_ = Some(if dist == 0.0 { "overlap".into() } else { "clearance".into() });
+                v.ref_ = Some(rb.clone());
+                out.push(v);
+            }
+        }
+    }
+
+    // length matching
+    for g in &p.length_groups {
+        let lengths: Vec<&(String, f64)> = g.lengths.iter().filter(|(_, l)| *l > 0.0).collect();
+        if lengths.len() >= 2 {
+            let lo = lengths.iter().map(|(_, l)| *l).fold(f64::MAX, f64::min);
+            let hi = lengths.iter().map(|(_, l)| *l).fold(f64::MIN, f64::max);
+            if hi - lo > g.tol + eps {
+                let shortest = lengths.iter().min_by(|a, b| a.1.partial_cmp(&b.1).unwrap()).unwrap();
+                out.push(Viol::new("length_match", shortest.0.clone(), 0.0, 0.0,
+                    format!("groupe {} : écart {:.3} mm > {:.3} mm entre {} ({:.3} mm) et le plus long ({:.3} mm)",
+                            g.name, hi - lo, g.tol, shortest.0, lo, hi)));
+            }
+        }
+    }
+
+    // paires différentielles
+    for dp in &p.diff_pairs {
+        if dp.lp > 0.0 && dp.lm > 0.0 && (dp.lp - dp.lm).abs() > dp.tol + eps {
+            out.push(Viol::new("diff_pair_skew", dp.p.clone(), 0.0, 0.0,
+                format!("paire {} : skew {:.3} mm > {:.3} mm entre {} ({:.3}) et {} ({:.3})",
+                        dp.name, (dp.lp - dp.lm).abs(), dp.tol, dp.p, dp.lp, dp.m, dp.lm)));
+        }
+        if let (Some(wp), Some(wm)) = (dp.wp, dp.wm) {
+            if (wp - wm).abs() > eps {
+                out.push(Viol::new("diff_pair_width", dp.p.clone(), 0.0, 0.0,
+                    format!("paire {} : largeurs différentes {}={:.3} mm, {}={:.3} mm", dp.name, dp.p, wp, dp.m, wm)));
+            }
+        }
+    }
+
+    // impédance contrôlée
+    for im in &p.impedance {
+        if (im.w_actual - im.w_required).abs() / im.w_required * 100.0 > im.tol_pct + eps {
+            out.push(Viol::new("impedance_mismatch", im.net.clone(), 0.0, 0.0,
+                format!("{} : largeur {:.3} mm hors cible {:.3} mm (> {:.3} %)", im.net, im.w_actual, im.w_required, im.tol_pct)));
+        }
+    }
+
     Ok(serde_json::to_string(&out).unwrap())
 }

@@ -1266,14 +1266,14 @@ def _check_routing(state, violations):
     except Exception:
         rust_viol = None
     if rust_viol is not None:
-        _tmap = {"grid_alignment": "grid_alignment"}
         for v in rust_viol:
             violations.append(Violation(type=v.get("type", v["rule"]), message=v["message"],
                                          rule=v["rule"], net=v.get("net"), ref=v.get("ref"),
                                          x=v.get("x"), y=v.get("y"),
                                          severity=v.get("severity", "error")))
-        return
+        return True
     _check_routing_python(state, violations)
+    return False
 
 
 def _routing_payload(state):
@@ -1341,30 +1341,16 @@ def _routing_payload(state):
     }
 
 
-def run_drc(state, expected_nets=None):
-    """Vérifications géométriques et de continuité, déterministes.
-
-    Couvre : contour de carte, non-recouvrement des composants, zones
-    interdites, largeur de piste, perçage/pad de via, clearance entre
-    pistes de nets différents, et continuité électrique des nets routés
-    (pads reliés par segments/vias) — selon la classe IPC déclarée.
-    `expected_nets` : noms de nets de la netlist devant être routés.
-    Les violations couvertes par une dérogation (`waive`) sont ignorées.
-    """
+def _check_placement_misc_python(state, violations):
     board = state.data["board"]
-    sync_plane_antipads(state)
     rules = board_rules(board)
     clearance = rules["clearance_mm"]
-    # clearance boîtier-à-boîtier configurable (KiCad applique 0 sur les courtyards)
     comp_clearance = float(board.get("component_clearance_mm", clearance))
     width_mm = board["width_mm"]
     height_mm = board["height_mm"]
-    violations = []
-
     placement = state.data["placement"]
     bboxes = {ref: _bbox(entry) for ref, entry in placement.items()}
-    _grid_drc = drc_placement_from_grid(state, float(board.get("component_clearance_mm", clearance)))
-
+    nets = state.data["routing"]["nets"]
     # contour de carte + zones interdites
     for ref, entry in placement.items():
         x0, y0, x1, y1 = bboxes[ref]
@@ -1459,7 +1445,81 @@ def run_drc(state, expected_nets=None):
                     )
                 )
 
-    _check_routing(state, violations)
+    # length matching : longueurs égales dans un groupe de nets
+    for group in state.data["rules"].get("length_groups", []):
+        lengths = {n: net_length_mm(state, n) for n in group["nets"]
+                   if n in nets and net_length_mm(state, n) > 0}
+        if len(lengths) >= 2:
+            lo, hi = min(lengths.values()), max(lengths.values())
+            if hi - lo > group["tolerance_mm"] + _EPS:
+                shortest = min(lengths, key=lengths.get)
+                violations.append(
+                    Violation(
+                        type="length_match",
+                        message=f"groupe {group['name']} : écart {hi - lo:.3f} mm > {group['tolerance_mm']} mm entre {shortest} ({lo:.3f} mm) et le plus long ({hi:.3f} mm)",
+                        rule="length_match",
+                        net=shortest,
+                    )
+                )
+
+    # paires différentielles : skew intra-paire + largeur identique
+    for rule in state.data["rules"]["custom_rules"]:
+        if rule.get("kind") != "diff_pair":
+            continue
+        nets_pair = rule.get("nets", [])
+        if len(nets_pair) != 2:
+            continue
+        p, m = nets_pair
+        lp, lm = net_length_mm(state, p), net_length_mm(state, m)
+        tol = float(rule.get("tolerance_mm", 0.25))
+        if lp > 0 and lm > 0 and abs(lp - lm) > tol + _EPS:
+            violations.append(
+                Violation(
+                    type="diff_pair_skew",
+                    message=f"paire {rule['name']} : skew {abs(lp - lm):.3f} mm > {tol} mm entre {p} ({lp:.3f}) et {m} ({lm:.3f})",
+                    rule="diff_pair_skew",
+                    net=p,
+                )
+            )
+        wp = nets[p].get("width_mm", class_rules(state, p)["trace_width_mm"]) if p in nets else None
+        wm = nets[m].get("width_mm", class_rules(state, m)["trace_width_mm"]) if m in nets else None
+        if wp is not None and wm is not None and abs(float(wp) - float(wm)) > _EPS:
+            violations.append(
+                Violation(
+                    type="diff_pair_width",
+                    message=f"paire {rule['name']} : largeurs différentes {p}={float(wp):.3f} mm, {m}={float(wm):.3f} mm",
+                    rule="diff_pair_width",
+                    net=p,
+                )
+            )
+
+    # impédance contrôlée : largeur calculée vs largeur routée
+    stackup = stackup_of(state)
+    for rule in state.data["rules"]["custom_rules"]:
+        if rule.get("kind") != "impedance":
+            continue
+        for name, entry in nets.items():
+            if not _rule_match(rule.get("net_a"), name):
+                continue
+            seg_widths = [float(s.get("width_mm", entry.get("width_mm", class_rules(state, name)["trace_width_mm"])))
+                          for s in entry.get("segments", [])]
+            if not seg_widths:
+                continue
+            w_required = width_for_impedance(rule["z0_ohm"], stackup["h_mm"], stackup["er"], stackup["t_mm"])
+            w_actual = max(seg_widths)
+            if abs(w_actual - w_required) / w_required * 100 > rule.get("tolerance_pct", 10.0) + _EPS:
+                violations.append(
+                    Violation(
+                        type="impedance",
+                        message=f"{name} : largeur {w_actual:.3f} mm hors cible {w_required:.3f} mm pour Z0={rule['z0_ohm']} ohm (> {rule.get('tolerance_pct', 10.0)} %)",
+                        rule="impedance_mismatch",
+                        net=name,
+                    )
+                )
+
+
+def _check_routing_extra_python(state, violations):
+    board = state.data["board"]
     # routage : largeur, contour, vias, clearance inter-nets
     nets = state.data["routing"]["nets"]
     segs_by_net = {}
@@ -1589,10 +1649,6 @@ def run_drc(state, expected_nets=None):
                         )
                     )
 
-    names = sorted(segs_by_net)
-    _check_net_clearance(state, segs_by_net, board, violations)
-    _check_planes(state, violations)
-
     # zones interdites au routage (les composants peuvent s'y placer)
     for zone in state.data["constraints"].get("routing_keep_out", []):
         zbox = (zone["x0"], zone["y0"], zone["x1"], zone["y1"])
@@ -1612,78 +1668,138 @@ def run_drc(state, expected_nets=None):
                         )
                     )
 
-    # length matching : longueurs égales dans un groupe de nets
-    for group in state.data["rules"].get("length_groups", []):
-        lengths = {n: net_length_mm(state, n) for n in group["nets"]
-                   if n in nets and net_length_mm(state, n) > 0}
-        if len(lengths) >= 2:
-            lo, hi = min(lengths.values()), max(lengths.values())
-            if hi - lo > group["tolerance_mm"] + _EPS:
-                shortest = min(lengths, key=lengths.get)
-                violations.append(
-                    Violation(
-                        type="length_match",
-                        message=f"groupe {group['name']} : écart {hi - lo:.3f} mm > {group['tolerance_mm']} mm entre {shortest} ({lo:.3f} mm) et le plus long ({hi:.3f} mm)",
-                        rule="length_match",
-                        net=shortest,
-                    )
-                )
 
-    # paires différentielles : skew intra-paire + largeur identique
-    for rule in state.data["rules"]["custom_rules"]:
-        if rule.get("kind") != "diff_pair":
+def _placement_payload(state):
+    """Payload JSON pour drc_placement (géométrie placement + règles diverses ;
+    les grandeurs métier IPC — impédance, longueurs — sont résolues ici)."""
+    board = state.data["board"]
+    rules = board_rules(board)
+    placement = state.data["placement"]
+    nets = state.data["routing"]["nets"]
+    pads = []
+    outline_ok = []
+    for ref, entry in placement.items():
+        _pads = _pad_positions(ref, entry)
+        if entry.get("on_edge"):
+            ok = True
+        elif _pads:
+            ok = all(inside_board(state, pd["x"], pd["y"]) for pd in _pads)
+        else:
+            x0, y0, x1, y1 = _bbox(entry)
+            ok = all(inside_board(state, cx, cy) for cx, cy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1)))
+        outline_ok.append([ref, ok])
+        for pad in _pads:
+            pads.append({"ref": ref, "net": pad["net"] or "", "x": pad["x"], "y": pad["y"],
+                         "size": pad["size_mm"], "drill": pad.get("drill_mm"),
+                         "number": pad.get("number")})
+    near = [[r["ref_a"], r["ref_b"], float(r["max_mm"])] for r in state.data["rules"]["custom_rules"]
+            if r.get("kind") == "near" and r.get("ref_a") in placement and r.get("ref_b") in placement]
+    length_groups = []
+    for g in state.data["rules"].get("length_groups", []):
+        lengths = [[n, net_length_mm(state, n)] for n in g["nets"] if n in nets]
+        length_groups.append({"name": g["name"], "tol": float(g["tolerance_mm"]), "lengths": lengths})
+    diff_pairs = []
+    for r in state.data["rules"]["custom_rules"]:
+        if r.get("kind") != "diff_pair":
             continue
-        nets_pair = rule.get("nets", [])
-        if len(nets_pair) != 2:
+        npair = r.get("nets", [])
+        if len(npair) != 2:
             continue
-        p, m = nets_pair
-        lp, lm = net_length_mm(state, p), net_length_mm(state, m)
-        tol = float(rule.get("tolerance_mm", 0.25))
-        if lp > 0 and lm > 0 and abs(lp - lm) > tol + _EPS:
-            violations.append(
-                Violation(
-                    type="diff_pair_skew",
-                    message=f"paire {rule['name']} : skew {abs(lp - lm):.3f} mm > {tol} mm entre {p} ({lp:.3f}) et {m} ({lm:.3f})",
-                    rule="diff_pair_skew",
-                    net=p,
-                )
-            )
-        wp = nets[p].get("width_mm", class_rules(state, p)["trace_width_mm"]) if p in nets else None
-        wm = nets[m].get("width_mm", class_rules(state, m)["trace_width_mm"]) if m in nets else None
-        if wp is not None and wm is not None and abs(float(wp) - float(wm)) > _EPS:
-            violations.append(
-                Violation(
-                    type="diff_pair_width",
-                    message=f"paire {rule['name']} : largeurs différentes {p}={float(wp):.3f} mm, {m}={float(wm):.3f} mm",
-                    rule="diff_pair_width",
-                    net=p,
-                )
-            )
-
-    # impédance contrôlée : largeur calculée vs largeur routée
+        p_, m_ = npair
+        wp = nets[p_].get("width_mm", class_rules(state, p_)["trace_width_mm"]) if p_ in nets else None
+        wm = nets[m_].get("width_mm", class_rules(state, m_)["trace_width_mm"]) if m_ in nets else None
+        diff_pairs.append({"name": r["name"], "p": p_, "m": m_, "tol": float(r.get("tolerance_mm", 0.25)),
+                           "lp": net_length_mm(state, p_), "lm": net_length_mm(state, m_), "wp": wp, "wm": wm})
     stackup = stackup_of(state)
-    for rule in state.data["rules"]["custom_rules"]:
-        if rule.get("kind") != "impedance":
+    impedance = []
+    for r in state.data["rules"]["custom_rules"]:
+        if r.get("kind") != "impedance":
             continue
         for name, entry in nets.items():
-            if not _rule_match(rule.get("net_a"), name):
+            if not _rule_match(r.get("net_a"), name):
                 continue
             seg_widths = [float(s.get("width_mm", entry.get("width_mm", class_rules(state, name)["trace_width_mm"])))
                           for s in entry.get("segments", [])]
             if not seg_widths:
                 continue
-            w_required = width_for_impedance(rule["z0_ohm"], stackup["h_mm"], stackup["er"], stackup["t_mm"])
-            w_actual = max(seg_widths)
-            if abs(w_actual - w_required) / w_required * 100 > rule.get("tolerance_pct", 10.0) + _EPS:
-                violations.append(
-                    Violation(
-                        type="impedance",
-                        message=f"{name} : largeur {w_actual:.3f} mm hors cible {w_required:.3f} mm pour Z0={rule['z0_ohm']} ohm (> {rule.get('tolerance_pct', 10.0)} %)",
-                        rule="impedance_mismatch",
-                        net=name,
-                    )
-                )
+            w_required = width_for_impedance(r["z0_ohm"], stackup["h_mm"], stackup["er"], stackup["t_mm"])
+            impedance.append({"net": name, "w_required": w_required,
+                              "tol_pct": float(r.get("tolerance_pct", 10.0)), "w_actual": max(seg_widths)})
+    return {
+        "w": float(board["width_mm"]), "h": float(board["height_mm"]),
+        "boxes": [[ref, *list(_bbox(entry))] for ref, entry in placement.items()],
+        "pos": [[ref, float(entry["x"]), float(entry["y"])] for ref, entry in placement.items()],
+        "outline_ok": outline_ok,
+        "rots": [[ref, float(entry.get("rot", 0))] for ref, entry in placement.items()],
+        "dims": [[ref, *_footprint_of(entry)] for ref, entry in placement.items()],
+        "pads": pads,
+        "keep_out": [[z["x0"], z["y0"], z["x1"], z["y1"]] for z in state.data["constraints"]["keep_out"]],
+        "comp_clearance": float(board.get("component_clearance_mm", rules["clearance_mm"])),
+        "min_ar": float(rules.get("min_annular_ring_mm", 0.10)),
+        "near": near, "length_groups": length_groups, "diff_pairs": diff_pairs, "impedance": impedance,
+    }
 
+
+def _check_placement_misc(state, violations):
+    """Placement + règles diverses (contour, keep-out, annular ring, near, clearance
+    composants, length/diff/impédance) : Rust si disponible, sinon Python.
+    Retourne True si Rust a répondu."""
+    try:
+        from .router_rust import HAS_RUST, netgen_rust as _nr
+        import json as _json
+        if HAS_RUST:
+            rv = _json.loads(_nr.drc_placement(_json.dumps(_placement_payload(state))))
+            for v in rv:
+                violations.append(Violation(type=v.get("type", v["rule"]), message=v["message"],
+                                             rule=v["rule"], net=v.get("net"), ref=v.get("ref"),
+                                             x=v.get("x"), y=v.get("y"),
+                                             severity=v.get("severity", "error")))
+            return True
+    except Exception:
+        pass
+    _check_placement_misc_python(state, violations)
+    return False
+
+
+
+def run_drc(state, expected_nets=None):
+    """Vérifications géométriques et de continuité, déterministes.
+
+    Couvre : contour de carte, non-recouvrement des composants, zones
+    interdites, largeur de piste, perçage/pad de via, clearance entre
+    pistes de nets différents, et continuité électrique des nets routés
+    (pads reliés par segments/vias) — selon la classe IPC déclarée.
+    `expected_nets` : noms de nets de la netlist devant être routés.
+    Les violations couvertes par une dérogation (`waive`) sont ignorées.
+    """
+    board = state.data["board"]
+    sync_plane_antipads(state)
+    rules = board_rules(board)
+    clearance = rules["clearance_mm"]
+    # clearance boîtier-à-boîtier configurable (KiCad applique 0 sur les courtyards)
+    comp_clearance = float(board.get("component_clearance_mm", clearance))
+    width_mm = board["width_mm"]
+    height_mm = board["height_mm"]
+    violations = []
+
+    placement = state.data["placement"]
+    bboxes = {ref: _bbox(entry) for ref, entry in placement.items()}
+    _grid_drc = drc_placement_from_grid(state, float(board.get("component_clearance_mm", clearance)))
+
+    _rust_place = _check_placement_misc(state, violations)
+    _rust_route = _check_routing(state, violations)
+    if not _rust_route:
+        _check_routing_extra_python(state, violations)
+    nets = state.data["routing"]["nets"]
+    segs_by_net = {}
+    for name, entry in nets.items():
+        net_width = entry.get("width_mm", class_rules(state, name)["trace_width_mm"])
+        for seg in entry.get("segments", []):
+            w = float(seg.get("width_mm", net_width))
+            a, b = _seg_of(seg)
+            segs_by_net.setdefault(name, []).append((seg.get("layer", "top"), a, b, w))
+    _check_net_clearance(state, segs_by_net, board, violations)
+    _check_planes(state, violations)
     violations.extend(_check_connectivity(state, expected_nets))
     if _grid_drc is not None:
         # les règles de placement proviennent de la grille d'occupation pré-remplie
