@@ -619,7 +619,7 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
     net_ids = state.data.setdefault("_net_ids", {})
     jobs = []
 
-    def _escape_pt(net, pad, max_d=1.0):
+    def _escape_pt(net, pad, max_d=4.5):  # même portée que la passe d'escape (max_dist_mm=4.0)
         """Point de départ effectif : la via d'escape posée à côté du pad si
         elle existe (routage via->via, comme KiCad), sinon le pad lui-même."""
         entry = state.data["routing"]["nets"].get(net) or {}
