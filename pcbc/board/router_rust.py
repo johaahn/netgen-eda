@@ -22,6 +22,8 @@ except ImportError:
     try:
         import importlib.util
         _so = os.path.join(os.path.dirname(__file__), "..", "..", "rust", "pcbc_rust.so")
+        if not os.path.exists(_so):
+            _so = os.path.join(os.path.dirname(__file__), "..", "pcbc_rust.so")  # wheel: .so in package
         if os.path.exists(_so):
             spec = importlib.util.spec_from_file_location("pcbc_rust", _so)
             pcbc_rust = importlib.util.module_from_spec(spec)
