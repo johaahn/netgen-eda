@@ -231,11 +231,13 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
     for (px, py, pr, pn) in other_vias:
         via_grid.setdefault((int(px // CELL), int(py // CELL)), []).append((px, py, pr, pn))
 
-    def _free(vx, vy, net):
-        """Test géométrique seul (pas d'A*) : hors empreintes et loin des
-        pads/vias des autres nets. O(1) via hash spatial."""
-        if any(b[0] - margin <= vx <= b[2] + margin and
-               b[1] - margin <= vy <= b[3] + margin for b in boxes):
+    def _free(vx, vy, net, own_box=None):
+        """Test géométrique seul (pas d'A*) : hors du footprint DU PAD (les
+        courtyards des autres composants ne bloquent pas une via — seuls les
+        pads/vias des autres nets comptent), loin des pads/vias étrangers.
+        O(1) via hash spatial."""
+        if own_box is not None and (own_box[0] - margin <= vx <= own_box[2] + margin and
+                                    own_box[1] - margin <= vy <= own_box[3] + margin):
             return False
         need = via_pad / 2 + clearance
         cx, cy = int(vx // CELL), int(vy // CELL)
@@ -279,6 +281,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
         if pitch > fine_pitch_mm:
             continue  # pas fine-pitch
         cx, cy = entry["x"], entry["y"]
+        own_box = list(_bbox(entry))
         for pad in pads:
             if _time.time() > deadline:
                 break
@@ -300,7 +303,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                 if gap >= via_pad + 2 * clearance - 1e-9:
                     mx = round((pad["x"] + nb["x"]) / 2 / grid_mm) * grid_mm
                     my = round((pad["y"] + nb["y"]) / 2 / grid_mm) * grid_mm
-                    if _free(mx, my, net):
+                    if _free(mx, my, net, own_box):
                         r = astar_route(state, (pad["x"], pad["y"]), (mx, my), net=net,
                                         layer=pad["layer"], goal_layer=pad["layer"], grid_mm=grid_mm,
                                         allow_via=False, soft=False, penalty=3.0, history=None,
@@ -356,7 +359,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                     vx = round((pad["x"] + ux * d) / grid_mm) * grid_mm
                     vy = round((pad["y"] + uy * d) / grid_mm) * grid_mm
                     d += 0.25
-                    if not _free(vx, vy, net):
+                    if not _free(vx, vy, net, own_box):
                         continue  # la via ne tient pas ici, on continue plus loin
                     # piste droite pad -> via (logique KiCad), pas d'A* nécessaire
                     state.add_segment(net, {"from": [pad["x"], pad["y"]],
