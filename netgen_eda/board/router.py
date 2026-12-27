@@ -246,6 +246,26 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
     for (px, py, pr, pn) in other_vias:
         via_grid.setdefault((int(px // CELL), int(py // CELL)), []).append((px, py, pr, pn))
 
+    from .drc import _seg_rect_dist
+    trace_w = float(rules.get("trace_width_mm", 0.2))
+
+    def _seg_clear(pad, vx, vy, net):
+        """Le trajet droit pad->(vx,vy) doit rester à >= clearance du bord de
+        tout pad étranger (sinon la piste d'escape viole le DRC net_clearance)."""
+        need = clearance + trace_w / 2
+        cx, cy = int((pad["x"] + vx) / 2 // CELL), int((pad["y"] + vy) / 2 // CELL)
+        span = int(math.hypot(vx - pad["x"], vy - pad["y"]) / CELL) + 2
+        for gx in range(cx - span, cx + span + 1):
+            for gy in range(cy - span, cy + span + 1):
+                for (px, py, pr, pn) in pad_grid.get((gx, gy), ()):
+                    if pn == net:
+                        continue
+                    w = h = 2 * pr
+                    d = _seg_rect_dist(pad["x"], pad["y"], vx, vy, px - w/2, py - h/2, w, h)
+                    if d < need:
+                        return False
+        return True
+
     def _free(vx, vy, net, own_box=None):
         """Test géométrique seul (pas d'A*) : hors du footprint DU PAD (les
         courtyards des autres composants ne bloquent pas une via — seuls les
@@ -318,7 +338,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                 if gap >= via_pad + 2 * clearance - 1e-9:
                     mx = round((pad["x"] + nb["x"]) / 2 / grid_mm) * grid_mm
                     my = round((pad["y"] + nb["y"]) / 2 / grid_mm) * grid_mm
-                    if _free(mx, my, net, own_box):
+                    if _free(mx, my, net, own_box) and _seg_clear(pad, mx, my, net):
                         r = astar_route(state, (pad["x"], pad["y"]), (mx, my), net=net,
                                         layer=pad["layer"], goal_layer=pad["layer"], grid_mm=grid_mm,
                                         allow_via=False, soft=False, penalty=3.0, history=None,
@@ -374,7 +394,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                     vx = round((pad["x"] + ux * d) / grid_mm) * grid_mm
                     vy = round((pad["y"] + uy * d) / grid_mm) * grid_mm
                     d += 0.25
-                    if not _free(vx, vy, net, own_box):
+                    if not (_free(vx, vy, net, own_box) and _seg_clear(pad, vx, vy, net)):
                         continue  # la via ne tient pas ici, on continue plus loin
                     # piste droite pad -> via (logique KiCad), pas d'A* nécessaire
                     state.add_segment(net, {"from": [pad["x"], pad["y"]],
@@ -396,7 +416,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                     vx = round((pad["x"] + ux * d) / grid_mm) * grid_mm
                     vy = round((pad["y"] + uy * d) / grid_mm) * grid_mm
                     d += 0.25
-                    if _free(vx, vy, net, own_box):
+                    if _free(vx, vy, net, own_box) and _seg_clear(pad, vx, vy, net):
                         best = (vx, vy)
                 if best is not None:
                     state.add_segment(net, {"from": [pad["x"], pad["y"]],
