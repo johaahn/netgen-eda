@@ -917,7 +917,7 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
             }
         }
     }
-    // pad_size_grid : taille de pad = multiple IMPAIR 2N+1 x grille (halo exact)
+    // PROPOSITION soumise à relecture — pad_size_grid : taille de pad = multiple IMPAIR 2N+1 x grille (halo exact)
     // ne s'applique que si la grille a été explicitement posée (grid_explicit)
     let grid_x = b.grid_explicit.unwrap_or(0.0);
     if grid_x > 0.0 {

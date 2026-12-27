@@ -1135,7 +1135,7 @@ def _check_routing_python(state, violations):
                         )
                         break
 
-    # taille de pad = multiple IMPAIR 2N+1 de la grille (comme la largeur de
+    # PROPOSITION soumise à relecture : taille de pad = multiple IMPAIR 2N+1 de la grille (comme la largeur de
     # piste) : le pad est centré sur sa cellule, son halo est alors exact en
     # DRC géométrique (pas de near-miss < clearance dû à l'arrondi du halo).
     # Ne s'applique que si une grille a été EXPLICITEMENT posée (board.grid_mm),
