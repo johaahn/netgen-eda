@@ -265,31 +265,40 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
             if any(math.hypot(v["x"] - pad["x"], v["y"] - pad["y"]) < pitch
                    for v in entry_r.get("vias", [])):
                 continue  # pad déjà doté d'une via d'escape
+            # 8 directions autour du pad, la radiale (hors composant) d'abord
             dx, dy = pad["x"] - cx, pad["y"] - cy
             n = math.hypot(dx, dy) or 1.0
-            ux, uy = dx / n, dy / n
-            d = max(pitch, 0.3)
+            base = math.atan2(dy, dx)
+            dirs = [base] + [base + math.radians(a) for a in (45, -45, 90, -90, 135, -135, 180)]
             tries = 0
-            while d <= max_dist_mm and tries < 6:
-                vx = round((pad["x"] + ux * d) / grid_mm) * grid_mm
-                vy = round((pad["y"] + uy * d) / grid_mm) * grid_mm
-                d += grid_mm
-                if not _free(vx, vy, net):
-                    continue  # candidat écarté sans A*
-                tries += 1
-                r = astar_route(state, (pad["x"], pad["y"]), (vx, vy), net=net,
-                                layer=pad["layer"], goal_layer=pad["layer"], grid_mm=grid_mm,
-                                allow_via=False, soft=False, penalty=3.0, history=None,
-                                max_expansions=20000, time_budget_ms=300)
-                if r is not None:
-                    for seg in r["segments"]:
-                        state.add_segment(net, seg)
-                    state.add_via(net, {"x": vx, "y": vy, "type": "through",
-                                        "drill_mm": rules["via_drill_mm"],
-                                        "pad_mm": via_pad})
-                    made += 1
+            placed_via = False
+            for ang in dirs:
+                if placed_via or _time.time() > deadline or tries >= 10:
                     break
-                d += grid_mm
+                ux, uy = math.cos(ang), math.sin(ang)
+                d = max(pitch, 0.3)
+                while d <= max_dist_mm:
+                    vx = round((pad["x"] + ux * d) / grid_mm) * grid_mm
+                    vy = round((pad["y"] + uy * d) / grid_mm) * grid_mm
+                    d += grid_mm
+                    if not _free(vx, vy, net):
+                        continue  # candidat écarté sans A*
+                    tries += 1
+                    if tries > 10:
+                        break
+                    r = astar_route(state, (pad["x"], pad["y"]), (vx, vy), net=net,
+                                    layer=pad["layer"], goal_layer=pad["layer"], grid_mm=grid_mm,
+                                    allow_via=False, soft=False, penalty=3.0, history=None,
+                                    max_expansions=20000, time_budget_ms=300)
+                    if r is not None:
+                        for seg in r["segments"]:
+                            state.add_segment(net, seg)
+                        state.add_via(net, {"x": vx, "y": vy, "type": "through",
+                                            "drill_mm": rules["via_drill_mm"],
+                                            "pad_mm": via_pad})
+                        made += 1
+                        placed_via = True
+                        break
     return made
 
 
