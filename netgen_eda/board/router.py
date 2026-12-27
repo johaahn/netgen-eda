@@ -259,7 +259,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
         for pad in pads:
             if pad["net"] not in plane_nets and (nets is None or pad["net"] in nets):
                 todo.append((ref, pad))
-    todo_set = {(r, id(p)) for r, p in todo}
+    todo_set = {(r, round(p['x'],6), round(p['y'],6), p.get('number')) for r, p in todo}
     missing = []  # pads fine-pitch sans via d'escape -> bloquant
     for ref, entry in placed.items():
         if _time.time() > deadline:
@@ -276,7 +276,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
         for pad in pads:
             if _time.time() > deadline:
                 break
-            todo_set.discard((ref, id(pad)))
+            todo_set.discard((ref, round(pad['x'],6), round(pad['y'],6), pad.get('number')))
             net = pad["net"]
             if net in plane_nets or (nets is not None and net not in nets):
                 continue
@@ -344,7 +344,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
             if not placed_via:
                 missing.append(f"{ref}.{pad.get('number')}")
     missing += [f"{r}.{p.get('number')}" for (r, p) in todo
-                if (r, id(p)) in todo_set]
+                if (r, round(p['x'],6), round(p['y'],6), p.get('number')) in todo_set]
     if missing:
         raise RuntimeError(
             f"escape fanout INCOMPLET : {len(missing)} pad(s) fine-pitch sans via "
