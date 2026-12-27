@@ -222,25 +222,31 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
     other_vias = [(v["x"], v["y"], float(v.get("pad_mm", via_pad)) / 2, v.get("net"))
                   for nm, e in state.data["routing"]["nets"].items()
                   for v in e.get("vias", [])]
+    # hash spatial 2 mm pour un test de proximité O(1) (sinon O(nb_pads) par candidat)
+    CELL = 2.0
+    pad_grid = {}
+    for (px, py, pr, pn) in other_pads:
+        pad_grid.setdefault((int(px // CELL), int(py // CELL)), []).append((px, py, pr, pn))
+    via_grid = {}
+    for (px, py, pr, pn) in other_vias:
+        via_grid.setdefault((int(px // CELL), int(py // CELL)), []).append((px, py, pr, pn))
 
     def _free(vx, vy, net):
         """Test géométrique seul (pas d'A*) : hors empreintes et loin des
-        pads/vias des autres nets."""
+        pads/vias des autres nets. O(1) via hash spatial."""
         if any(b[0] - margin <= vx <= b[2] + margin and
                b[1] - margin <= vy <= b[3] + margin for b in boxes):
             return False
         need = via_pad / 2 + clearance
-        for (px, py, pr, pn) in other_pads:
-            if pn == net:
-                continue
-            if abs(px - vx) < need + pr + 0.01 and abs(py - vy) < need + pr + 0.01 \
-               and math.hypot(px - vx, py - vy) < need + pr:
-                return False
-        for (px, py, pr, pn) in other_vias:
-            if pn == net:
-                continue
-            if math.hypot(px - vx, py - vy) < need + pr:
-                return False
+        cx, cy = int(vx // CELL), int(vy // CELL)
+        for gx in (cx - 1, cx, cx + 1):
+            for gy in (cy - 1, cy, cy + 1):
+                for (px, py, pr, pn) in pad_grid.get((gx, gy), ()):
+                    if pn != net and math.hypot(px - vx, py - vy) < need + pr:
+                        return False
+                for (px, py, pr, pn) in via_grid.get((gx, gy), ()):
+                    if pn != net and math.hypot(px - vx, py - vy) < need + pr:
+                        return False
         return True
 
     made = 0
@@ -307,40 +313,61 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                                                 "pad_mm": via_pad})
                             made += 1
                             continue  # via posée dans l'interstice, pad suivant
-            # 8 directions autour du pad, la radiale (hors composant) d'abord
-            dx, dy = pad["x"] - cx, pad["y"] - cy
-            n = math.hypot(dx, dy) or 1.0
-            base = math.atan2(dy, dx)
-            dirs = [base] + [base + math.radians(a) for a in (45, -45, 90, -90, 135, -135, 180)]
+            # logique KiCad : piste DROITE de fanout PERPENDICULAIRE à la rangée
+            # de pads (pas radiale depuis le centre : sur un SODIMM la rangée interne
+            # ferait pointer vers l'autre rangée) + via au premier point où elle
+            # tient (1-3 mm), sans A*
+            nb0 = min((q for q in pads if q is not pad),
+                      key=lambda q: math.hypot(q["x"] - pad["x"], q["y"] - pad["y"]), default=None)
+            if nb0 is not None:
+                tx, ty = nb0["x"] - pad["x"], nb0["y"] - pad["y"]
+                tn = math.hypot(tx, ty) or 1.0
+                nx, ny = -ty / tn, tx / tn  # normale à la rangée
+                # côté extérieur (away du centre du composant)
+                if nx * (pad["x"] - cx) + ny * (pad["y"] - cy) < 0:
+                    nx, ny = -nx, -ny
+                base = math.atan2(ny, nx)
+            else:
+                base = math.atan2(pad["y"] - cy, pad["x"] - cx)
+            dirs = [base] + [base + math.radians(a) for a in (30, -30, 60, -60, 90, -90, 180)]
             tries = 0
             placed_via = False
+            # sortie du bbox du composant le long de la direction (1 candidat),
+            # puis quelques pas de secours
+            mybox = next((b for b in boxes
+                          if b[0] - 1e-9 <= pad["x"] <= b[2] + 1e-9 and
+                             b[1] - 1e-9 <= pad["y"] <= b[3] + 1e-9), None)
             for ang in dirs:
                 if placed_via or _time.time() > deadline or tries >= 10:
                     break
                 ux, uy = math.cos(ang), math.sin(ang)
-                d = max(pitch, 0.3)
-                while d <= max_dist_mm:
+                d0 = max(pitch, 0.3)
+                if mybox is not None:
+                    # distance jusqu'au bord du bbox + marge
+                    t = 1e9
+                    if ux > 1e-9: t = min(t, (mybox[2] + margin - pad["x"]) / ux)
+                    if ux < -1e-9: t = min(t, (mybox[0] - margin - pad["x"]) / ux)
+                    if uy > 1e-9: t = min(t, (mybox[3] + margin - pad["y"]) / uy)
+                    if uy < -1e-9: t = min(t, (mybox[1] - margin - pad["y"]) / uy)
+                    if t < 1e9:
+                        d0 = max(d0, t)
+                d = max(pitch, 0.5)
+                while d <= max_dist_mm and not placed_via:
                     vx = round((pad["x"] + ux * d) / grid_mm) * grid_mm
                     vy = round((pad["y"] + uy * d) / grid_mm) * grid_mm
-                    d += grid_mm
+                    d += 0.25
                     if not _free(vx, vy, net):
-                        continue  # candidat écarté sans A*
-                    tries += 1
-                    if tries > 10:
-                        break
-                    r = astar_route(state, (pad["x"], pad["y"]), (vx, vy), net=net,
-                                    layer=pad["layer"], goal_layer=pad["layer"], grid_mm=grid_mm,
-                                    allow_via=False, soft=False, penalty=3.0, history=None,
-                                    max_expansions=20000, time_budget_ms=300)
-                    if r is not None:
-                        for seg in r["segments"]:
-                            state.add_segment(net, seg)
-                        state.add_via(net, {"x": vx, "y": vy, "type": "through",
-                                            "drill_mm": rules["via_drill_mm"],
-                                            "pad_mm": via_pad})
-                        made += 1
-                        placed_via = True
-                        break
+                        continue  # la via ne tient pas ici, on continue plus loin
+                    # piste droite pad -> via (logique KiCad), pas d'A* nécessaire
+                    state.add_segment(net, {"from": [pad["x"], pad["y"]],
+                                            "to": [vx, vy],
+                                            "layer": pad["layer"],
+                                            "width_mm": rules["trace_width_mm"]})
+                    state.add_via(net, {"x": vx, "y": vy, "type": "through",
+                                        "drill_mm": rules["via_drill_mm"],
+                                        "pad_mm": via_pad})
+                    made += 1
+                    placed_via = True
             if not placed_via:
                 missing.append(f"{ref}.{pad.get('number')}")
     missing += [f"{r}.{p.get('number')}" for (r, p) in todo
