@@ -118,6 +118,11 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
   désactiver. Comme dans le projet KiCad amont (antmicro/jetson-nano-baseboard) :
   pas de via-in-pad sur les connecteurs SMD — fanout sur la couche externe puis
   vias traversantes entre les pads.
+- **Plafond dur de 60 s sur chaque appel de routage** : `TIME_BUDGET_CAP_MS = 60_000`
+  (`netgen_eda/board/router.py`) — tout `time_budget_ms` demandé est ramené sous ce
+  plafond (`_cap_budget`), dans `astar_route`, `connect_net` et le payload Rust.
+  La durée ne résout pas les problèmes de design : un net qui ne passe pas en 60 s
+  est un problème de source (obstacles, ordre, escape), pas de budget.
 - **Budgets stricts de secours** : la boucle de retry et la passe PathFinder
   (`pathfinder_rescue`) ont des budgets capés — `max_attempts=4`,
   `time_budget_ms=250` par appel A*, `max_iter=4`, deadline globale

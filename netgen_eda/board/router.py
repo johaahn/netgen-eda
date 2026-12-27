@@ -19,6 +19,18 @@ if not HAS_RUST:
 
 import time as _time
 
+# Plafond dur par défaut sur CHAQUE appel de routage (A*, batch, rescue) :
+# aucun appel ne dépasse 60 s, quoi qu'on lui demande. La durée ne résout pas
+# les problèmes de design — un net qui ne passe pas en 60 s ne passera pas.
+TIME_BUDGET_CAP_MS = 60_000
+
+def _cap_budget(time_budget_ms):
+    """Ramène tout budget demandé sous le plafond par défaut de 60 s."""
+    try:
+        return min(float(time_budget_ms), TIME_BUDGET_CAP_MS)
+    except (TypeError, ValueError):
+        return TIME_BUDGET_CAP_MS
+
 ROUTE_STATS = {"calls": 0, "timeouts": 0, "failures": 0, "ms_total": 0.0, "per_net_ms": {},
                "failed_nets": [], "expansions": 0, "per_net_exp": {}}  # [(net, raison)] : nets non routés (max_attempts ou impossible)
 
@@ -28,9 +40,11 @@ def astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid
                 soft=False, penalty=3.0, history=None, time_budget_ms=2000,
                 pth_multilayer=False):
     """Route A* (Rust) entre deux points. Retourne {"segments", "vias"} ou None.
+    Tout appel est capé à TIME_BUDGET_CAP_MS (60 s) quoi qu'on demande.
     soft=True : les pistes des autres nets ne bloquent pas, elles coutent
     `penalty` de plus (congestion négociée PathFinder) ; `history` est une
     liste de [x, y, layer, cost] de cellules déjà congestionnées."""
+    time_budget_ms = _cap_budget(time_budget_ms)
     t0 = _time.perf_counter()
     r = rust_astar_route(state, start, goal, net=net, layer=layer, grid_mm=grid_mm,
                          allow_via=allow_via, via_cost=via_cost,
@@ -250,7 +264,9 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
     """Connecte entre eux tous les pads d'un net (A* Rust + vias), journalisé.
 
     La grille effective est plafonnée à la moitié du plus petit pitch de pads
-    (la grille doit rester < pitch pour atteindre les pads)."""
+    (la grille doit rester < pitch pour atteindre les pads). Tout appel A* est
+    capé à TIME_BUDGET_CAP_MS (60 s)."""
+    time_budget_ms = _cap_budget(time_budget_ms)
     if grid_mm is None:
         grid_mm = board_grid_mm(state.data["board"])  # grille unique de la carte
     pads = []
