@@ -830,14 +830,14 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
         if not r["ok"]:
             ROUTE_STATS["failures"] += 1
             ROUTE_STATS["failed_nets"].append((net, "impossible : aucun chemin A* trouvé (obstacles)"))
-        # largeur 2N+1 x grille + application des résultats
+        # largeur = multiple entier de la grille (2N ou 2N+1) + application des résultats
         from .geometry import board_grid_mm as _bgm
         import math as _m
         _g = _bgm(state.data["board"])
         entry = state.data["routing"]["nets"].get(net)
         w = (entry or {}).get("width_mm") or class_rules(state, net)["trace_width_mm"]
         from .geometry import snap_width_2n1
-        w = snap_width_2n1(w, _g, w)  # jamais sous la largeur demandée du net
+        w = snap_width_2n1(w, _g, w)  # multiple entier (2N/2N+1), jamais sous la largeur demandée
         for seg in r.get("segments", []):
             seg = dict(seg)
             seg["width_mm"] = w

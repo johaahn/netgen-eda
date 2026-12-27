@@ -78,6 +78,44 @@ impl Eq for Node {}
 impl PartialOrd for Node { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } }
 impl Ord for Node { fn cmp(&self, o: &Self) -> std::cmp::Ordering { o.f.to_bits().cmp(&self.f.to_bits()) } }
 
+/// Cellules occupées par un segment de largeur `w` (mm) sur la grille `grid` :
+/// bande PERPENDICULAIRE au sens d'avancement. Multiple impair 2N+1 -> remplissage
+/// symétrique [-N, N] autour de la cellule centrale ; multiple pair 2N ->
+/// remplissage UNIQUEMENT à droite du point d'avancement [0, 2N-1] (normale
+/// droite r = (uy, -ux)), la cellule centrale servant de bord gauche.
+/// `extra_mm` ajoute une marge (demi-largeur du net en cours) + clearance
+/// de part et d'autre du cuivre, en cellules entières.
+fn seg_strip_cells(w: f64, extra_mm: f64, clearance: f64, grid: f64,
+                   x1: f64, y1: f64, x2: f64, y2: f64, nx: i64, ny: i64) -> Vec<(i64, i64)> {
+    let len = ((x2 - x1).hypot(y2 - y1)).max(grid);
+    let ux = (x2 - x1) / len;
+    let uy = (y2 - y1) / len;
+    let (rx, ry) = (uy, -ux); // normale droite du sens d'avancement
+    let k = ((w / grid).round() as i64).max(1);
+    let (lo, hi) = if k % 2 == 1 { (-(k / 2), k / 2) } else { (0, k - 1) };
+    let clr = (((clearance + extra_mm) / grid).ceil() as i64).max(0);
+    let reach = (hi - lo) / 2 + clr + 1;
+    let steps = (len / (grid / 2.0)).ceil() as i64;
+    let mut out = Vec::new();
+    for s in 0..=steps {
+        let t = s as f64 / steps as f64;
+        let (cx, cy) = (x1 + t * (x2 - x1), y1 + t * (y2 - y1));
+        let ccx = (cx / grid).round() as i64;
+        let ccy = (cy / grid).round() as i64;
+        for x in (ccx - reach).max(0)..=(ccx + reach).min(nx - 1) {
+            for y in (ccy - reach).max(0)..=(ccy + reach).min(ny - 1) {
+                let po = (x - ccx) as f64 * rx + (y - ccy) as f64 * ry; // offset perpendiculaire (cellules)
+                let ao = (x - ccx) as f64 * ux + (y - ccy) as f64 * uy; // offset longitudinal (cellules)
+                if po >= (lo - clr) as f64 - 1e-9 && po <= (hi + clr) as f64 + 1e-9
+                    && ao >= -(reach as f64) && ao <= reach as f64 {
+                    out.push((x, y));
+                }
+            }
+        }
+    }
+    out
+}
+
 #[pyfunction]
 fn astar_route(payload: &str) -> PyResult<String> {
     let p: Payload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
@@ -201,50 +239,20 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
             wr!(s_own, owner, idx(x, y, bl), 1);
         }}
     }
-    // COULOIR en nombre ENTIER de cellules de grille : r_cells = ceil((w/2+clearance)/grid)
+    // COULOIR en bande perpendiculaire au sens d'avancement (voir seg_strip_cells) :
+    // largeur 2N paire -> cuivre uniquement à droite du point d'avancement
     for &(x1, y1, x2, y2, l, w) in &p.segs {
-        // couloir = ceil((demi-largeur + clearance) / grille), en cellules entières
-        let r_cells = (((w / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
-        let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
-        let steps = (len / (p.grid / 2.0)).ceil() as i64;
-        for s in 0..=steps {
-            let t = s as f64 / steps as f64;
-            let (cx, cy) = (x1 + t * (x2 - x1), y1 + t * (y2 - y1));
-            let ccx = (cx / p.grid).round() as i64;
-            let ccy = (cy / p.grid).round() as i64;
-            let ix0 = (ccx - r_cells).max(0);
-            let ix1 = (ccx + r_cells).min(nx - 1);
-            let iy0 = (ccy - r_cells).max(0);
-            let iy1 = (ccy + r_cells).min(ny - 1);
-            for x in ix0..=ix1 { for y in iy0..=iy1 {
-                let dx = x - ccx; let dy = y - ccy;
-                if dx * dx + dy * dy <= r_cells * r_cells {
-                    wr_routed!(idx(x, y, l as usize));
-                }
-            }}
+        for (x, y) in seg_strip_cells(w, 0.0, p.clearance, p.grid, x1, y1, x2, y2, nx, ny) {
+            wr_routed!(idx(x, y, l as usize));
         }
     }
     // segments routés dans ce batch (avec leur net) : owner = net_id -> passable pour ce net
     for &(x1, y1, x2, y2, l, w, owner) in &p.segs_own {
         // couloir bord-à-bord : + demi-largeur du net EN COURS (p.net_id)
         let w_self = p.net_widths.iter().find(|(n, _)| *n == p.net_id).map(|(_, w)| *w).unwrap_or(0.2);
-        let r_cells = (((w / 2.0 + w_self / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
-        let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
-        let steps = (len / (p.grid / 2.0)).ceil() as i64;
-        for st in 0..=steps {
-            let t = st as f64 / steps as f64;
-            let (cx, cy) = (x1 + t * (x2 - x1), y1 + t * (y2 - y1));
-            let ccx = (cx / p.grid).round() as i64;
-            let ccy = (cy / p.grid).round() as i64;
-            for x in (ccx - r_cells).max(0)..=(ccx + r_cells).min(nx - 1) {
-                for y in (ccy - r_cells).max(0)..=(ccy + r_cells).min(ny - 1) {
-                    let dx = x - ccx; let dy = y - ccy;
-                    if dx * dx + dy * dy <= r_cells * r_cells {
-                        let k = idx(x, y, l as usize);
-                        if routed[k] == 0 { routed[k] = owner; }
-                    }
-                }
-            }
+        for (x, y) in seg_strip_cells(w, w_self / 2.0, p.clearance, p.grid, x1, y1, x2, y2, nx, ny) {
+            let k = idx(x, y, l as usize);
+            if routed[k] == 0 { routed[k] = owner; }
         }
     }
     // vias des autres nets (delta) : écrits directement dans la grille ROUTED
@@ -265,26 +273,10 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     }
     // segments "souples" (PathFinder) : pénalité au lieu de blocage dur
     for &(x1, y1, x2, y2, l, w, pen0) in &p.soft_segs {
-        let r_cells = (((w / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
-        let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
-        let steps = (len / (p.grid / 2.0)).ceil() as i64;
-        for s in 0..=steps {
-            let t = s as f64 / steps as f64;
-            let (cx, cy) = (x1 + t * (x2 - x1), y1 + t * (y2 - y1));
-            let ccx = (cx / p.grid).round() as i64;
-            let ccy = (cy / p.grid).round() as i64;
-            let ix0 = (ccx - r_cells).max(0);
-            let ix1 = (ccx + r_cells).min(nx - 1);
-            let iy0 = (ccy - r_cells).max(0);
-            let iy1 = (ccy + r_cells).min(ny - 1);
-            for x in ix0..=ix1 { for y in iy0..=iy1 {
-                let dx = x - ccx; let dy = y - ccy;
-                if dx * dx + dy * dy <= r_cells * r_cells {
-                    let k = idx(x, y, l as usize);
-                    let p0 = rd!(s_pen, pen, k, 0.0);
-                    wr!(s_pen, pen, k, p0 + pen0);
-                }
-            }}
+        for (x, y) in seg_strip_cells(w, 0.0, p.clearance, p.grid, x1, y1, x2, y2, nx, ny) {
+            let k = idx(x, y, l as usize);
+            let p0 = rd!(s_pen, pen, k, 0.0);
+            wr!(s_pen, pen, k, p0 + pen0);
         }
     }
     // historique de congestion : coût supplémentaire par cellule

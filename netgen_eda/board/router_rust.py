@@ -196,7 +196,7 @@ def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None,
     _g = board_grid_mm(state.data["board"])
     import math as _m
     from .geometry import snap_width_2n1
-    width = snap_width_2n1(width, _g, width)  # 2N+1 cellules, point au centre, jamais sous la largeur demandée
+    width = snap_width_2n1(width, _g, width)  # multiple entier 2N/2N+1 cellules, jamais sous la largeur demandée
     for seg in data["segments"]:
         seg["width_mm"] = width
     for via in data["vias"]:

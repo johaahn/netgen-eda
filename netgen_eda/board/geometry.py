@@ -424,20 +424,17 @@ def board_grid_mm(board):
 
 
 def snap_width_2n1(width_mm, grid_mm, min_mm=0.0):
-    """Snappe une largeur de piste au multiple IMPAIR 2N+1 de la grille (point
-    d'avance au centre), sans descendre sous max(min_mm, width_mm demandé).
-    Retourne la largeur snappée."""
+    """Snappe une largeur de piste à un multiple ENTIER de la grille (2N ou 2N+1),
+    sans descendre sous max(min_mm, width_mm demandé). Retourne la largeur snappée.
+
+    Le routeur peint la piste à droite du point d'avancement pour un multiple
+    pair (2N cellules à droite de la cellule centrale = bord gauche), symétrique
+    (2N+1) pour un multiple impair."""
     import math
     g = float(grid_mm)
-    # jamais sous le min IPC ; le plus proche multiple impair sinon
     if g <= 0:
         return float(width_mm)
     wc = max(1, int(math.floor(width_mm / g + 0.5)))
-    if wc % 2 == 0:
-        lo = wc - 1
-        wc = lo if (lo >= 1 and lo * g >= min_mm - 1e-9) else wc + 1
     if wc * g < min_mm - 1e-9:
         wc = int(math.ceil(min_mm / g - 1e-9))
-        if wc % 2 == 0:
-            wc += 1
     return wc * g

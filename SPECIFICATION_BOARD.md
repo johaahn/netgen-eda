@@ -31,6 +31,10 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
   (check DRC `pad_grid_alignment` = ERREUR no-go, `board.grid_mm`, défaut 0,05 mm). Un composant au
   pas incompatible est remplacé par un boîtier compatible — on ne touche jamais
   aux pads (fixés par l'empreinte).
+- **Largeur de piste = multiple ENTIER de la grille** (check DRC `trace_width_grid`) :
+  2N+1 (impair, remplissage symétrique autour de la cellule d'avancement) ou 2N (pair,
+  le routeur ne remplit le cuivre qu'à droite du point d'avancement, normale droite
+  du segment — la cellule centrale sert de bord gauche).
 - **Rejouabilité** : le JSON d'état est indépendant du script de schéma ; chaque
   étage reprend là où il s'est arrêté (pas de reprise à zéro).
 

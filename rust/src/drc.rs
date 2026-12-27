@@ -887,8 +887,8 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
     let _ = 0.0;
     let clearance = p.clearance;
 
-    // trace_width_grid : largeur déclarée du net = 2N+1 x grille (comme le Python :
-    // on ne teste que la largeur d'entrée du net, pas chaque segment)
+    // trace_width_grid : largeur déclarée du net = multiple ENTIER x grille
+    // (2N ou 2N+1, comme le Python : on ne teste que la largeur d'entrée du net)
     if b.grid > 0.0 {
         let mut seen = std::collections::HashSet::new();
         for name in &names_ordered(&p.nets) {
@@ -897,8 +897,8 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
                     continue;
                 }
                 let wc = w / b.grid;
-                if (wc - wc.round()).abs() > 1e-6 || (wc.round() as i64) % 2 == 0 {
-                    out.push(Viol::new("trace_width_grid", name.clone(), 0.0, 0.0, format!("largeur de piste {:.3} mm doit être 2N+1 x grille ({:.4} mm)", w, b.grid)));
+                if (wc - wc.round()).abs() > 1e-6 {
+                    out.push(Viol::new("trace_width_grid", name.clone(), 0.0, 0.0, format!("largeur de piste {:.3} mm doit être un multiple entier de la grille ({:.4} mm)", w, b.grid)));
                     break;
                 }
             }

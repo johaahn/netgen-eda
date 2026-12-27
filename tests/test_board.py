@@ -2409,3 +2409,37 @@ class TestTraceWidthGrid(unittest.TestCase):
         viol = [v for v in run_drc(state) if v.rule == "trace_width_grid"]
         self.assertEqual(len(viol), 1)
         self.assertEqual(viol[0].severity, "error")
+
+
+class TestEvenTraceWidth2N(unittest.TestCase):
+    """Largeur de piste 2N (multiple pair de la grille) : le routeur remplit le
+    cuivre uniquement à droite du point d'avancement ; le DRC trace_width_grid
+    accepte tout multiple entier."""
+
+    def test_snap_width_accepts_even_multiple(self):
+        from netgen_eda.board.geometry import snap_width_2n1
+        # 2N pair accepté : 0.2 mm = 4 x 0.05
+        self.assertAlmostEqual(snap_width_2n1(0.2, 0.05, 0.15), 0.2)
+        # jamais sous le min : min 0.21 -> 0.25 (5 x 0.05)
+        self.assertAlmostEqual(snap_width_2n1(0.2, 0.05, 0.21), 0.25)
+        # impair inchangé : 2.973 -> 2.95 (59 x 0.05)
+        self.assertAlmostEqual(snap_width_2n1(2.973, 0.05, 0.2), 2.95)
+
+    def test_route_even_width_drc_clean(self):
+        from netgen_eda.board import BoardState, connect_net, run_drc
+        state = BoardState()
+        state.set_board(40, 20, layers=2, ipc_class="2", grid_mm=0.05,
+                        design_rules={"clearance_mm": 0.1, "trace_width_mm": 0.2,
+                                      "via_drill_mm": 0.3, "via_pad_mm": 0.6})
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": "SIG", "x": -2, "y": 0, "size_mm": 1.0},
+            {"net": "SIG", "x": 2, "y": 0, "size_mm": 1.0}]}
+        state.place("R1", 5, 10, footprint=fp)
+        state.place("R2", 35, 10, footprint=fp)
+        # largeur 0.2 mm = 4 x 0.05 (2N pair) : routable et DRC-clean
+        self.assertTrue(connect_net(state, "SIG", grid_mm=0.05))
+        state.route_net("SIG", segments=state.data["routing"]["nets"]["SIG"]["segments"],
+                        width_mm=0.2)
+        violations = run_drc(state, expected_nets=["SIG"])
+        self.assertEqual([v for v in violations if v.rule == "trace_width_grid"], [])
+        self.assertEqual([v for v in violations if v.rule == "net_connectivity"], [])

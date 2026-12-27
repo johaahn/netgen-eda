@@ -1098,15 +1098,16 @@ def _check_routing_python(state, violations):
     npth_holes = npth_shapes(board)
     cutouts = board.get("cutouts") or []
 
-    # largeur de piste = multiple de la grille (no-go, comme pour les pads)
+    # largeur de piste = multiple entier de la grille (2N ou 2N+1, no-go comme
+    # pour les pads ; 2N = remplissage à droite du point d'avancement)
     _g0 = board_grid_mm(board)
     if _g0 > 0:
         for _w in [float(e.get("width_mm")) for e in state.data["routing"]["nets"].values() if e.get("width_mm")]:
             _wc = _w / _g0
-            if abs(_wc - round(_wc)) > 1e-6 or round(_wc) % 2 == 0:
+            if abs(_wc - round(_wc)) > 1e-6:
                 violations.append(Violation(
                     type="grid_alignment", severity="error",
-                    message=f"largeur de piste {_w} mm doit être 2N+1 x grille ({_g0} mm)",
+                    message=f"largeur de piste {_w} mm doit être un multiple entier de la grille ({_g0} mm)",
                     rule="trace_width_grid"))
                 break
 
