@@ -46,12 +46,17 @@ struct Payload {
     #[serde(default = "default_nl")] n_layers: usize,
     #[serde(default)] layer_names: Vec<String>,
     #[serde(default)] net_id: u32, // id numérique du net routé (0 = aucun) : owner==net_id est déblocable
+    #[serde(default)] net_widths: Vec<(u32, f64)>, // net_id -> largeur propre : couloir des segs_own = w/2 + w_self/2 + clearance
     #[serde(default = "default_w")] heuristic_weight: f64, // w : f = g + w*h (w>1 = recherche plus gloutonne)
     #[serde(default)] board_uid: String, // carte courante : invalide BASE/ROUTED si changé
     #[serde(default)] unblock_boxes: Vec<(f64, f64, f64, f64)>, // bboxes des composants du net courant (débloquées)
     #[serde(default)] comp_boxes: Vec<(f64, f64, f64, f64, u8)>, // bboxes composants (x0,y0,x1,y1,couche) : ne bloquent QUE leur couche
     #[serde(default)] pad_layers: Vec<(f64, f64, f64, u32, u32)>, // pads (x,y,r,nid,mask) : SMD = sa couche, PTH = toutes
+    #[serde(default = "default_budget_ms")] time_budget_ms: f64, // VRAI deadline : vérifié dans la boucle A*
+    #[serde(default = "default_max_expansions")] max_expansions: usize, // plafond dur d'expansions
 }
+fn default_budget_ms() -> f64 { 2000.0 }
+fn default_max_expansions() -> usize { 200000 }
 fn default_nl() -> usize { 2 }
 fn default_w() -> f64 { 2.0 }
 fn default_via() -> f64 { 5.0 }
@@ -77,12 +82,13 @@ impl Ord for Node { fn cmp(&self, o: &Self) -> std::cmp::Ordering { o.f.to_bits(
 fn astar_route(payload: &str) -> PyResult<String> {
     let p: Payload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     match astar_core(p) {
-        None => Ok("null".to_string()),
-        Some(out) => Ok(serde_json::to_string(&out).unwrap()),
+        Err("timeout") => Ok(r#"{"timeout":true,"segments":[],"vias":[],"expansions":0}"#.to_string()),
+        Err(_) => Ok("null".to_string()),
+        Ok(out) => Ok(serde_json::to_string(&out).unwrap()),
     }
 }
 
-fn astar_core(p: Payload) -> Option<Out> {
+fn astar_core(p: Payload) -> Result<Out, &'static str> {
     // PAS de fenêtre de recherche : l'A* couvre la grille complète width×height,
     // en coordonnées absolues (offx = offy = 0)
     let (offx, offy) = (0.0, 0.0);
@@ -220,7 +226,9 @@ fn astar_core(p: Payload) -> Option<Out> {
     }
     // segments routés dans ce batch (avec leur net) : owner = net_id -> passable pour ce net
     for &(x1, y1, x2, y2, l, w, owner) in &p.segs_own {
-        let r_cells = (((w / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
+        // couloir bord-à-bord : + demi-largeur du net EN COURS (p.net_id)
+        let w_self = p.net_widths.iter().find(|(n, _)| *n == p.net_id).map(|(_, w)| *w).unwrap_or(0.2);
+        let r_cells = (((w / 2.0 + w_self / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for st in 0..=steps {
@@ -337,16 +345,18 @@ fn astar_core(p: Payload) -> Option<Out> {
     // 4 directions uniquement : PAS de diagonale pour l'instant
     let dirs: [(i64, i64, f64); 4] = [(1,0,1.0),(-1,0,1.0),(0,1,1.0),(0,-1,1.0)];
     let mut expansions = 0usize;
+    let t0 = std::time::Instant::now(); // deadline réel : time_budget_ms est un VRAI timeout
     let goal_node = loop {
         match heap.pop() {
-            None => return None,
+            None => return Err("nopath"),
             Some(n) => {
                 if (n.x, n.y) == (gx, gy) && n.l == p.goal_layer.unwrap_or(p.start_layer) { break (n.x, n.y, n.l); }
                 let key = idx(n.x, n.y, n.l as usize);
                 if n.g > rd!(s_g, gscore, key, f64::INFINITY) { continue; }
                 expansions += 1;
-                // PAS de limite interne : l'A* va jusqu'au bout (goal ou tas vide).
-                // Le seul arrêt est au niveau Python : max_attempts dans connect_net.
+                if expansions >= p.max_expansions { return Err("timeout"); }
+                if expansions % 1024 == 0
+                    && t0.elapsed().as_secs_f64() * 1000.0 > p.time_budget_ms { return Err("timeout"); }
                 for &(dx, dy, cost) in &dirs {
                     let (jx, jy) = (n.x + dx, n.y + dy);
                     if jx < 0 || jy < 0 || jx >= nx || jy >= ny { continue; }
@@ -413,7 +423,7 @@ fn astar_core(p: Payload) -> Option<Out> {
         i = if j + 1 < path.len() && path[j + 1].2 != path[i].2 { j + 1 } else { j };
         if i <= j { i = j + 1; }
     }
-    Some(Out { segments, vias, expansions })
+    Ok(Out { segments, vias, expansions })
 }
 
 
@@ -435,15 +445,20 @@ struct AllPayload {
 
 #[pyfunction]
 fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
-    let ap: AllPayload = serde_json::from_str(payload)
+    let mut ap: AllPayload = serde_json::from_str(payload)
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     let total = ap.nets.len();
     let mut results: Vec<serde_json::Value> = Vec::new();
     let mut last_cb = std::time::Instant::now();
     // segments déjà routés pendant ce batch : re-marqués dans ROUTED via p.segs
     let mut acc_segs: Vec<(f64, f64, f64, f64, u8, f64, u32)> = Vec::new();
+    // largeur propre par net : couloir des segments déjà routés = w/2 + w_self/2 + clearance
+    let net_widths: std::collections::HashMap<u32, f64> = ap.nets.iter()
+        .map(|j| (j.net_id, j.width.unwrap_or(0.2))).collect();
+    ap.base.net_widths = net_widths.iter().map(|(k, v)| (*k, *v)).collect();
     for (i, job) in ap.nets.iter().enumerate() {
         let t0 = std::time::Instant::now();
+        let w_job = job.width.unwrap_or(0.2);
         let mut segments = Vec::new();
         let mut vias = Vec::new();
         let mut expansions = 0usize;
@@ -456,14 +471,15 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
             p.net_id = job.net_id;
             p.segs_own = acc_segs.clone(); // routé dans ce batch, owner=net_id
             match astar_core(p) {
-                None => { ok = false; }
-                Some(out) => {
+                Err(_) => { ok = false; }
+                Ok(out) => {
                     expansions += out.expansions;
-                    for seg in &out.segments {
+                    for mut seg in out.segments {
+                        seg.width_mm = w_job; // largeur réelle du net (pas le défaut 0.2)
                         let l = ap.base.layer_names.iter().position(|n| *n == seg.layer).unwrap_or(0) as u8;
                         acc_segs.push((seg.from[0], seg.from[1], seg.to[0], seg.to[1], l, seg.width_mm, job.net_id));
+                        segments.push(seg);
                     }
-                    segments.extend(out.segments);
                     vias.extend(out.vias);
                 }
             }
@@ -499,6 +515,7 @@ struct GridPayload {
     #[serde(default)] boxes: Vec<(f64, f64, f64, f64)>, // x0,y0,x1,y1 par composant, même ordre que refs
     #[serde(default)] npth_circles: Vec<(f64, f64, f64)>, // x,y,rayon : écrits dans la grille (owner=1)
     #[serde(default)] pad_circles: Vec<(f64, f64, f64, u32)>, // pads (x,y,r,nid) : owner = 1M + nid (interdit sauf pour ce net)
+    #[serde(default)] pad_rects: Vec<(f64, f64, f64, f64, u32)>, // pads rect (x,y,w,h,nid) : blocage exact, pas un cercle
     #[serde(default)] board_uid: String,
     #[serde(default)] clearance: f64, // marge de clearance autour contour/découpe/NPTH
 }
@@ -549,6 +566,22 @@ fn prefill_grid(payload: &str) -> PyResult<String> {
                 let dx = x - ccx; let dy = y - ccy;
                 if dx * dx + dy * dy <= r_cells * r_cells {
                     owner[x as usize * ny + y as usize] = 1;
+                }
+            }
+        }
+    }
+    for &(cx, cy, w, h, nid) in &p.pad_rects {
+        // blocage rectangulaire exact + marge clearance (en cellules, arrondi SUP)
+        let hw = (w / 2.0 + p.clearance) / p.grid;
+        let hh = (h / 2.0 + p.clearance) / p.grid;
+        let ccx = (cx / p.grid).round() as i64;
+        let ccy = (cy / p.grid).round() as i64;
+        let rx = hw.ceil().max(1.0) as i64;
+        let ry = hh.ceil().max(1.0) as i64;
+        for x in (ccx - rx).max(0)..=(ccx + rx).min(nx as i64 - 1) {
+            for y in (ccy - ry).max(0)..=(ccy + ry).min(ny as i64 - 1) {
+                if owner[x as usize * ny + y as usize] == 0 {
+                    owner[x as usize * ny + y as usize] = 1_000_000 + nid;
                 }
             }
         }
@@ -631,8 +664,16 @@ fn grid_candidates() -> PyResult<String> {
     Ok(serde_json::to_string(&out).unwrap())
 }
 
+pub mod drc;
+
 #[pymodule]
 fn netgen_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(drc::drc_check, m)?)?;
+    m.add_function(wrap_pyfunction!(drc::drc_connectivity, m)?)?;
+    m.add_function(wrap_pyfunction!(drc::drc_planes, m)?)?;
+    m.add_function(wrap_pyfunction!(drc::drc_routing, m)?)?;
+    m.add_function(wrap_pyfunction!(drc::drc_extensions, m)?)?;
+    m.add_function(wrap_pyfunction!(drc::drc_placement, m)?)?;
     m.add_function(wrap_pyfunction!(astar_route, m)?)?;
     m.add_function(wrap_pyfunction!(route_all, m)?)?;
     m.add_function(wrap_pyfunction!(auto_place, m)?)?;
@@ -654,6 +695,7 @@ struct PlacePayload {
     #[serde(default)] rots: Vec<f64>,      // rotation initiale (degrés) par ref
     #[serde(default)] outline: Vec<(f64, f64)>,   // contour aplati ; vide = rectangle width×height
     #[serde(default)] cutouts: Vec<Vec<(f64, f64)>>, // découpes internes (polygones absolus)
+    #[serde(default)] npth_circles: Vec<(f64, f64, f64)>, // trous NPTH (x,y,rayon+clearance) : interdits au placement
     iterations: usize,
 }
 
@@ -788,7 +830,9 @@ fn auto_place(payload: &str) -> PyResult<String> {
     let rect_contains = |i: usize, x: f64, y: f64, rot: f64| {
         let (hw, hh) = aabb_half(i, rot);
         if p.outline.is_empty() {
-            return x >= hw && x <= p.width - hw && y >= hh && y <= p.height - hh;
+            // marge de clearance au bord (cohérent avec le DRC board_outline grille)
+            return x >= hw + p.clearance && x <= p.width - hw - p.clearance
+                && y >= hh + p.clearance && y <= p.height - hh - p.clearance;
         }
         // les 8 points remarquables de la AABB (4 coins + 4 milieux d'arêtes) doivent
         // être dans le contour, et hors des découpes avec au moins `clearance` de marge
@@ -800,6 +844,9 @@ fn auto_place(payload: &str) -> PyResult<String> {
                 point_in_poly(cx, cy, &p.outline)
                     && p.cutouts.iter().all(|cut| {
                         !point_in_poly(cx, cy, cut) && dist_point_poly(cx, cy, cut) >= p.clearance
+                    })
+                    && p.npth_circles.iter().all(|&(nx, ny, nr)| {
+                        ((cx - nx).powi(2) + (cy - ny).powi(2)).sqrt() >= nr
                     })
             })
     };

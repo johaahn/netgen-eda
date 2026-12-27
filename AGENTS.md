@@ -23,7 +23,15 @@ Règles de travail pour toute conception de schéma avec cette librairie (spec :
 > **La grille de routage s'aligne sur le pas (pitch) minimum des pads des composants
 > de la carte : `grid_mm <= pitch_min / 2` (idéalement un diviseur commun de tous les
 > pas). Les rotations sont des multiples de 90° uniquement, donc les pads tombent
-> exactement sur la grille (vérifié par le check DRC `pad_grid_alignment`).**
+> exactement sur la grille (vérifié par le check DRC `pad_grid_alignment`).
+>
+> **FORMULE EN GROS : `grid = PGCD(pitches_pads, clearance_mm, trace_width_mm)`**
+> Diviseur commun de tout. La grille doit rendre **clearance et largeur de piste
+> entiers en pixels**, sinon le halo des pads est arrondi et la DRC géométrique
+> exacte (pad↔piste) trouve des near-miss < clearance. On ne divise par 2 que SI
+> NÉCESSAIRE (ça reste un multiple). Ex. usb_arm : PGCD(0.1524, 0.254) = 0.0254 mm
+> (clearance = 6 px, trace = 10 px). Plafond : si la grille calculée dépasse
+> ~64 M de cellules, on la double (multiple).**
 >
 > Conséquence : un composant dont le pas n'est pas un multiple de la grille commune
 > est **remplacé par un boîtier au pas compatible** (on ne réduit jamais les pads :
@@ -108,4 +116,14 @@ Avant TOUTE évolution/feature du code, suivre impérativement :
 4. **Cadrage légal** : pour les normes (IPC…), formuler « conforme aux règles usuelles
    inspirées de l'IPC-xxxx » — jamais de logo/marque ni de certification revendiquée,
    jamais de reproduction verbatim des tables copyrightées ;
-5. Livraison par branche `vibe/<slug>-<suffix>` + PR draft, merge après validation.
+5. Livraison par branche `vibe/<slug>-<suffix>` + PR draft, merge après validation ;
+6. **Debug : ne JAMAIS relancer N fois le même routage avec des filtres différents**
+   (grep/tail en pipe). Une seule exécution -> sortie écrite dans un FICHIER
+   (ex. `/tmp/dbg_run.txt`), puis on parse/filtre ce fichier à volonté
+   (jq/python sur le JSON de violations). Objectif : DRC = 0 en sortie de routage.
+7. **Aucune commande exécutée ne dépasse 60 s, jamais** : ni `sleep` d'attente, ni run
+   de routage non borné. Tout appel de routage est capé à 60 s (`TIME_BUDGET_CAP_MS`,
+   `netgen_eda/board/router.py`) — la durée ne résout pas les problèmes de design ;
+   si un appel bute sur les 60 s, on investigue la SOURCE (obstacle, ordre de
+   routage, escape manquant), pas le budget. Les runs longs vont en arrière-plan
+   avec sortie vers un fichier, et on ne fait que des lectures instantanées ensuite.

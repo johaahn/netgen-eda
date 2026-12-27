@@ -102,7 +102,21 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
   seuls les pads PTH (`drill_mm`) bloquent toutes les couches (trou métallisé).
   Avant, les boîtiers bloquaient toutes les couches : un mur de boîtiers rendait
   toute route interne impossible. Les keep-out restent multi-couches.
-- **Escape routing (fanout dogbone)** : si la route directe pad→pad échoue,
+- **Escape routing (fanout dogbone)** : étape dédiée `ng.escape_fanout()` à lancer
+  **avant** `route_all()` — **bloquante** : `RuntimeError` si un pad fine-pitch
+  n'obtient pas sa via d'escape (y compris si le cap 60 s coupe la passe avant).
+  `route_all()` ne la relance PAS automatiquement.
+  **Règle généralisée** : tout pad d'un composant fine-pitch (pitch <= seuil)
+  reçoit une piste droite de fanout perpendiculaire à la rangée de pads, côté
+  extérieur ; la via n'est posée que si elle tient au premier point libre
+  (1-3 mm) — sinon la piste seule suffit (comme KiCad sur le SODIMM J15 :
+  196 pistes directes, 0 via à moins de 0,6 mm des pads). `via_in_pad=True` (option
+  utilisateur, défaut False) : pose en plus une via traversante au centre des
+  pads **PTH** (`drill_mm`) — thermique/courant, comme KiCad sur les connecteurs
+  traversants ; jamais sur les pads SMD. Pour chaque pad de composant fine-pitch (pitch <= 1,0 mm),
+  une via est posée au point libre le plus proche hors des footprints, en
+  direction radiale depuis le centre du composant, puis le pad est routé
+  pad→via en direct sur sa couche. Si la route directe pad→pad échoue ensuite,
   `connect_net` tente un fanout automatique : courte piste depuis le pad dans la
   direction opposée au centre du composant, via placée dans l'interstice
   (distances 0,75–4 mm, 12 directions, couches médianes hors plans), puis route
@@ -110,6 +124,28 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
   désactiver. Comme dans le projet KiCad amont (antmicro/jetson-nano-baseboard) :
   pas de via-in-pad sur les connecteurs SMD — fanout sur la couche externe puis
   vias traversantes entre les pads.
+- **Plafond dur de 60 s sur chaque appel de routage** : `TIME_BUDGET_CAP_MS = 60_000`
+  (`netgen_eda/board/router.py`) — tout `time_budget_ms` demandé est ramené sous ce
+  plafond (`_cap_budget`), dans `astar_route`, `connect_net` et le payload Rust.
+  La durée ne résout pas les problèmes de design : un net qui ne passe pas en 60 s
+  est un problème de source (obstacles, ordre, escape), pas de budget.
+- **Méthodologie de routage façon KiCad** (`route_all`) : ordre = priorités
+  déclarées (`ng.priority`) → rails d'alim/masse → nets triés par **HPWL croissant**
+  (nets courts d'abord) ; paires différentielles routées avant via
+  `route_diff_pair` ; escape fanout par composant avant le batch
+  (`ng.escape_fanout()`, bloquante) ; batch Rust ; retry individuel des nets en
+  échec (budgets capés) ; rescue PathFinder capé. Jamais de routage manuel.
+- **Waypoints (points de passage)** : `ng.waypoint(net, x, y, layer="top")` ajoute un
+  point de passage x,y,couche au net ; `connect_net` chaîne alors
+  pad -> waypoints -> pads (A* par leg). Utile pour caler un net sur le tracé du
+  PCB exemple.
+- **Budgets stricts de secours** : la boucle de retry et la passe PathFinder
+  (`pathfinder_rescue`) ont des budgets capés — `max_attempts=4`,
+  `time_budget_ms=250` par appel A*, `max_iter=4`, deadline globale
+  `retry_max_total_ms=60 s` / `rescue_max_total_ms=60 s` dans `route_all(...)`.
+  Les nets non sauvés au-delà des budgets sont **rapportés** dans
+  `results["_failed_nets"]` (vérifiés par DRC, jamais marqués OK à l'aveugle) :
+  pas de retentative infinie.
 - **Pads traversants multi-couches (option)** : `route_all(...,
   pth_multilayer=True)` débloque les pads avec `drill_mm` (PTH) sur toutes les
   couches cuivre — le trou métallisé connecte toutes les couches. Par défaut
@@ -154,27 +190,14 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
     IPC-2581) du routage aux livrables vérifiés ;
   - `TestExampleScript` / `TestExoticE2E::test_exotic_board_script` : exemples
     exécutés en subprocess, livrables contrôlés ;
-  - `TestExampleJetsonNano` : `examples/jetson_nano_baseboard.py` (équivalent
-    fonctionnel antmicro/jetson-nano-baseboard : SO-DIMM 260P, RJ45, micro-USB
-    debug, USB-C DFP, micro-HDMI, mini-DP, 2x FFC 50P CSI, M.2 key M, JST SH 1x4
-    UART/I2C, pile RTC, EEPROM AT24CS01, FT232R, CAN MAX3051, mux I2C PCA9547,
-    alim buck 5 V + LDO 3V3/1V8, VIN 6-36 V, contour 100x55 mm, 4 couches,
-    ~120 nets nommés d'après le schéma amont (ENET_TRDx, PCIE0_*, TMDS_*, CSI_*,
-    USB*, UART1_*, CAN*, 5V0_SYS/3V3_SYS/1V8_SYS...)) — schéma/netlist/placement
-    vérifiés en subprocess ; **routage en standby** (autre PR routeur).
-    Licence : réécriture fonctionnelle de antmicro/jetson-nano-baseboard, Apache-2.0
-    (https://github.com/antmicro/jetson-nano-baseboard) ;
-  - `TestExampleOpenESC` : `examples/openesc_20x20.py` (équivalent fonctionnel
-    OpenDrone-hw/OpenESC-20x20, licence CERN-OHL-S-2.0 : un canal ESC 4-en-1 avec
-    MCU AT32F421G8U7, driver NSG2065Q, 6 MOSFET DOY180N03T, LDO TLV76733, JST SH,
-    ~30x30 mm, 6 couches, placement/empreintes extraits du 4in1-mini.kicad_pcb
-    amont, nets +BATT/+12V/+3V3/MotorA..C/GHA..GLC/CURR, **courants par net**
-    (+BATT 20 A, phases 10 A -> largeur de piste IPC-2221 et vias DRC)) ;
-    **routage en standby** ;
-  - `TestExampleUsbArm` : `examples/usb_arm.py` (équivalent fonctionnel Tomu :
-    EFM32GG990 + micro-USB + LDO 3,3 V + quartz 32,768 kHz + bouton + LED,
-    2 couches, plan GND bottom) — schéma/netlist/placement vérifiés en subprocess ;
-    **routage en standby** (autre PR sur le routeur) ;
+  - **Les exemples `examples/` ne sont PAS des tests** : aucun test de la suite
+    n'exécute les exemples en subprocess (les gros exemples upstream — jetson,
+    openesc, hackrf, usb_arm — routent des centaines de nets et coûtent des
+    minutes chacun). Ils sont vérifiés à la main / en CI dédiée. Chaque exemple
+    supporte deux placements via `LAYOUT=upstream|auto` (variable
+    d'environnement) : `upstream` = positions/empreintes réelles du projet KiCad
+    amont, `auto` = connecteurs en `preplace_edge` + `auto_place` (qui snappe
+    sur la grille, respecte les NPTH et la marge de bord).
   - `TestFeaturesE2E` : options avancées §11/§19 en e2e — paire différentielle
     90 Ω (longueurs appairées, DRC clean, nets relus connectés dans le Gerber,
     vias PTH dans drill.drl), keep-out de routage + preplace verrouillé

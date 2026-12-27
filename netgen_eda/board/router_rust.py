@@ -34,9 +34,9 @@ except ImportError:
 
 
 def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, history=None,
-                       pth_multilayer=False):
+                       pth_multilayer=False, own_w=None):
     """Payload commun (board, grille, obstacles statiques via prefill) pour un ou N nets."""
-    from .drc import _bbox, _pad_positions, class_rules, clearance_between, ipc_rules, layer_order, via_span
+    from .drc import _bbox, _pad_positions, board_rules, class_rules, clearance_between, layer_order, via_span
     from .planes import region_of
     board = state.data["board"]
     order = layer_order(state)
@@ -44,8 +44,18 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
     lidx = {name: i for i, name in enumerate(order)}
     def L(name):
         return lidx.get(name, 0 if name == "top" else nl - 1)
-    rules = ipc_rules(board.get("ipc_class", "2"))
+    rules = board_rules(board)
     clearance = rules["clearance_mm"]
+    # demi-largeur de la piste en cours : ajoutée aux couloirs DYNAMIQUES (segments,
+    # vias des autres nets) pour un clearance bord-à-bord conforme au DRC. Les pads et
+    # plans (base statique) ne la prennent PAS : gonfler la grille statique par la
+    # largeur max ralentissait massivement le routeur.
+    if own_w is None:
+        own_w = 0.0
+        if net is not None:
+            _e0 = state.data["routing"]["nets"].get(net)
+            own_w = float(_e0["width_mm"]) if (_e0 is not None and "width_mm" in _e0) \
+                else float(class_rules(state, net)["trace_width_mm"])
     target_pads = set()
     pad_pts = []
     if net is not None:
@@ -100,7 +110,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
         for seg in entry.get("segments", []):
             w = float(seg.get("width_mm", nw))
             row = [seg["from"][0], seg["from"][1], seg["to"][0], seg["to"][1],
-                   L(seg.get("layer", "top")), w + 2 * pc]
+                   L(seg.get("layer", "top")), w + 2 * pc + own_w]
             if soft:
                 soft_segs.append(row + [penalty])
             else:
@@ -114,7 +124,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
             mask = 0
             for l in range(i, j + 1):
                 mask |= 1 << l
-            vias_all.append([via["x"], via["y"], float(via.get("pad_mm", 0.6)) / 2 + clearance, mask])
+            vias_all.append([via["x"], via["y"], float(via.get("pad_mm", 0.6)) / 2 + clearance + own_w / 2, mask])
     # DELTA : seules les pistes/vias routées depuis le dernier appel sont envoyées
     # (le marquage cumulatif ROUTED est conservé côté Rust entre les appels)
     sent = state.data.setdefault("_routed_sent", {"segs": 0, "vias": 0})
@@ -157,8 +167,8 @@ def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None,
     """A* en Rust. Retourne {"segments": [...], "vias": [...]} ou None."""
     if not HAS_RUST:
         return None
-    from .drc import class_rules, ipc_rules
-    rules = ipc_rules(state.data["board"].get("ipc_class", "2"))
+    from .drc import board_rules, class_rules
+    rules = board_rules(state.data["board"])
     payload, L, nl = build_base_payload(state, net=net, grid_mm=grid_mm, soft=soft,
                                         penalty=penalty, history=history,
                                         pth_multilayer=pth_multilayer)
@@ -169,6 +179,8 @@ def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None,
         payload["goal_layer"] = L(goal_layer)
     payload["allow_via"] = allow_via
     payload["via_cost"] = via_cost
+    payload["time_budget_ms"] = min(float(time_budget_ms), 60000.0)  # plafond dur 60 s
+    payload["max_expansions"] = int(max_expansions)
     out = netgen_rust.astar_route(json.dumps(payload))
     if out == "null":
         return None
@@ -198,10 +210,10 @@ def rust_route_all(state, jobs, grid_mm=0.1, progress_cb=None):
     Retourne [{name, ok, segments, vias, expansions, ms}]. `progress_cb(done, total, name)` appelé ~1/s."""
     if not HAS_RUST:
         return None
-    payload, L, nl = build_base_payload(state, net=None, grid_mm=grid_mm)
+    payload, L, nl = build_base_payload(state, net=None, grid_mm=grid_mm, own_w=0.0)
     # pads de TOUS les nets du batch : à débloquer, et bboxes de leurs composants à débloquer
-    from .drc import _pad_positions, _bbox, ipc_rules as _ir
-    _clr = _ir(state.data["board"].get("ipc_class", "2"))["clearance_mm"]
+    from .drc import _pad_positions, _bbox, board_rules as _br, class_rules as _cr
+    _clr = _br(state.data["board"])["clearance_mm"]
     job_nets = {j[0] for j in jobs}
     for ref, entry in state.data["placement"].items():
         pads = _pad_positions(ref, entry)
@@ -211,6 +223,8 @@ def rust_route_all(state, jobs, grid_mm=0.1, progress_cb=None):
                 if p["net"] in job_nets:
                     payload["pad_pts"].append([p["x"], p["y"], p["size_mm"] / 2 + _clr + 2 * grid_mm, L(p["layer"])])
     payload["nets"] = [{"name": name, "net_id": nid,
+                         "width": float((state.data["routing"]["nets"].get(name) or {}).get(
+                             "width_mm") or _cr(state, name)["trace_width_mm"]),
                          "pairs": [[sx, sy, gx, gy, L(l) if isinstance(l, str) else l] for (sx, sy, gx, gy, l) in pairs]}
                         for (name, nid, pairs) in jobs]
     cb = progress_cb if progress_cb is not None else (lambda *a: None)

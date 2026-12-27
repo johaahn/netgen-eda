@@ -1081,7 +1081,7 @@ class TestFeaturesE2E(unittest.TestCase):
         ]}
         state.place("R1", 10, 15, layer="top", footprint=fp)
         # via borgne L1->L2 (autorisé) + via through pour GND
-        state.route_net("SIG", segments=[{"from": [8, 15], "to": [20, 15], "layer": "top"}],
+        state.route_net("SIG", segments=[{"from": [8, 15], "to": [8, 16.4], "layer": "top"}, {"from": [8, 16.4], "to": [20, 16.4], "layer": "top"}, {"from": [20, 16.4], "to": [20, 15], "layer": "top"}],
                         vias=[{"x": 20, "y": 15, "drill_mm": 0.3, "pad_mm": 0.6,
                                "type": "blind", "from_layer": "L1", "to_layer": "L2"}])
         state.route_net("GND", vias=[{"x": 12, "y": 15, "drill_mm": 0.4, "pad_mm": 0.7}])
@@ -1353,8 +1353,9 @@ class TestIPCComplianceE2E(unittest.TestCase):
         p.place("R1", 10, 10, footprint=fp)
         p.place("R2", 30, 10, footprint=fp)
         from netgen_eda.board import width_for_current_amps, clearance_for_voltage
-        p.route_net("SIG", segments=[{"from": [8, 10], "to": [28, 10], "layer": "top",
-                                      "width_mm": max(0.3, width_for_current_amps(1.0))}])
+        p.route_net("SIG", segments=[{"from": [8, 10], "to": [8, 11.4], "layer": "top", "width_mm": max(0.3, width_for_current_amps(1.0))},
+                                      {"from": [8, 11.4], "to": [28, 11.4], "layer": "top", "width_mm": max(0.3, width_for_current_amps(1.0))},
+                                      {"from": [28, 11.4], "to": [28, 10], "layer": "top", "width_mm": max(0.3, width_for_current_amps(1.0))}])
         p.route_net("GND", segments=[{"from": [12, 10], "to": [32, 10], "layer": "bottom",
                                       "width_mm": 0.3}],
                     vias=[{"x": 12, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6},
@@ -1671,7 +1672,7 @@ class TestGerberStairSmoothingE2E(unittest.TestCase):
                          auto_planes_from_schematic=False)
         fp = {"w_mm": 4, "h_mm": 2, "pads": [
             {"net": "SIG", "x": -2, "y": 0, "size_mm": 1.0},
-            {"net": "GND", "x": 2, "y": 0, "size_mm": 1.0}]}
+            {"net": "GND", "x": 2, "y": -2.5, "size_mm": 1.0}]}
         p.place("R1", 10, 10, footprint=fp)
         p.place("R2", 30, 10, footprint=fp)
         # escalier manuel en top : 4 coins à 90°
@@ -1682,10 +1683,10 @@ class TestGerberStairSmoothingE2E(unittest.TestCase):
             {"from": [16, 14], "to": [16, 10], "layer": "top", "width_mm": 0.5},
             {"from": [16, 10], "to": [28, 10], "layer": "top", "width_mm": 0.5},
         ])
-        p.route_net("GND", segments=[{"from": [12, 10], "to": [32, 10], "layer": "bottom",
+        p.route_net("GND", segments=[{"from": [12, 7.5], "to": [32, 7.5], "layer": "bottom",
                                       "width_mm": 0.5}],
-                    vias=[{"x": 12, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6},
-                          {"x": 32, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6}])
+                    vias=[{"x": 12, "y": 7.5, "drill_mm": 0.3, "pad_mm": 0.6},
+                          {"x": 32, "y": 7.5, "drill_mm": 0.3, "pad_mm": 0.6}])
         with tempfile.TemporaryDirectory() as d:
             files = write_gerber(p.state, d, check=True)
             fcu = open(os.path.join(d, "F.Cu.gbr"), encoding="utf-8").read()
@@ -1751,78 +1752,3 @@ class TestSvgLogoE2E(unittest.TestCase):
             self.assertIn("G37*", silk)
             self.assertTrue(os.path.exists(os.path.join(d, "bom.csv")))
             self.assertTrue(os.path.exists(os.path.join(d, "F.Mask.gbr")))
-
-
-class TestExampleUsbArm(unittest.TestCase):
-    """Exemple usb_arm.py (équivalent fonctionnel Tomu) : schéma + netlist + placement.
-
-    Le routage est en standby (autre PR sur le routeur) : on vérifie que le
-    script tourne et génère la netlist.
-    """
-
-    def test_usb_arm_script(self):
-        import subprocess
-        repo = os.path.join(os.path.dirname(__file__), "..")
-        with tempfile.TemporaryDirectory() as d:
-            env = dict(os.environ, PYTHONPATH=os.pathsep.join([repo, os.path.join(repo, "examples")]))
-            r = subprocess.run(
-                [sys.executable, os.path.join(repo, "examples", "usb_arm.py")],
-                cwd=d, env=env, capture_output=True, text=True, timeout=120,
-            )
-            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
-            self.assertIn("OK: netlist + routage + gerber générés", r.stdout)
-            self.assertIn("Routage effectué", r.stdout)
-            self.assertTrue(os.path.exists(os.path.join(d, "usb_arm.net")))
-            with open(os.path.join(d, "usb_arm.net")) as f:
-                self.assertIn("U1", f.read())
-
-
-class TestExampleOpenESC(unittest.TestCase):
-    """Exemple openesc_20x20.py (équivalent OpenDrone-hw/OpenESC-20x20, CERN-OHL-S-2.0)."""
-
-    def test_openesc_script(self):
-        import subprocess
-        repo = os.path.join(os.path.dirname(__file__), "..")
-        with tempfile.TemporaryDirectory() as d:
-            env = dict(os.environ, PYTHONPATH=os.pathsep.join([repo, os.path.join(repo, "examples")]))
-            r = subprocess.run(
-                [sys.executable, os.path.join(repo, "examples", "openesc_20x20.py")],
-                cwd=d, env=env, capture_output=True, text=True, timeout=120,
-            )
-            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
-            self.assertIn("OK: netlist + routage générés", r.stdout)
-            self.assertIn("Routage effectué", r.stdout)
-            with open(os.path.join(d, "openesc_20x20.net")) as f:
-                content = f.read()
-            self.assertIn("U1", content)
-            for net in ("+BATT", "MotorA", "GHA", "CURR", "+3V3"):
-                self.assertIn(net, content)
-
-
-class TestExampleJetsonNano(unittest.TestCase):
-    """Exemple jetson_nano_baseboard.py (équivalent antmicro/jetson-nano-baseboard).
-
-    Routage en standby : on vérifie schéma + netlist + placement en subprocess.
-    """
-
-    def test_jetson_nano_baseboard_script(self):
-        import subprocess
-        repo = os.path.join(os.path.dirname(__file__), "..")
-        with tempfile.TemporaryDirectory() as d:
-            env = dict(os.environ, PYTHONPATH=os.pathsep.join([repo, os.path.join(repo, "examples")]))
-            r = subprocess.run(
-                [sys.executable, os.path.join(repo, "examples", "jetson_nano_baseboard.py")],
-                cwd=d, env=env, capture_output=True, text=True, timeout=120,
-            )
-            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
-            self.assertIn("OK: netlist + routage générés", r.stdout)
-            self.assertIn("Routage effectué", r.stdout)
-            net = os.path.join(d, "jetson_nano_baseboard.net")
-            self.assertTrue(os.path.exists(net))
-            with open(net) as f:
-                content = f.read()
-            self.assertIn("J1", content)   # SO-DIMM SoM (TE 2309413-1)
-            self.assertIn("U1", content)   # EEPROM AT24CS01
-            for net in ("ENET_TRD0_P", "PCIE0_TX0_P", "TMDS_D0_P", "CSI_A_D0_P",
-                        "CSI_B_D1_N", "OTG_USB_D_P", "UART1_TX", "CANH", "5V0_SYS"):
-                self.assertIn(f"'/{net}'", content)

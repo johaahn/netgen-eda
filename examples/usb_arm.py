@@ -212,7 +212,13 @@ v3v3.pins[0].set_power(3.3, plan="3V3")
 gnd.pins[0].set_power(0.0, plan="main")
 ng_voltage = None  # les attributs net (voltage_v) sont poses apres board()
 
-board("usb_arm_board.json", width_mm=80, height_mm=50, layers=2, grid_mm=0.01)
+# départ propre : on ne recharge pas un état de run précédent
+_board_json = "usb_arm_board.json"
+if os.path.exists(_board_json):
+    os.remove(_board_json)
+board("usb_arm_board.json", width_mm=80, height_mm=50, layers=2, grid_mm=0.01,
+      design_rules={"clearance_mm": 0.1524, "trace_width_mm": 0.254,
+                    "via_drill_mm": 0.3, "via_pad_mm": 0.6})  # regles design amont (tomu)
 ng.plane_strategy("2L")
 ng.net_options(gnd, plane="GND", layer="bottom")   # plan de masse face arrière
 
@@ -278,16 +284,24 @@ def _led_fp(led):
 from usb_arm_upstream_layout import TOMU_FPS, TOMU_POS
 # empreintes propres redimensionnées aux courtyards amont (la carte fait 13x9.4 mm)
 _own_fp = {"U1": mcu_fp, "J1": usb_fp, "U2": ldo_fp, "Y1": xtal_fp, "SW1": btn_fp}
-# Placement relatif identique au Tomu, mis a l'echelle x4 et centre sur la carte 80x50
-_SCALE, _OX, _OY = 4.0, 14.0, 6.0
-_nudge = {"J1": (13.3, 3.2), "SW1": (50.0, 18.0), "U2": (38.0, 15.0)}  # leger ecart
-for _v in ("U1", "J1", "U2", "Y1", "SW1", "D1", "R1", "R2", "C1", "C2"):
-    _x, _y, _r = TOMU_POS[_v]
-    _px, _py = _OX + _SCALE * _x, _OY + _SCALE * _y
-    if _v in _nudge:
-        _px, _py = _nudge[_v]
-    ng.place(globals()[_v], _px, _py, rot=_r,
-             footprint=TOMU_FPS[_v] if _v in ("D1", "R1", "R2", "C1", "C2") else _own_fp[_v])
+# Placement : LAYOUT = "upstream" (défaut) ou "auto"
+# upstream : positions du tomu.kicad_pcb amont, x4, centrées sur la carte 80x50
+# auto     : connecteur USB en bord + auto_place pour le reste
+LAYOUT = os.environ.get("LAYOUT", "upstream")
+if LAYOUT == "auto":
+    ng.preplace_edge(J1, near=(8, 47), footprint=usb_fp)
+    ng.auto_place()
+else:
+    _SCALE, _OX, _OY = 4.0, 14.0, 6.0
+    _nudge = {"J1": (13.3, 3.2), "SW1": (50.0, 18.0), "U2": (38.0, 15.0)}  # leger ecart
+    for _v in ("U1", "J1", "U2", "Y1", "SW1", "D1", "R1", "R2", "C1", "C2"):
+        _x, _y, _r = TOMU_POS[_v]
+        _px, _py = _OX + _SCALE * _x, _OY + _SCALE * _y
+        if _v in _nudge:
+            _px, _py = _nudge[_v]
+        ng.place(globals()[_v], _px, _py, rot=_r,
+                 footprint=TOMU_FPS[_v] if _v in ("D1", "R1", "R2", "C1", "C2") else _own_fp[_v])
+print("Placement:", LAYOUT)
 # capas de decouplage supplementaires : placées manuellement dans les zones libres
 _rest = [c for c in sch.components
          if c not in (U1, U2, J1, Y1, SW1, D1, R1, R2, C1, C2)]
@@ -300,7 +314,7 @@ for _c, (_x, _y) in zip(_rest, _spots):
 ng.net_options(vbus, voltage_v=5.0)
 ng.net_options(v3v3, voltage_v=3.3)
 ng.net_options(gnd, voltage_v=0.0)
-ng.route_all(grid_mm=0.2)
+ng.route_all(grid_mm=0.0254)  # GRILLE = PGCD(clearance 0.1524, trace 0.254) = 0.0254 mm : clearance = 6 px, trace = 10 px
 violations = [v for v in ng.check() if v.severity == "error"]
 for v in violations[:10]:
     print("DRC:", v.rule, v.message[:100])

@@ -19,7 +19,7 @@ import os
 from .geometry import board_grid_mm
 
 from ..core.net import PinRef
-from .drc import run_drc
+from .drc import run_drc, board_rules
 from .gerber_export import write_gerber
 from .planes import auto_planes
 from .router import connect_net
@@ -53,14 +53,14 @@ class BoardProject:
     def __init__(self, schematic, path="board_state.json", width_mm=100, height_mm=80,
                  layers=2, ipc_class="2", outline=None, ambient_pressure_hpa=1013.25,
                  mask_swell_mm=0.1, paste_shrink_pct=0.0, auto_planes_from_schematic=True,
-                 grid_mm=None):
+                 grid_mm=None, design_rules=None):
         self.schematic = schematic
         self.state = BoardState(path)
         if not self.state.data["history"]:
             self.state.set_board(width_mm, height_mm, layers=layers, ipc_class=ipc_class,
                                  outline=outline, ambient_pressure_hpa=ambient_pressure_hpa,
                                  mask_swell_mm=mask_swell_mm, paste_shrink_pct=paste_shrink_pct,
-                                 grid_mm=grid_mm)
+                                 grid_mm=grid_mm, design_rules=design_rules)
         if auto_planes_from_schematic and not self.state.data["planes"]:
             auto_planes(self.state, schematic)
 
@@ -123,6 +123,22 @@ class BoardProject:
         """Footprint explicite, ou chargée depuis la librairie KiCad du composant,
         ou générée depuis ses broches si la librairie est absente."""
         if footprint is not None:
+            from ..core.component import Component
+            if isinstance(ref, Component) and "pads" in footprint:
+                # Empreinte explicite (ex. extraite d'un .kicad_pcb amont) : les pads
+                # n'ont pas de net -> tamponner depuis les IO du composant par numéro
+                # de pad, sinon le routeur ne voit aucun pad du net.
+                by_number = {}
+                for io in ref._ios.values():
+                    if io.number is not None:
+                        by_number[str(io.number)] = ref._pinrefs[io.name]
+                fp = dict(footprint)
+                fp["pads"] = [
+                    {**p, "net": p.get("net") if p.get("net") is not None
+                     else by_number.get(str(p.get("number")))}
+                    for p in fp["pads"]
+                ]
+                return self._resolve_footprint(fp)
             return self._resolve_footprint(footprint)
         from ..core.component import Component
         if isinstance(ref, Component):
@@ -196,6 +212,14 @@ class BoardProject:
         if kw.get("voltage_v") is not None and hasattr(obj, "voltage_v"):
             obj.voltage_v = float(kw["voltage_v"])
         return r
+
+    def waypoint(self, net, x, y, layer="top"):
+        """Ajoute un point de passage (x, y, layer) au net : le routage passera
+        par ce point (A* chaîné pad -> waypoints -> pads)."""
+        name = self.resolve_net(net)
+        opts = self.state.data["rules"].setdefault("net_options", {}).setdefault(name, {})
+        opts.setdefault("waypoints", []).append({"x": float(x), "y": float(y), "layer": layer})
+        return opts["waypoints"]
 
     def _rn(self, x):
         """Nom de net : objet Net/PinRef -> nom ; string (pattern) -> tel quel."""
@@ -306,7 +330,8 @@ class BoardProject:
         if self.state.data["board"].get("grid_mm") is None and fps:
             from .placement import _gcd_of_pad_offsets
             from .drc import ipc_rules
-            tw = ipc_rules(self.state.data["board"].get("ipc_class", "2"))["trace_width_mm"]
+            tw = board_rules(self.state.data["board"])["trace_width_mm"]
+            clr = board_rules(self.state.data["board"])["clearance_mm"]
             # log condensé : UNE ligne par empreinte distincte (pas par composant),
             # avec un exemple de composant — pour identifier le coupable rapidement
             from math import gcd as _gcd
@@ -322,8 +347,12 @@ class BoardProject:
             for offs, refs in empreintes.items():
                 print(f"GRILLE empreinte x{len(refs)} (ex. {refs[0]}): offsets min={offs[0]:.2f} mm, tous={list(offs)}")
             print(f"GRILLE largeur de piste (classe IPC): {tw} mm")
+            print(f"GRILLE clearance (classe IPC): {clr} mm")
             g = _gcd(g, int(round(tw * 100)))
+            g = _gcd(g, int(round(clr * 100)))  # règle d'or : la grille divise aussi le clearance
             g = g / 100.0 if g else None
+            if g:
+                g = g / 2.0  # puis divisé par 2 : deux pistes sur cellules voisines restent >= clearance
             if g:
                 print(f"GRILLE finale = PGCD = {g} mm (posée sur board.grid_mm avant placement)")
                 self.state.data["board"]["grid_mm"] = g
@@ -340,6 +369,20 @@ class BoardProject:
         return connect_net(self.state, net, grid_mm=grid_mm, max_attempts=max_attempts,
                            time_budget_ms=time_budget_ms)  # grid_mm=None -> board.grid_mm
 
+    def escape_fanout(self, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
+                      via_in_pad=False, nets=None):
+        """Étape d'escape à lancer AVANT `route_all()` : pour chaque pad de
+        composant fine-pitch, pose une via au point libre le plus proche hors
+        des footprints (direction radiale) et route pad -> via en direct.
+        Idempotente (pads déjà dotés d'une via ignorés) ; `route_all(...)`
+        la relance de toute façon (option `escape=False` pour désactiver).
+        `via_in_pad=True` (option utilisateur) : via traversante au centre
+        des pads PTH uniquement, jamais sur les SMD."""
+        from .router import escape_fanout_pass
+        return escape_fanout_pass(self.state, grid_mm=grid_mm,
+                                  fine_pitch_mm=fine_pitch_mm, max_dist_mm=max_dist_mm,
+                                  via_in_pad=via_in_pad, nets=nets)
+
     PLACEMENT_RULES = ("board_outline", "cutout_clearance", "component_clearance",
                        "keep_out", "npth_clearance", "max_component_distance",
                        "pad_grid_alignment")  # NO-GO : pas de routage si un pad est hors grille
@@ -355,14 +398,44 @@ class BoardProject:
             print("PLACEMENT[%s] %s (ref=%s) : %s" % (v.rule, v.type, v.ref, v.message[:100]))
         return bad
 
+    def _stitch_plane_pads(self):
+        """Via de stitching : chaque pad d'un net servi par un plan et situé sur une
+        autre couche reçoit un via traversant à sa position -> le DRC le connecte au plan."""
+        from .drc import _pad_positions, layer_index, layer_order, ipc_rules
+        state = self.state
+        order = layer_order(state)
+        rules = board_rules(state.data["board"])
+        for pname, plane in state.data.get("planes", {}).items():
+            if plane.get("layer") not in order:
+                continue
+            pli = layer_index(state, plane["layer"])
+            net = plane["net"]
+            for ref, entry in state.data["placement"].items():
+                for pad in _pad_positions(ref, entry):
+                    if pad["net"] != net:
+                        continue
+                    if layer_index(state, pad["layer"]) == pli:
+                        continue  # pad déjà sur la couche du plan
+                    entry_r = state.data["routing"]["nets"].setdefault(
+                        net, {"segments": [], "vias": []})
+                    if any(abs(v["x"] - pad["x"]) < 1e-9 and abs(v["y"] - pad["y"]) < 1e-9
+                           for v in entry_r["vias"]):
+                        continue
+                    state.add_via(net, {"x": pad["x"], "y": pad["y"], "type": "through",
+                                        "drill_mm": rules["via_drill_mm"],
+                                        "pad_mm": rules["via_pad_mm"]})
+
     def route_all(self, grid_mm=None, skip_plane_nets=True, use_pathfinder=False,
-                  pathfinder_iter=12, time_budget_ms=500, fanout=True, pth_multilayer=False):
+                  pathfinder_iter=12, time_budget_ms=500, fanout=True, pth_multilayer=False,
+                  escape=True, via_in_pad=False, retry_max_total_ms=60000, rescue_max_total_ms=60000):
         """Route tous les nets de la netlist (sauf ceux servis par un plan).
 
         Les paires différentielles déclarées (diff_pair) sont routées via
         route_diff_pair (P puis M + length matching), les autres nets
         individuellement. **Refuse de router si le placement a des erreurs**
-        (passe DRC de placement en garde-fou)."""
+        (passe DRC de placement en garde-fou). Grille auto = PGCD(pitches pads,
+        clearance, trace) (règle d'or §0, plafonnée en cellules ; /2 si nécessaire,
+        ça reste un multiple) sauf `grid_mm` explicite (forçage)."""
         self.state.data.setdefault("rules", {})["fanout"] = fanout
         self.state.data["rules"]["pth_multilayer"] = pth_multilayer
         if grid_mm is None:
@@ -374,6 +447,8 @@ class BoardProject:
                 f"(voir ci-dessus) — corriger le placement d'abord "
                 f"(auto_place/preplace/move).")
         plane_nets = {p["net"] for p in self.state.data["planes"].values()}
+        if skip_plane_nets:
+            self._stitch_plane_pads()  # pads des rails -> via vers la couche du plan
         # un net est aussi "servi par un plan" s'il contient une broche set_power :
         # le nommage tardif des nets peut ne pas correspondre au nom stocké dans le
         # plan (sinon un rail entier serait routé en pistes, grille affinée au pitch
@@ -405,7 +480,19 @@ class BoardProject:
         # puis rails d'alim, puis le reste par nom
         pr = self.state.data["rules"].get("route_priority", [])
         prank = {n: i for i, n in enumerate(pr)}
-        singles.sort(key=lambda n: (n not in prank, prank.get(n, 0), n not in power_nets, n))
+        # méthodologie façon KiCad : priorités déclarées d'abord, puis rails
+        # d'alim, puis nets TRIÉS PAR LONGUEUR CROISSANTE (HPWL Manhattan) — les
+        # nets courts d'abord libèrent moins de couloirs et passent mieux
+        from .drc import _pad_positions
+        def _hpwl(net):
+            pads = [p for ref, e in self.state.data["placement"].items()
+                    for p in _pad_positions(ref, e) if p.get("net") == net]
+            if len(pads) < 2:
+                return 0.0
+            xs = [p["x"] for p in pads]; ys = [p["y"] for p in pads]
+            return (max(xs) - min(xs)) + (max(ys) - min(ys))
+        singles.sort(key=lambda n: (n not in prank, prank.get(n, 0), n not in power_nets,
+                                    _hpwl(n), n))
         if use_pathfinder and singles:
             from .router import pathfinder_route_all
             ok = pathfinder_route_all(self.state, singles, grid_mm=grid_mm,
@@ -414,7 +501,10 @@ class BoardProject:
             for net in singles:
                 results[net] = ok
         else:
-            from .router import connect_nets_batch
+            from .router import connect_nets_batch, escape_fanout_pass
+            # PAS d'escape automatique ici : appeler ng.escape_fanout() AVANT
+            # route_all() — elle est BLOQUANTE (RuntimeError) si un pad fine-pitch
+            # n'a pas sa via d'escape.
             def _progress(done, total, name):
                 pct = 100.0 * done / max(total, 1)
                 bar = "#" * int(pct / 5) + "-" * (20 - int(pct / 5))
@@ -424,18 +514,40 @@ class BoardProject:
             results.update(connect_nets_batch(self.state, singles, grid_mm=grid_mm,
                                              progress_cb=_progress))
         # retry des nets toujours non connectes À LA MÊME GRILLE (elle ne change jamais)
-        from .drc import run_drc
+        from .drc import run_drc, board_rules
         from .router import length_match_groups
+        import time as _t
+        retry_deadline = _t.time() + retry_max_total_ms / 1000.0
         for factor in (1,):
             failing = sorted({v.net for v in run_drc(self.state, expected_nets=self.expected_nets)
                               if v.rule == "net_connectivity" and v.severity == "error"})
             if not failing:
                 break
             for net in failing:
-                # retry avec plus de tentatives et un budget plus large : les
-                # derniers nets (souvent petits mais enclaves) passent alors
+                if _t.time() > retry_deadline:
+                    # budget global de retry épuisé : les nets restants passent au
+                    # rescue puis seront rapportés, pas retentés à l'infini
+                    results[net] = False
+                    continue
+                # retry avec budget strict (le deadline Rust est un vrai timeout) :
+                # les derniers nets (souvent petits mais enclavés) passent alors
                 results[net] = self.route(net, grid_mm=grid_mm,
-                                          max_attempts=12, time_budget_ms=1500)
+                                          max_attempts=4, time_budget_ms=250)
+        # passe de secours : congestion négociée (PathFinder) pour les derniers nets
+        # encore coupés, avec rip-up des nets en conflit -> re-routage dur
+        # budgets stricts : max_iter capé, time_budget_ms réel, deadline global
+        failing = sorted({v.net for v in run_drc(self.state, expected_nets=self.expected_nets)
+                          if v.rule == "net_connectivity" and v.severity == "error"})
+        if failing:
+            from .router import pathfinder_rescue
+            pathfinder_rescue(self.state, failing, grid_mm=grid_mm,
+                              max_iter=4, time_budget_ms=250,
+                              max_total_ms=rescue_max_total_ms)
+            # ne marquer OK que ce qui est réellement connecté (vérifié par DRC)
+            still = {v.net for v in run_drc(self.state, expected_nets=self.expected_nets)
+                     if v.rule == "net_connectivity" and v.severity == "error"}
+            for net in failing:
+                results[net] = net not in still
         results["_length_matched"] = length_match_groups(self.state)
         from .router import ROUTE_STATS as _RS
         failed = _RS.get("failed_nets", [])
@@ -458,7 +570,7 @@ class BoardProject:
         board = self.state.data["board"]
         area = float(board["width_mm"]) * float(board["height_mm"])
         n_sig = len(self.state.data["board"].get("signal_layers") or ["top", "bottom"])
-        clearance = ipc_rules(board.get("ipc_class", "2"))["clearance_mm"]
+        clearance = board_rules(board)["clearance_mm"]
         demand = 0.0
         for net in self.expected_nets:
             entry = self.state.data["routing"]["nets"].get(net)

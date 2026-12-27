@@ -165,8 +165,13 @@ v12.pins[0].set_power(12.0, plan="12V")
 v3v3.pins[0].set_power(3.3, plan="3V3")
 gnd.pins[0].set_power(0.0, plan="main")
 
+# départ propre : on ne recharge pas un état de run précédent
+_board_json = "openesc_20x20_board.json"
+if os.path.exists(_board_json):
+    os.remove(_board_json)
 ng = board("openesc_20x20_board.json", width_mm=ESC_BOARD_W, height_mm=ESC_BOARD_H,
-           layers=6, grid_mm=0.0001)
+           layers=6, grid_mm=0.0001,
+           design_rules={"clearance_mm": 0.1, "trace_width_mm": 0.3})  # regles design amont (4in1-mini)
 ng.state.data["board"]["component_clearance_mm"] = 0.0  # courtyards KiCad : clearance 0
 ng.plane_strategy("6L")
 # courants par net -> DRC largeur de piste / nombre de vias
@@ -177,13 +182,23 @@ ng.net_options(v12, voltage_v=12.0, current_a=2.0)
 ng.net_options(v3v3, voltage_v=3.3, current_a=0.5)
 ng.net_options(gnd, voltage_v=0.0, current_a=20.0)
 
-# --- Placement identique au PCB amont (sous-ensemble modélisé) ---
+# --- Placement : LAYOUT = "upstream" (défaut) ou "auto" ---
+# upstream : positions/empreintes réelles du PCB amont ; auto : J1 en bord + auto_place
+LAYOUT = os.environ.get("LAYOUT", "upstream")
 _var = {"U10": U10, "U11": U11, "U1": U1, "J1": J1,
         "Q21": Q_HA, "Q22": Q_LA, "Q23": Q_HB, "Q24": Q_LB, "Q15": Q_HC, "Q16": Q_LC}
-for _v, _c in _var.items():
-    _x, _y, _r, _l = ESC_POS[_v]
-    ng.place(_c, _x, _y, rot=_r, layer=_l, footprint=ESC_FPS[_v],
-             on_edge=(_v == "J1"))  # connecteur de bord : peut dépasser du contour
+if LAYOUT == "auto":
+    ng.preplace_edge(J1, near=(ESC_BOARD_W / 2, 1), footprint=ESC_FPS["J1"])
+    ng.place(U10, ESC_BOARD_W * 0.55, ESC_BOARD_H * 0.45, footprint=ESC_FPS["U10"])
+    ng.place(U11, ESC_BOARD_W * 0.35, ESC_BOARD_H * 0.45, footprint=ESC_FPS["U11"])
+    ng.place(U1, ESC_BOARD_W * 0.5, ESC_BOARD_H * 0.75, footprint=ESC_FPS["U1"])
+    ng.auto_place()
+else:
+    for _v, _c in _var.items():
+        _x, _y, _r, _l = ESC_POS[_v]
+        ng.place(_c, _x, _y, rot=_r, layer=_l, footprint=ESC_FPS[_v],
+                 on_edge=(_v == "J1"))  # connecteur de bord : peut dépasser du contour
+print("Placement:", LAYOUT)
 # pads d'alim aux coins (positions approx. du PCB amont)
 ng.place(PB, ESC_BOARD_W - 2.0, ESC_BOARD_H - 2.0,
          footprint={"w_mm": 4.0, "h_mm": 4.0, "pads": [{"number": "1", "x": 0, "y": 0, "size_mm": 3.0}]})
