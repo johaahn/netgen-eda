@@ -469,6 +469,85 @@ class TestRingE2E(unittest.TestCase):
             self.assertIn("density footprint", out)
 
 
+class TestSquare100LedsE2E(unittest.TestCase):
+    """Carre 100x100 mm avec the MEME schematique que l'anneau (STM32 + 64 WS2812B
+    en chaîne) : the 64 LEDs are preplaced in serpentin 8x8 (LEDk and LEDk+1 always
+    voisins, pitch 10 mm), the reste by auto_place. Placement DRC clean bloquant,
+    routing of the chaîne with budget."""
+
+    def test_square_100_leds_serpentin(self):
+        import importlib.util
+        ex = os.path.join(os.path.dirname(__file__), "..", "examples")
+        sys.path.insert(0, ex)
+        spec = importlib.util.spec_from_file_location(
+            "ring_design_mod", os.path.join(ex, "stm32_led_matrix_ring_board.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.ring_design()
+        sch, J1, LEDS, LED_CAPS = mod.sch, mod.J1, mod.LEDS, mod.LED_CAPS
+        from pcbc.board.project import default_footprint_for
+        from pcbc.board.placement import auto_place, placement_stats
+        import pcbc as ng
+        GRID_MM = 0.1
+
+        def _fp(c, w, h):
+            fp = dict(default_footprint_for(c))
+            n = len(fp.get("pads", [])) or 1
+            pitch = (w - 1.2) / max(n - 1, 1)
+            snapped = max(2 * GRID_MM, round(pitch / (2 * GRID_MM)) * 2 * GRID_MM)
+            w = 1.2 + snapped * max(n - 1, 1)
+            fp["w_mm"], fp["h_mm"] = w, h
+            for k, pad in enumerate(fp.get("pads", [])):
+                pad["x"] = (k - (n - 1) / 2) * snapped
+                pad["y"] = 0.0
+            return fp
+
+        with tempfile.TemporaryDirectory() as d:
+            ng.board(os.path.join(d, "b.json"), width_mm=100.0, height_mm=100.0,
+                     layers=4, auto_planes_from_schematic=False)
+            ng.preplace_edge(J1, t=0.25, offset_mm=-6.0)
+            fps = {}
+            for c in sch.components:
+                ref = c.designator
+                if ref in {l.designator for l in LEDS}:
+                    fps[c] = _fp(c, 5.0, 5.0)
+                elif ref.startswith("C"):
+                    fps[c] = _fp(c, 2.0, 1.6)
+                elif ref.startswith("R"):
+                    fps[c] = _fp(c, 2.0, 1.0)
+                elif ref == "U1":
+                    fps[c] = _fp(c, 7.0, 7.0)
+                elif ref == "U2":
+                    fps[c] = _fp(c, 3.0, 3.0)
+                elif ref == "U3":
+                    fps[c] = _fp(c, 5.0, 5.0)
+                elif ref == "D3":
+                    fps[c] = _fp(c, 3.0, 2.0)
+                else:
+                    fps[c] = dict(default_footprint_for(c))
+            # 64 LEDs preplacees en serpentin 8x8 (pitch 10 mm, de 20 a 80)
+            for k, led in enumerate(LEDS):
+                gy = k // 8
+                gx = (k % 8) if gy % 2 == 0 else (7 - k % 8)
+                ng.preplace(led, x=20.0 + gx * 10.0, y=20.0 + gy * 10.0,
+                            rot=0.0, footprint=fps[led])
+            for led in LEDS:
+                ng.near(LED_CAPS[id(led)], led, max_mm=8.0)
+            # auto_place bloquant en sortie : placement DRC clean garanti
+            ng.auto_place(iterations=400, footprints=fps)
+            state = ng.current_board().state
+            s = placement_stats(state, sch)
+            self.assertEqual(s["n_components"], 142)
+            self.assertGreater(s["density_pct"], 10.0)
+            # routage avec budget (~30 s) ; strict=False : near-miss locaux restants
+            ng.route_all(time_budget_ms=300, total_budget_ms=20000,
+                         retry_max_total_ms=5000, rescue_max_total_ms=5000, strict=False)
+            s = placement_stats(state, sch)
+            # the chaîne DOUT (63 maillons) is the cœur : au moins la moitié routée
+            self.assertGreaterEqual(s["n_nets_routed"], 40)
+            self.assertGreater(s["trace_length_mm"], 500.0)
+
+
 class TestSquare100E2E(unittest.TestCase):
     """Carre of 100x100 mm (dupliqué of the test anneau, sans outline ni cutout) :
     connector of edge (preplace_edge on the rectangle), placement auto, routing A*
