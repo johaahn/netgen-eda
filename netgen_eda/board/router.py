@@ -182,14 +182,15 @@ def _fanout_route(state, a, b, net, grid_mm, soft, penalty, history,
 
 
 def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
-                      via_in_pad=False):
+                      via_in_pad=False, nets=None):
     """Passe d'escape dédiée AVANT le batch : pour chaque pad de composant
     fine-pitch (pitch <= fine_pitch_mm), poser une via au point libre le plus
     proche hors des footprints (direction radiale depuis le centre du composant),
     puis router pad -> via en direct sur la couche du pad. Le batch peut ensuite
     emprunter ces segments (owner == net_id, passables pour le net).
     `via_in_pad=True` (option utilisateur) : pose aussi une via traversante au
-    CENTRE des pads PTH (drill_mm) — jamais sur les pads SMD."""
+    CENTRE des pads PTH (drill_mm) — jamais sur les pads SMD.
+    `nets` : liste de nets à escaper (escape) (défaut None = tous les nets non-plan)."""
     from .drc import _bbox
     if grid_mm is None:
         grid_mm = board_grid_mm(state.data["board"])
@@ -256,7 +257,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
         if pitch > fine_pitch_mm:
             continue
         for pad in pads:
-            if pad["net"] not in plane_nets:
+            if pad["net"] not in plane_nets and (nets is None or pad["net"] in nets):
                 todo.append((ref, pad))
     todo_set = {(r, id(p)) for r, p in todo}
     missing = []  # pads fine-pitch sans via d'escape -> bloquant
@@ -277,7 +278,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                 break
             todo_set.discard((ref, id(pad)))
             net = pad["net"]
-            if net in plane_nets:
+            if net in plane_nets or (nets is not None and net not in nets):
                 continue
             entry_r = state.data["routing"]["nets"].get(net) or {}
             if any(math.hypot(v["x"] - pad["x"], v["y"] - pad["y"]) < pitch
