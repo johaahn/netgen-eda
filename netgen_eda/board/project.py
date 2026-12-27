@@ -361,6 +361,16 @@ class BoardProject:
         return connect_net(self.state, net, grid_mm=grid_mm, max_attempts=max_attempts,
                            time_budget_ms=time_budget_ms)  # grid_mm=None -> board.grid_mm
 
+    def escape_fanout(self, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0):
+        """Étape d'escape à lancer AVANT `route_all()` : pour chaque pad de
+        composant fine-pitch, pose une via au point libre le plus proche hors
+        des footprints (direction radiale) et route pad -> via en direct.
+        Idempotente (pads déjà dotés d'une via ignorés) ; `route_all(...)`
+        la relance de toute façon (option `escape=False` pour désactiver)."""
+        from .router import escape_fanout_pass
+        return escape_fanout_pass(self.state, grid_mm=grid_mm,
+                                  fine_pitch_mm=fine_pitch_mm, max_dist_mm=max_dist_mm)
+
     PLACEMENT_RULES = ("board_outline", "cutout_clearance", "component_clearance",
                        "keep_out", "npth_clearance", "max_component_distance",
                        "pad_grid_alignment")  # NO-GO : pas de routage si un pad est hors grille

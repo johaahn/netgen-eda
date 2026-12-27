@@ -102,9 +102,9 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
   seuls les pads PTH (`drill_mm`) bloquent toutes les couches (trou métallisé).
   Avant, les boîtiers bloquaient toutes les couches : un mur de boîtiers rendait
   toute route interne impossible. Les keep-out restent multi-couches.
-- **Escape routing (fanout dogbone)** : passe dédiée `escape_fanout_pass(state)`
-  lancée par `route_all(...)` **avant** le batch (option `escape=False` pour
-  désactiver) : pour chaque pad de composant fine-pitch (pitch <= 1,0 mm),
+- **Escape routing (fanout dogbone)** : étape dédiée `ng.escape_fanout()` à lancer
+  **avant** `route_all()` (elle y est aussi appelée automatiquement, option
+  `escape=False` pour désactiver ; idempotente) : pour chaque pad de composant fine-pitch (pitch <= 1,0 mm),
   une via est posée au point libre le plus proche hors des footprints, en
   direction radiale depuis le centre du composant, puis le pad est routé
   pad→via en direct sur sa couche. Si la route directe pad→pad échoue ensuite,
