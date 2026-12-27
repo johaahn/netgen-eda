@@ -678,7 +678,7 @@ class TestRoutingScenarios(unittest.TestCase):
             state.set_outline(outline)
             state.data["board"]["grid_mm"] = 0.5
             fp = {"w_mm": 2, "h_mm": 2,
-                  "pads": [{"number": "1", "net": "SIG", "x": 0, "y": 0, "size_mm": 1.0}]}
+                  "pads": [{"number": "1", "net": "SIG", "x": 0, "y": 0, "size_mm": 1.5}]}  # 3 x 0.5 = 2N+1
             state.place("R1", 7, 7, footprint=fp)    # haut gauche
             state.place("R2", 23, 23, footprint=fp)  # bas droite
             state.net_options("SIG", width_mm=0.5 * mult)
@@ -1383,7 +1383,8 @@ class TestDiffPair(unittest.TestCase):
         from netgen_eda.board.drc import ipc_rules
         _g = prj.state.data["board"].get("grid_mm") or 0.05
         self.assertAlmostEqual(w, snap_width_2n1(2.973, _g, ipc_rules("2")["trace_width_mm"]), places=6)
-        self.assertAlmostEqual(w, 2.95, places=2)  # 2N+1 x grille 0.05
+        self.assertAlmostEqual(w, 3.05, places=2)  # CEIL(2.973/0.05)=60 pair -> 61 = 2N+1 x 0.05
+        # _g doit suivre la grille réelle de la carte (défaut 0.05)
         res = prj.route_all(grid_mm=0.5)
         self.assertTrue(res["N1"] and res["N2"])
         errs = [x for x in run_drc(prj.state)
@@ -2358,13 +2359,14 @@ class TestPadGridAlignment(unittest.TestCase):
                                                  {"net": "B", "x": 0.5, "y": 0, "size_mm": 0.4}]}
         state.place("R1", 10.0, 10.0, rot=0, footprint=fp_ok)
         self.assertEqual([v for v in run_drc(state) if v.rule == "pad_grid_alignment"], [])
-        # pad décalé de 0.05 mm (pas un multiple de 0.1) -> warning
+        # pad décalé de 0.05 mm (pas un multiple de 0.1) : à la pose, l'offset
+        # est snappé au CEIL -> -0.5 mm, le pad colle à la grille (plus d'erreur)
         fp_off = {"w_mm": 4, "h_mm": 2, "pads": [{"net": "A", "x": -0.55, "y": 0, "size_mm": 0.4}]}
         state.place("R2", 20.0, 10.0, rot=0, footprint=fp_off)
+        pad = state.data["placement"]["R2"]["footprint"]["pads"][0]
+        self.assertAlmostEqual(pad["x"], -0.5)  # ceil(-5.5 g) = -5 g
         viol = [v for v in run_drc(state) if v.rule == "pad_grid_alignment"]
-        self.assertEqual(len(viol), 1)
-        self.assertEqual(viol[0].ref, "R2")
-        self.assertEqual(viol[0].severity, "error")  # no-go, pas un warning
+        self.assertEqual(viol, [])
         # rotation 90° : les offsets restent sur la grille si le centre y est
         state.place("R3", 30.5, 10.5, rot=90, footprint=fp_ok)
         self.assertEqual([v for v in run_drc(state) if v.rule == "pad_grid_alignment" and v.ref == "R3"], [])
@@ -2409,3 +2411,44 @@ class TestTraceWidthGrid(unittest.TestCase):
         viol = [v for v in run_drc(state) if v.rule == "trace_width_grid"]
         self.assertEqual(len(viol), 1)
         self.assertEqual(viol[0].severity, "error")
+
+
+class TestGoldenGrid25um(unittest.TestCase):
+    """Règle d'or révisée : grille fixe 0,025 mm (réglable), snap CEIL des pads
+    (floor->ceil à la peinture, 2N+1 garanti), largeur de piste au ceil + impair."""
+
+    def test_operator_grid_25um(self):
+        from netgen_eda.board.geometry import board_grid_mm
+        self.assertEqual(board_grid_mm({}), 0.05)               # placeholder par défaut
+        self.assertEqual(board_grid_mm({"grid_mm": 0.025}), 0.025)  # grille fixe 25 um (opérateur)
+
+    def test_snap_width_ceil_odd(self):
+        from netgen_eda.board.geometry import snap_width_2n1
+        self.assertAlmostEqual(snap_width_2n1(0.2, 0.025), 0.225)   # ceil(8)=8 pair -> 9 (2N+1)
+        self.assertAlmostEqual(snap_width_2n1(2.973, 0.05), 3.05)   # ceil(59.46)=60 -> 61
+        self.assertAlmostEqual(snap_width_2n1(0.2, 0.05, 0.21), 0.25)  # jamais sous le min
+
+    def test_pad_offset_snapped_ceil_and_painted_floor_ceil(self):
+        import math
+        from netgen_eda.board.geometry import snap_pad_offset_ceil
+        from netgen_eda.board import BoardState, run_drc
+        g = 0.025
+        # offset 0,635 mm = 25,4 g -> ceil = 26 g = 0,650 mm
+        self.assertAlmostEqual(snap_pad_offset_ceil(0.635, g), 0.650)
+        # pose : la référence colle à la grille, le pad aussi (ceil de l'offset)
+        state = BoardState()
+        state.set_board(40, 20, layers=2, ipc_class="2", grid_mm=g)
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": "SIG", "x": 0.635, "y": 0, "size_mm": 0.3},
+            {"net": "SIG", "x": 2.0, "y": 0, "size_mm": 0.3}]}
+        state.place("R1", 5, 10, footprint=fp)
+        pad = state.data["placement"]["R1"]["footprint"]["pads"][0]
+        self.assertAlmostEqual(pad["x"], 0.650)  # ceil(25,4 g)
+        # le pad peint de floor à ceil de ses bords = 2N+1 cellules (impair) :
+        # bords à 0,650 ± 0,15 = 0,500 / 0,800 mm -> 20 g .. 32 g -> 13 cellules
+        h = 0.3 / 2 / g
+        cells = math.ceil(0.650 / g + h) - math.floor(0.650 / g - h) + 1
+        self.assertEqual(cells % 2, 1)
+        # DRC : pad bien sur la grille (pas de pad_grid_alignment)
+        state.place("R2", 30, 10, footprint=dict(fp))
+        self.assertEqual([v for v in run_drc(state) if v.rule == "pad_grid_alignment"], [])

@@ -526,13 +526,24 @@ class BoardState:
               on_edge=False):
         placement = self.data["placement"]
         old = copy.deepcopy(placement.get(ref))
-        entry = {"x": x, "y": y, "rot": rot, "layer": layer, "locked": locked}
+        from .geometry import board_grid_mm, snap_pad_offset_ceil
+        g = board_grid_mm(self.data["board"])
+        entry = {"x": round(float(x) / g) * g, "y": round(float(y) / g) * g,
+                 "rot": rot, "layer": layer, "locked": locked}
         if on_edge:
             entry["on_edge"] = True
         if footprint is not None:
             if hasattr(footprint, "to_dict"):
                 footprint = footprint.to_dict()
-            entry["footprint"] = copy.deepcopy(footprint)
+            footprint = copy.deepcopy(footprint)
+            # règle d'or : la référence colle à un point de grille (round) et les
+            # offsets de pads sont snappés au CEIL -> les pads tombent toujours sur
+            # la grille, même si l'empreinte n'est pas un multiple de la grille
+            for pad in footprint.get("pads", []):
+                for k in ("x", "y"):
+                    if k in pad:
+                        pad[k] = snap_pad_offset_ceil(float(pad[k]), g)
+            entry["footprint"] = footprint
         elif old is not None and "footprint" in old:
             entry["footprint"] = old["footprint"]
         placement[ref] = entry

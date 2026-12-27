@@ -1518,11 +1518,14 @@ class TestDRCRulesE2E(unittest.TestCase):
     def test_e2e_pad_grid_alignment(self):
         p = self._proj()
         p.state.data["board"]["grid_mm"] = 0.1
-        # pad décalé de 0.05 mm hors grille 0.1 -> no-go
+        # pad décalé de 0.05 mm (hors grille 0.1) : à la pose, l'offset est snappé au
+        # CEIL -> -0.5 mm, le pad colle à la grille -> plus de no-go pad_grid_alignment
         p.place("R2", 30, 10, footprint={"w_mm": 4, "h_mm": 2,
                                         "pads": [{"net": "SIG", "x": -0.55, "y": 0, "size_mm": 0.4}]})
+        pad = p.state.data["placement"]["R2"]["footprint"]["pads"][0]
+        self.assertAlmostEqual(pad["x"], -0.5)  # ceil(-5.5 g) = -5 g
         v = self._errs(p, "pad_grid_alignment")
-        self.assertTrue(any(x.ref == "R2" for x in v), [str(x) for x in p.check()])
+        self.assertFalse(any(x.ref == "R2" for x in v), [str(x) for x in p.check()])
 
     def test_e2e_trace_width_grid(self):
         p = self._proj()
