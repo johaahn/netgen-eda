@@ -1,6 +1,6 @@
 # RFC-0001 — Langage Python of design of boards PCB (PCBC)
 
-- **Status** : expérimental, versionné with the library (`pcbc`).
+- **Status** : expérimental, versioned with the library (`pcbc`).
 - **Objective** : définir the langage déclaratif Python permettant of décrire a
   schematic, of place and router a board, of check (DRC/IPC) and of livrer
   (Gerber, IPC-2581, package EMS) — utilisable also bien by a
@@ -28,7 +28,7 @@ from pcbc import new_schematic
 from userlib.parts import Resistor0603_10k   # Library user
 
 sch = new_schematic("demo")
-R1 = Resistor0603_10k(value="10k")        # component = classe with IO typées
+R1 = Resistor0603_10k(value="10k")        # component = classe with IO typed
 sig = sch.net("SIG")                        # objects Net
 vcc = sch.net("VCC")
 R1.pin1 = sig                               # connection pin = net (or pin d'a other comp)
@@ -38,7 +38,7 @@ R1.pin2 = vcc
 - Components declared by classe (IO, `mpns`, `vrating`, `decoupling_alimentation`).
 - Power supply : `set_power(voltage, plan=..., current_limit=...)` ; bilan via
   `display_power()` / `power_analysis()`.
-- `mounted=False` = component no peuplé (ignored of DRC, présent in the BOM).
+- `mounted=False` = component no peuplé (ignored of DRC, present in the BOM).
 - Netlists : `netlist("kicad" | "sexpr")`, `write_netlist(path, format)`,
   `bom()` / `write_bom(path)`.
 
@@ -76,7 +76,7 @@ p.place("R1", 10, 10, footprint=fp)
 - **Libraries KiCad-8 writables** : `ng.lib()` exporte footprints/symboles
   in `.kicad_mod` / `.kicad_sym` ouvrables in KiCad (§22).
 
-## 4. Routing and rules électriques
+## 4. Routing and rules electrical
 
 ```python
 p.route("SIG")                 # or route_all(), route_diff_pair(...)
@@ -116,7 +116,7 @@ p.ipc_report()                 # Compliance rules usuelles inspired IPC
 p.trace_report()               # audit trace by trace
 ```
 
-Formulation légale : « conforme aux rules usuelles inspired of l'IPC-xxxx » —
+Formulation legal : « conforme aux rules usuelles inspired of l'IPC-xxxx » —
 never of revendication of certification IPC.
 
 ## 7. Export and livraison

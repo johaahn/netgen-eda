@@ -29,7 +29,7 @@ Rules of work for all design of schematic with this library (spec : `SPECIFICATI
 > Diviseur commun of all. The grid doit rendre **clearance and width of trace
 > integers in pixels**, otherwise the halo of pads is arrondi and the DRC geometric
 > exacte (pad↔trace) trouve of near-miss < clearance. On not divise by 2 that IF
-> NECESSARY (ça remains a multiple). Ex. usb_arm : PGCD(0.1524, 0.254) = 0.0254 mm
+> NECESSARY (it remains a multiple). Ex. usb_arm : PGCD(0.1524, 0.254) = 0.0254 mm
 > (clearance = 6 px, trace = 10 px). Cap : if the grid COMPUTED exceeds
 > ~64 M of cellules, on the double (multiple).**
 >
@@ -43,7 +43,7 @@ Rules of work for all design of schematic with this library (spec : `SPECIFICATI
 1. **Each pin doit to be analyzed** : lister all the IO, leur type, and leur
    connection prévue in the schematic. **No pin not doit rester no connected**,
    except if c'is explicit (IO declared `NC` in the classe of component, or option of
-   circuit documented — ex. pad exposed soudé au GND, pin "no connect" of fabricant).
+   circuit documented — ex. pad exposed soldered au GND, pin "no connect" of fabricant).
 2. **Lire the datasheet** of component (references fabricants `mpns`) : check
    l'power supply (voltage min/max, rails multiples), the niveaux logiques, the
    capacitors recommandés, the resistances of terminaison/pull-up/pull-down
@@ -55,7 +55,7 @@ Rules of work for all design of schematic with this library (spec : `SPECIFICATI
 5. **If the component a of options of circuit** (package, pad exposed, config by
    straps, variantes of voltage...), **demander to l'user** before of figer the choice.
 
-## 2. Préconisations of good sens électronique
+## 2. Préconisations of good sens electronic
 
 - **Power supply** : each rail declared by `set_power(voltage, plan=..., current_limit=...)` ;
   check the bilan of consommation (`display_power()`) against the limits ; a 0 Ω mounted
@@ -64,7 +64,7 @@ Rules of work for all design of schematic with this library (spec : `SPECIFICATI
 
 ### 2.1 Decoupling of pins d'power supply (rules impératives)
 
-1. **All pin d'power supply (`POWER`) receives its capacitor of decoupling dédié**,
+1. **All pin d'power supply (`POWER`) receives its capacitor of decoupling dedicated**,
    typiquement **100 nF ceramic X5R/X7R**, placed au more near of the pin, between the pin
    and the GND — a capa **by pin d'alim**, not a seule for the component.
 2. **Bulk by rail** : 4,7–10 µF by rail d'power supply, close of point d'injection.
@@ -87,7 +87,7 @@ Rules of work for all design of schematic with this library (spec : `SPECIFICATI
 - **BOM** : renseigner `mpns` (1..n references fabricants checked in stock at
   Farnell/Mouser/Octopart/FindChIP) ; marquer `mounted=False` components no peuplés.
 - **Netlist** : generate in KiCad legacy (`kicad`) or S-expression (`sexpr`, `.kicad_net`) ;
-  run the DRC before export (conflits of outputs, voltages, plans, surintensité,
+  run the DRC before export (conflits of outputs, voltages, plans, overcurrent,
   pins no connected = error except `NC` explicit).
 
 ## 3. Organisation of deposit
@@ -98,8 +98,8 @@ Rules of work for all design of schematic with this library (spec : `SPECIFICATI
   agent IA) : layers schematic/board, objects vs chains, placement, routing, DRC,
   masque/silkscreen/logo, exports and livraison EMS, example complet, checklist.
 - `examples/userlib/` : Libraries user (components + mapping), never
-  in the library livrée.
-- `examples/*.py` : scripts of design, style DSL léger (`R1.pin1 = C1.pin2`,
+  in the library delivered.
+- `examples/*.py` : scripts of design, style DSL light (`R1.pin1 = C1.pin2`,
   `set_power`, `new_schematic` implicite).
 
 ## 4. RULE of work of session (to suivre systematically)
@@ -114,12 +114,12 @@ Before ALL évolution/feature of code, suivre impérativement :
 3. **Tests unitaires + e2e maintenus** : each feature a of tests unitaires and, when
    c'is a scenario required, a e2e jusqu'aux livrables re-parsed (`tests/test_e2e.py`) ;
 4. **Cadrage légal** : for the normes (IPC…), formuler « conforme aux rules usuelles
-   inspired of l'IPC-xxxx » — never of logo/marque ni of certification revendiquée,
+   inspired of l'IPC-xxxx » — never of logo/marque ni of certification claimed,
    never of reproduction verbatim of tables copyrightées ;
 5. Livraison by branch `vibe/<slug>-<suffix>` + PR draft, merge after validation ;
 6. **Debug : not NEVER relancer N times the same routing with of filters different**
    (grep/tail in pipe). A seule execution -> output écrite in a FILE
-   (ex. `/tmp/dbg_run.txt`), then on parse/filter this file to volonté
+   (ex. `/tmp/dbg_run.txt`), then on parse/filter this file to intent
    (jq/python on the JSON of violations). Objective : DRC = 0 in output of routing.
 7. **No commande exécutée not exceeds 60 s, never** : ni `sleep` d'wait, ni run
    of routing no borné. All call of routing is capped to 60 s (`TIME_BUDGET_CAP_MS`,

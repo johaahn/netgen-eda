@@ -66,7 +66,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
                     pr = pad["size_mm"] / 2 + clearance + 2 * grid_mm
                     if pth_multilayer and pad.get("drill_mm"):
                         # pad crossing : the hole metallized connecte all the
-                        # layers copper -> pad déblocable on each layer
+                        # layers copper -> pad unblockable on each layer
                         for li in range(nl):
                             pad_pts.append([pad["x"], pad["y"], pr, li])
                     else:
@@ -77,7 +77,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
     for ref, entry in state.data["placement"].items():
         b = list(_bbox(entry))
         if ref in target_pads:
-            unblock_boxes.append(b)  # débloquées Side Rust (in the base)
+            unblock_boxes.append(b)  # unblocked Side Rust (in the base)
         else:
             comp_boxes.append(b + [L(entry.get("layer", "top"))])
     for zone in state.data["constraints"]["keep_out"] + state.data["constraints"].get("routing_keep_out", []):
@@ -132,7 +132,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
     vias = vias_all[sent["vias"]:]  # delta : written in the grid ROUTED Side Rust
     sent["segs"] = len(segs_all)
     sent["vias"] = len(vias_all)
-    # the grid d'occupation (prefill) is the SEULE représentation of points interdits :
+    # the grid d'occupation (prefill) is the SEULE representation of points interdits :
     # outline, cutouts, NPTH, components -> written in the grid, lus in base Side Rust
     import uuid as _uuid
     uid = _uid_str(state.data)
@@ -153,7 +153,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
         "pad_pts": pad_pts,
         "soft_segs": soft_segs, "history": [list(h) for h in (history or [])],
     }
-    # id digital of net routed (for the grid owner : owner==net_id is déblocable)
+    # id digital of net routed (for the grid owner : owner==net_id is unblockable)
     net_ids = state.data.setdefault("_net_ids", {})
     payload["net_id"] = net_ids.setdefault(net, len(net_ids) + 2) if net is not None else 0
     # NOT of window of search : l'A* Rust couvre the board whole (grille fixe,
@@ -215,7 +215,7 @@ def rust_route_all(state, jobs, grid_mm=0.1, progress_cb=None):
     if not HAS_RUST:
         return None
     payload, L, nl = build_base_payload(state, net=None, grid_mm=grid_mm, own_w=0.0)
-    # pads of ALL nets of batch : to débloquer, and bboxes of leurs components to débloquer
+    # pads of ALL nets of batch : to unblock, and bboxes of leurs components to unblock
     from .drc import _pad_positions, _bbox, board_rules as _br, class_rules as _cr
     _clr = _br(state.data["board"])["clearance_mm"]
     job_nets = {j[0] for j in jobs}

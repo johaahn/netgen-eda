@@ -1,5 +1,5 @@
 """Object hierarchical PowerStage : aggregates the under-design RC (rc_stage.py,
-file séparé) + a capacitor of decoupling, and expose of pins aggregated.
+file separated) + a capacitor of decoupling, and expose of pins aggregated.
 """
 
 from pcbc import Component, IO, IOType

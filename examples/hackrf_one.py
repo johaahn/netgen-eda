@@ -223,7 +223,7 @@ mixer_sclk = sch.net("MIXER_SCLK"); mixer_sdata = sch.net("MIXER_SDATA")
 
 # --- Connections ---
 U23 = LPC4320()
-U23.VDD = v3v3; U23.VDD2 = v3v3; U23.VSS = gnd; U23.VSS2 = gnd; U23.RESET = v3v3  # reset tiré haut
+U23.VDD = v3v3; U23.VDD2 = v3v3; U23.VSS = gnd; U23.VSS2 = gnd; U23.RESET = v3v3  # reset drawn haut
 U23.SPIFI_SCK = spifi_sck; U23.SPIFI_COPI = spifi_copi; U23.SPIFI_CIPO = spifi_cipo
 U23.SPIFI_CS = spifi_cs
 U23.XCVR_EN = xcvr_en; U23.RXENABLE = rxenable; U23.TXENABLE = txenable
@@ -319,7 +319,7 @@ else:
     for _v, _c in _var.items():
         _x, _y, _r, _l = HACKRF_POS[_v]
         ng.place(_c, _x, _y, rot=_r, layer=_l, footprint=HACKRF_FPS[_v],
-                 on_edge=(_v == "USB"))  # connector of edge : peut dépasser of outline
+                 on_edge=(_v == "USB"))  # connector of edge : peut exceed of outline
 print("Placement:", LAYOUT)
 
 # ---------- Routing ----------

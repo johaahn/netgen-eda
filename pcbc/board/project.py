@@ -69,14 +69,14 @@ class BoardProject:
 
     @property
     def expected_nets(self):
-        """Nets of the netlist (named to the volée if anonymes), COMPUTED to the request."""
+        """Nets of the netlist (named to the flight if anonymes), COMPUTED to the request."""
         return sorted({self.resolve_net(n) for n in self.schematic.nets})
 
     def __getattr__(self, name):
         # Delegation transparente towards BoardState (place, preplace, add_plane, ...)
         return getattr(self.state, name)
 
-    # --- résolution of objects netlist (Component / Net / PinRef) ---
+    # --- resolution of objects netlist (Component / Net / PinRef) ---
 
     def resolve_net(self, obj):
         """Accepte a nom (str), a net or a PinRef -> nom of net.
@@ -120,7 +120,7 @@ class BoardProject:
             fp["pads"] = resolved
         return fp
 
-    # --- wrappers which résolvent the objects before Delegation ---
+    # --- wrappers which solve the objects before Delegation ---
 
     def _footprint_for(self, ref, footprint):
         """Footprint explicit, or loaded from the library KiCad of component,
@@ -170,7 +170,7 @@ class BoardProject:
                                     footprint=self._footprint_for(ref, footprint), **kw)
 
     def repair_near(self):
-        """Répare rules `near` no satisfaites (already called by auto_place)."""
+        """Repairs rules `near` no satisfaites (already called by auto_place)."""
         from .placement import repair_near
         return repair_near(self.state)
 
@@ -330,7 +330,7 @@ class BoardProject:
             f = (footprints or {}).get(c, (footprints or {}).get(ref))
             if f or getattr(c, "footprint", None):
                 fps[ref] = self._footprint_for(c, f)
-        # golden rule revised : grille FIXE (0,025 mm by default, réglable by
+        # golden rule revised : grille FIXE (0,025 mm by default, adjustable by
         # l'operator via board.grid_mm) — more of derivation PGCD automatique.
         # Pads sont snapped au ceil to the pose (state.place) : ils tombent
         # always on the grid, same if the footprint n'in is not a multiple.
@@ -374,7 +374,7 @@ class BoardProject:
         return bad
 
     def _stitch_plane_pads(self):
-        """Via of stitching : each pad d'a net servi by a plan and situé on a
+        """Via of stitching : each pad d'a net servi by a plan and located on a
         other layer receives a via crossing to its position -> the DRC the connecte au plan."""
         from .drc import _pad_positions, layer_index, layer_order, ipc_rules
         state = self.state
@@ -411,7 +411,7 @@ class BoardProject:
         individuellement. **Refuse of router if placement a errors**
         (passe DRC of placement in garde-fou). Grille auto = PGCD(pitches pads,
         clearance, trace) (golden rule §0, capped in cellules ; /2 if necessary,
-        ça remains a multiple) except `grid_mm` explicit (forcing)."""
+        it remains a multiple) except `grid_mm` explicit (forcing)."""
         self.state.data.setdefault("rules", {})["fanout"] = fanout
         self.state.data["rules"]["pth_multilayer"] = pth_multilayer
         if grid_mm is None:
@@ -457,7 +457,7 @@ class BoardProject:
         pr = self.state.data["rules"].get("route_priority", [])
         prank = {n: i for i, n in enumerate(pr)}
         # méthodologie way KiCad : prioritys declared d'abord, then rails
-        # d'alim, then nets TRIÉS BY LENGTH CROISSANTE (HPWL Manhattan) — the
+        # d'alim, then nets SORTED BY LENGTH CROISSANTE (HPWL Manhattan) — the
         # nets courts d'abord libèrent less of corridors and pass mieux
         from .drc import _pad_positions
         def _hpwl(net):
@@ -507,7 +507,7 @@ class BoardProject:
             for net in failing:
                 if _t.time() > retry_deadline:
                     # budget global of retry épuisé : nets restants pass au
-                    # rescue then seront reported, not retentés to l'infini
+                    # rescue then seront reported, not retried to l'infini
                     results[net] = False
                     continue
                 # retry with budget strict (the deadline Rust is a true timeout) :
@@ -581,7 +581,7 @@ class BoardProject:
 
     def stats(self):
         """Statistiques board (density footprints, HPWL estimated, routing) : computed
-        and displayed (a row), retournées under shape of dict."""
+        and displayed (a row), returned under shape of dict."""
         from .placement import placement_stats
         s = placement_stats(self.state, self.schematic)
         print("stats: %(n_components)d components (%(n_fixed)d fixed) | density footprint "
@@ -600,10 +600,10 @@ class BoardProject:
         return violations
 
     def drc_report(self):
-        """Analyse of violations groupées by RULE (with example) — for décider of
+        """Analyse of violations grouped by RULE (with example) — for décider of
         retouches chirurgicales manuelles (`route_net` with segments explicites,
         `remove_segment`/`remove_net`) before of relancer `route_all()` (which not
-        reroute that nets still no connected). Returns the list groupée."""
+        reroute that nets still no connected). Returns the list grouped."""
         from .drc import summarize_violations
         violations = run_drc(self.state, expected_nets=self.expected_nets)
         summary = summarize_violations(violations)
@@ -613,7 +613,7 @@ class BoardProject:
         return summary
 
     def errors(self):
-        """Violations of sévérité error uniquement (bloquent l'export Gerber)."""
+        """Violations of severity error uniquement (bloquent l'export Gerber)."""
         return [v for v in run_drc(self.state, expected_nets=self.expected_nets)
                 if v.severity == "error"]
 

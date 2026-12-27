@@ -261,7 +261,7 @@ class BoardState:
 
     def add_cutout(self, points):
         """Internal cutout (ex. encoche of connector) : polygon closed of
-        points [x, y] absolus, drawn on Edge.Cuts, no percé (not of drill).
+        points [x, y] absolus, drawn on Edge.Cuts, no drilled (not of drill).
         Logged (undoable)."""
         pts = [[float(x), float(y)] for x, y in points]
         if len(pts) < 3:
@@ -290,7 +290,7 @@ class BoardState:
         return cut
 
     def set_outline(self, points=None):
-        """Outline of board exotique (layer Edge.Cuts) : list fermée of points
+        """Outline of board exotique (layer Edge.Cuts) : list closed of points
         [x, y] in mm and/or d'arcs {"arc": {"to": [x, y], "center": [cx, cy],
         "clockwise": bool}}. `points=None` revient au rectangle width x height.
         `width_mm`/`height_mm` remain the box englobante (placement, plans)."""
@@ -400,7 +400,7 @@ class BoardState:
         return zone
 
     def add_mask_opening(self, x0, y0, x1, y1):
-        """Zone d'ouverture forcée of masque (pad exposed, test point)."""
+        """Zone d'ouverture forced of masque (pad exposed, test point)."""
         return self._add_zone("mask_openings", {"x0": float(x0), "y0": float(y0),
                                                 "x1": float(x1), "y1": float(y1)})
 
@@ -410,7 +410,7 @@ class BoardState:
                                                 "x1": float(x1), "y1": float(y1)})
 
     def add_paste_keepout(self, x0, y0, x1, y1):
-        """Zone of paste réduite/cancelled (ex. thermal pad QFN in window)."""
+        """Zone of paste reduced/cancelled (ex. thermal pad QFN in window)."""
         return self._add_zone("paste_keep_out", {"x0": float(x0), "y0": float(y0),
                                                  "x1": float(x1), "y1": float(y1)})
 
@@ -712,7 +712,7 @@ class BoardState:
 
     def add_net_class(self, name, clearance_mm=None, trace_width_mm=None,
                       via_drill_mm=None, via_pad_mm=None, same_net_clearance_mm=None):
-        """Classe of nets nommée (equivalent net class KiCad / constraint set Allegro)."""
+        """Classe of nets named (equivalent net class KiCad / constraint set Allegro)."""
         overrides = {}
         for key, value in (
             ("clearance_mm", clearance_mm),
@@ -869,7 +869,7 @@ class BoardState:
     def add_near(self, ref_a, ref_b, max_mm):
         """RULE of placement `near` : ref_a and ref_b doivent to be to less of
         `max_mm` (distance center to center). The placeur auto the attire fortement
-        (poids dédié) and the DRC checks the rule (violation `max_component_distance`)."""
+        (poids dedicated) and the DRC checks the rule (violation `max_component_distance`)."""
         rule = {"name": f"near {ref_a} {ref_b}", "kind": "near",
                 "ref_a": str(ref_a), "ref_b": str(ref_b), "max_mm": float(max_mm)}
         rules = self.data["rules"]["custom_rules"]
@@ -909,7 +909,7 @@ class BoardState:
     # ------------------------------------------------------------------
 
     def add_plane(self, name, net, layer="bottom", region=None, clearance_mm=None):
-        """Declares a plan copper (ex. ground plane d'a partition isolée).
+        """Declares a plan copper (ex. ground plane d'a partition isolated).
 
         `region` = {"x0","y0","x1","y1"} in mm, or None = board whole.
         Deux plans of nets different on the same layer not doivent not itself

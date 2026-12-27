@@ -197,7 +197,7 @@ else:
     for _v, _c in _var.items():
         _x, _y, _r, _l = ESC_POS[_v]
         ng.place(_c, _x, _y, rot=_r, layer=_l, footprint=ESC_FPS[_v],
-                 on_edge=(_v == "J1"))  # connector of edge : peut dépasser of outline
+                 on_edge=(_v == "J1"))  # connector of edge : peut exceed of outline
 print("Placement:", LAYOUT)
 # pads d'alim aux corners (positions approx. of PCB amont)
 ng.place(PB, ESC_BOARD_W - 2.0, ESC_BOARD_H - 2.0,

@@ -1,13 +1,13 @@
 """Geometry of outline of board (Edge.Cuts), Cutouts internes and holes NPTH.
 
 Conventions (like KiCad / Altium / EAGLE) :
-- the outline `board.outline` is a list fermée d'elements, in mm, origin in
+- the outline `board.outline` is a list closed d'elements, in mm, origin in
   haut to gauche : of points `[x, y]` (row from the point previous) or of
   arcs `{"arc": {"to": [x, y], "center": [cx, cy], "clockwise": true}}` (arc
   from the point previous until `to`, around `center`) ; without `outline`,
   the board is the rectangle width_mm x height_mm ;
 - `board.cutouts` : Cutouts internes (polygons [x, y] absolus, ex. encoche of
-  connector) — contourées on Edge.Cuts like the edge, goal no perçées ;
+  connector) — outlined on Edge.Cuts like the edge, goal no perçées ;
 - a hole NPTH is décrit by a `shape` :
   - `{"type": "circle", "diameter_mm": d}` : hole rond ;
   - `{"type": "slot", "width_mm": w, "length_mm": l, "angle": a}` : hole
@@ -55,7 +55,7 @@ def outline_elements(board):
 
 
 def arc_points(p0, p1, center, cw, step_deg=5.0):
-    """Samples a arc (without p0, with p1) in points intermédiaires."""
+    """Samples a arc (without p0, with p1) in points intermediate."""
     r = math.hypot(p0[0] - center[0], p0[1] - center[1])
     a0 = math.atan2(p0[1] - center[1], p0[0] - center[0])
     a1 = math.atan2(p1[1] - center[1], p1[0] - center[0])
@@ -420,7 +420,7 @@ def npth_circle_obstacles(hole, step_mm=None):
 
 def board_grid_mm(board):
     """Grille unique and fixe of the board. By default 0,05 mm (placeholder) ;
-    l'operator pose the grid fixe visée, typiquement 0,025 mm (25 um), via
+    l'operator pose the grid fixe targeted, typiquement 0,025 mm (25 um), via
     board.grid_mm."""
     return float(board.get("grid_mm") or 0.05)
 

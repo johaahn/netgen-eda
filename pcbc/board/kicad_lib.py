@@ -3,7 +3,7 @@
 Sources officielles : github.com/KiCad/kicad-footprints (folders *.pretty) and
 github.com/KiCad/kicad-symbols. On parse the s-expr and on convertit in footprint
 pcbc.board : {"w_mm","h_mm","pads":[{"number","x","y","w_mm","h_mm","drill_mm"}]}.
-Pads sont mappés on nets via the symbole (number of pin -> nom).
+Pads sont mapped on nets via the symbole (number of pin -> nom).
 """
 
 import os
@@ -155,7 +155,7 @@ def kicad_footprint(lib_dir, name):
 
 
 def footprint_for_component(lib_dir, kicad_fp_name, pin_net_names):
-    """Convertit a footprint KiCad in footprint board, with nets résolus by
+    """Convertit a footprint KiCad in footprint board, with nets solved by
     number of pin : pin_net_names = {"1": net_objet_ou_nom, ...}."""
     fp = kicad_footprint(lib_dir, kicad_fp_name)
     for pad in fp["pads"]:

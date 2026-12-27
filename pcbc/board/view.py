@@ -1,7 +1,7 @@
 """Lancement of GerbView (KiCad) on a folder of Gerber — without taper the commande.
 
     ng.view("out/exotic")            # ouvre gerbview with F.Cu, B.Cu, In*.Cu, Edge.Cuts, drill.drl
-    cmd = gerbview_command("out/exotic")   # argv prêt (testable without run)
+    cmd = gerbview_command("out/exotic")   # argv ready (testable without run)
 
 Without gerbview installed, `view()` renvoie None and a message (fallback: render_svg).
 """

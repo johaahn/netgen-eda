@@ -38,7 +38,7 @@ def in_region(region, x, y):
 
 def plane_contains(plane, board, x, y):
     """Test d'appartenance to the region d'a plan : polygon explicit if
-    présent, otherwise rectangle of region, otherwise board whole."""
+    present, otherwise rectangle of region, otherwise board whole."""
     poly = plane.get("polygon")
     if poly:
         from .geometry import point_in_polygon
@@ -61,8 +61,8 @@ def auto_planes(state, schematic, layer="bottom"):
 
 
 def _split_power_regions(state, layer, power, gap=1.0):
-    """A plan by rail d'alim on `layer`. Board rectangulaire : regions côte to
-    côte (gap between elles). Shape complexe (board.outline) : region=None, each
+    """A plan by rail d'alim on `layer`. Board rectangulaire : regions side to
+    side (gap between elles). Shape complexe (board.outline) : region=None, each
     plan follows the outline (a bande verticale traverserait the Cutout)."""
     board = state.data["board"]
     if board.get("outline"):
@@ -87,7 +87,7 @@ def apply_plane_strategy(state, schematic=None, stackup="4L"):
     - "6L" : L1/L3/L6 = signaux (L3 orthogonal to L1) ; L2 and L5 = plans GND
       pleine board ; L4 = regions d'alim.
     - "8L" : L1/L3/L6/L8 = signaux ; L2 and L7 = plans GND pleine board ;
-      L4 and L5 = regions d'alim (rails répartis on the deux layers, stackup
+      L4 and L5 = regions d'alim (rails distributed on the deux layers, stackup
       symmetric).
     The rails viennent of `set_power(plan=...)` of schematic (or nets already
     declared like plans). Returns the list of plans created.

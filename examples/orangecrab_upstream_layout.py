@@ -3,7 +3,7 @@
 https://github.com/orangecrab-FPGA/orangecrab-hardware).
 
 License amont : CERN Open Hardware License v1.2 (LICENSE-CERN-OHL) for the
-documentation matérielle, MIT (LICENSE-MIT, copyright 2020 Gregory Davill)
+documentation hardware, MIT (LICENSE-MIT, copyright 2020 Gregory Davill)
 for the files logiciels. This file is a rewrite fonctionnelle :
 under-set of the board (connector USB-C J3, chargeur U5, buck U1, flash
 QSPI U6, FPGA U3, DDR3 U4, microSD J4) with coordinates normalized (origin =

@@ -85,7 +85,7 @@ def placement_stats(state, schematic=None):
 
 
 def repair_near(state):
-    """Répare rules `near` no satisfaites after placement : for each pair,
+    """Repairs rules `near` no satisfaites after placement : for each pair,
     the component mobile is placed au point valide (in the outline, without collision)
     the more close of its partenaire, in the limit of max_mm. Logged (move)."""
     from .drc import _bbox, _component_dist, board_rules, ipc_rules
@@ -185,7 +185,7 @@ def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
 
     # The rails d'alim (set_power / plans) define of ZONES of placement, not
     # of poids d'attraction : no power_neighbors (a rail n'is not a point).
-    # The appairages précis viennent of rules `near` (attraction forte, poids 1.5).
+    # The appairages precise viennent of rules `near` (attraction forte, poids 1.5).
     near_neighbors = {r: set() for r in refs}
     for rule in state.data["rules"]["custom_rules"]:
         if rule.get("kind") != "near":
@@ -211,7 +211,7 @@ def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
     cx, cy = polygon_centroid(outline) if outline else (w_board / 2, h_board / 2)
     # Init in treillis on the points valides of the board (avoids d'empiler the spirale
     # on the edge internal d'a anneau). All the points valides sont collected then
-    # sampled uniformément : otherwise the balayage row by row tronqué not retiendrait
+    # sampled uniformly : otherwise the balayage row by row truncated not retiendrait
     # qu'a seul Side of the board (ex. a secteur d'anneau) ; repli in spirale golden if need.
     from .geometry import inside_board, npth_circle_obstacles
     step = max(grid_mm * 8, 4.0)
@@ -247,7 +247,7 @@ def auto_place(state, schematic, footprints=None, grid_mm=None, iterations=300,
         "rots": [init_rot.get(r, 0) for r in refs],
         # outline décimé for the placeur (the DRC garde the polygon exact) : point_in_poly
         # is O(vertices) and the phase strength-directed in calls of millions. The
-        # décimation of outline EXTERIEUR is conservative (polygon rétréci), goal the
+        # décimation of outline EXTERIEUR is conservative (polygon narrowed), goal the
         # Cutouts internes doivent rester exactes (otherwise the placeur autorise of
         # components too close of the Cutout, that the DRC signalera then).
         "outline": [list(pt) for pt in outline[::3]] + ([list(outline[-1])] if outline else []),

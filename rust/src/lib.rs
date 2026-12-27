@@ -12,10 +12,10 @@ struct Reuse {
     gscore: Vec<f64>,
     came: Vec<i64>,
     heap: BinaryHeap<Node>,
-    s_own: Vec<u32>, s_pen: Vec<u32>, s_g: Vec<u32>, s_came: Vec<u32>, // buffers of génération BY tableau
+    s_own: Vec<u32>, s_pen: Vec<u32>, s_g: Vec<u32>, s_came: Vec<u32>, // buffers of generation BY tableau
     gen: u32,
 }
-// base statique (outline + cutouts) : COMPUTED ONCE, réutilisée by all the
+// base statique (outline + cutouts) : COMPUTED ONCE, reused by all the
 // calls A* (the outline of board not change not during routing)
 static BASE: std::sync::Mutex<Option<(String, usize, Vec<u32>)>> = std::sync::Mutex::new(None);
 // traces/vias already routed (all nets) : marquage CUMULATIF, persistant between calls
@@ -38,19 +38,19 @@ struct Payload {
     #[serde(default)] start: (f64, f64), #[serde(default)] goal: (f64, f64),
     #[serde(default)] start_layer: u8,
     #[serde(default)] goal_layer: Option<u8>, // layer d'arrival (default = start_layer)
-    pad_pts: Vec<(f64, f64, f64, u8)>,         // x,y,pad_radius,layer (to débloquer)
+    pad_pts: Vec<(f64, f64, f64, u8)>,         // x,y,pad_radius,layer (to unblock)
     #[serde(default)] vias: Vec<(f64, f64, f64, u32)>, // x,y,radius pad,masque layers (delta, written in ROUTED)
     soft_segs: Vec<(f64, f64, f64, f64, u8, f64, f64)>, // x1,y1,x2,y2,layer,width,penalty (PathFinder)
     history: Vec<(f64, f64, u8, f64)>,          // x,y,layer,cost supp. (congestion accumulee)
     #[serde(default = "default_via")] via_cost: f64, #[serde(default = "default_true")] allow_via: bool,
     #[serde(default = "default_nl")] n_layers: usize,
     #[serde(default)] layer_names: Vec<String>,
-    #[serde(default)] net_id: u32, // id digital of net routed (0 = no) : owner==net_id is déblocable
+    #[serde(default)] net_id: u32, // id digital of net routed (0 = no) : owner==net_id is unblockable
     #[serde(default)] net_widths: Vec<(u32, f64)>, // net_id -> width propre : corridor of segs_own = w/2 + w_self/2 + clearance
     #[serde(default = "default_w")] heuristic_weight: f64, // w : f = g + w*h (w>1 = search more gloutonne)
     #[serde(default)] board_uid: String, // board courante : invalide BASE/ROUTED if changed
     #[serde(default)] grid_key: String, // board_uid + version of grille : invalide BASE/GRID if placement a changed
-    #[serde(default)] unblock_boxes: Vec<(f64, f64, f64, f64)>, // bboxes components of net current (débloquées)
+    #[serde(default)] unblock_boxes: Vec<(f64, f64, f64, f64)>, // bboxes components of net current (unblocked)
     #[serde(default)] comp_boxes: Vec<(f64, f64, f64, f64, u8)>, // bboxes components (x0,y0,x1,y1,layer) : not bloquent THAT leur layer
     #[serde(default)] pad_layers: Vec<(f64, f64, f64, f64, u32, u32)>, // pads (x,y,w,h,nid,mask) : blocage RECTANGULAIRE exact (like the DRC), SMD = its layer, PTH = all
     #[serde(default = "default_budget_ms")] time_budget_ms: f64, // TRUE deadline : checked in the boucle A*
@@ -98,7 +98,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     let nl = p.n_layers.max(1);
     // buffers plats for ALL the layers, REUSED between calls : no
     // allocation once the size max atteinte. The RESET not fait no fill :
-    // on bump the génération `gen`, and a case n'is valide that if stamp[i]==gen.
+    // on bump the generation `gen`, and a case n'is valide that if stamp[i]==gen.
     let cells = (nx * ny) as usize * nl;
     let mut r = REUSE.lock().unwrap();
     r.owner.resize(cells, 0);
@@ -180,7 +180,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     macro_rules! wr_routed { ($i:expr) => { if routed[$i] == 0 { routed[$i] = 1; } } }
     // (ancien block scanline deleted IC-dessous)
     let _ = (clr_cells,);
-    // boxes (keepout hors prefill) : élargies of clearance, in cellules ENTIÈRES, all layers
+    // boxes (keepout hors prefill) : élargies of clearance, in cellules WHOLE, all layers
     for &(x0, y0, x1, y1) in &p.boxes {
         let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
         let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
@@ -205,7 +205,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     }
     // CORRIDOR in number INTEGER of cellules of grille : r_cells = ceil((w/2+clearance)/grid)
     for &(x1, y1, x2, y2, l, w) in &p.segs {
-        // corridor = ceil((half-width + clearance) / grille), in cellules entières
+        // corridor = ceil((half-width + clearance) / grille), in cellules whole
         let r_cells = (((w / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
@@ -289,7 +289,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
             }}
         }
     }
-    // historique of congestion : cost supplémentaire by cellule
+    // historique of congestion : cost additional by cellule
     for &(hx, hy, l, c) in &p.history {
         let (cx, cy) = (((hx / p.grid).round()).clamp(0.0, (nx - 1) as f64) as i64,
                         ((hy / p.grid).round()).clamp(0.0, (ny - 1) as f64) as i64);
@@ -304,7 +304,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     let (sx, sy) = cell(p.start.0, p.start.1);
     let (gx, gy) = cell(p.goal.0, p.goal.1);
     for l in 0..nl { wr!(s_own, owner, idx(sx, sy, l), 0); wr!(s_own, owner, idx(gx, gy, l), 0); }
-    // components of net current : on débloque leur bbox (ils sont in the base)
+    // components of net current : on unblocks leur bbox (ils sont in the base)
     for &(x0, y0, x1, y1) in &p.unblock_boxes {
         // same marge that the boxes (clr_cells) : on défait the blocage complet,
         // EXCEPT pads of others nets (same component) which remain of interdits
@@ -325,12 +325,12 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     }
     for &(px, py, pr, pl) in &p.pad_pts {
         let (cx, cy) = cell(px, py);
-        let r_cells = (pr / p.grid).ceil().max(1.0) as i64; // radius of pad in cellules entières
+        let r_cells = (pr / p.grid).ceil().max(1.0) as i64; // radius of pad in cellules whole
         for x in (cx - r_cells).max(0)..=(cx + r_cells).min(nx - 1) {
             for y in (cy - r_cells).max(0)..=(cy + r_cells).min(ny - 1) {
                 let dx = x - cx; let dy = y - cy;
                 if dx * dx + dy * dy <= r_cells * r_cells {
-                    // not débloque not the geometry d'a other net (segments/vias)
+                    // not unblocks not the geometry d'a other net (segments/vias)
                     let k = idx(x, y, pl as usize);
                     let o = rd_own!(k);
                     if o == 0 || o == p.net_id || (o >= 1_000_000 && o - 1_000_000 == p.net_id) {
@@ -463,7 +463,7 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
     let mut results: Vec<serde_json::Value> = Vec::new();
     let mut last_cb = std::time::Instant::now();
     let mut last_pct = -1i64;
-    // segments already routed during this batch : re-marqués in ROUTED via p.segs
+    // segments already routed during this batch : re-marked in ROUTED via p.segs
     let mut acc_segs: Vec<(f64, f64, f64, f64, u8, f64, u32)> = Vec::new();
     // width propre by net : corridor of segments already routed = w/2 + w_self/2 + clearance
     let net_widths: std::collections::HashMap<u32, f64> = ap.nets.iter()
@@ -519,7 +519,7 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
 
 // ---------- Grille d'occupation pre-remplie by placement ----------
 // owner by cellule to the grid commune (board.grid_mm) : 0 = libre, 1 = obstacle
-// statique (hors outline / Cutout / keep-out), i+2 = component i. Tamponnée in Rust
+// statique (hors outline / Cutout / keep-out), i+2 = component i. Buffered in Rust
 // (a seule times after placement), buffer statique reused : no allocation then.
 #[derive(Deserialize)]
 struct GridPayload {
@@ -892,7 +892,7 @@ fn auto_place(payload: &str, progress: PyObject) -> PyResult<String> {
         }
         None
     };
-    // Ramène (x, y) in the outline valide by bissection towards a point valide (Deterministic).
+    // Brings (x, y) in the outline valide by bissection towards a point valide (Deterministic).
     let keep_inside = |i: usize, x: f64, y: f64, rot: f64| {
         if rect_contains(i, x, y, rot) { return (x, y); }
         match find_valid_near(i, x, y, rot) {
@@ -969,7 +969,7 @@ fn auto_place(payload: &str, progress: PyObject) -> PyResult<String> {
     // Phase 1 : strength-directed (positions), with split intercalée for
     // untangle the amas formés by l'attraction. The strengths of each component
     // sont computed in parallel (std::thread::scope, without dependency externe) to
-    // partir d'a snapshot of positions (Jacobi), then applied séquentiellement.
+    // partir d'a snapshot of positions (Jacobi), then applied sequentially.
     let every = (p.iterations / 10).max(1);
     let nthreads = std::thread::available_parallelism().map(|v| v.get()).unwrap_or(1).min(8);
     let r_rep = 20.0;
@@ -1014,7 +1014,7 @@ fn auto_place(payload: &str, progress: PyObject) -> PyResult<String> {
                             fx += (nx - x) * 0.15;
                             fy += (ny - y) * 0.15;
                         }
-                        // components partageant a rail d'alim : regroupés for itself servir of plan
+                        // components partageant a rail d'alim : grouped for itself servir of plan
                         let pn = p.power_neighbors.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
                         if !pn.is_empty() {
                             let nx = pn.iter().map(|&j| pos_snap[j].0).sum::<f64>() / pn.len() as f64;
@@ -1131,7 +1131,7 @@ fn auto_place(payload: &str, progress: PyObject) -> PyResult<String> {
         if !moved && it > p.iterations / 2 { break; }
     }
 
-    // Phase 2b : réparation Deterministic of overlaps résiduels (ex. component
+    // Phase 2b : réparation Deterministic of overlaps residual (ex. component
     // `near` attracted of bad Side d'a connector fixed in edge of board) : on Moves
     // each component mobile in conflit towards the point valide the more close (anneaux
     // around its position courante) which respecte outline, Cutouts AND clearance.

@@ -7,7 +7,7 @@ SoM Jetson Nano/Xavier NX/TX2 NX, HDMI micro Molex 467651001, mini-DP TE 2129320
 Amphenol MDT580M01001 (PCIe x4), 2x micro-USB Molex 473460001, USB-C Würth
 632723300011, 2x JST SH 1x4 (UART), mux I2C PCA9547, CAN MAX3051EKA, FT232R,
 alim 6-36 V (buck 5 V LM62440, buck 3,3 V LM3671 x2, LDO 1,8 V TPS7A0518, load
-switch SIC477, séquenceur NCP380), EEPROM AT24CS01, stack RTC MS621FE, fusibles
+switch SIC477, sequencer NCP380), EEPROM AT24CS01, stack RTC MS621FE, fusibles
 1,25 A, ESD USB (TPD8S009/PESD2USB5UV), perles BLM18SG, Tag-Connect TC2030,
 entretoise 3,7 mm. Outline 100x55 mm, 8 layers copper (F.Cu, In1-In6.Cu, B.Cu,
 FR4 0,186 mm, copper 35 um — stackup identique au .kicad_pcb amont).
@@ -219,7 +219,7 @@ class JST_SH_1x4(Component):
             mpns=["SM04B-SRSS-TB(LF)(SN)"])
 
 
-# ---------- Circuits intégrés (MPN real upstream) ----------
+# ---------- Circuits integrated (MPN real upstream) ----------
 
 class PCA9547(Component):
     """Mux I2C 4 canaux for the cameras (leaf CSI)."""
@@ -443,7 +443,7 @@ enet_led0, enet_led1 = sch.net("ENET_LED0"), sch.net("ENET_LED1")
 pcie_clk = {s: sch.net(f"PCIE0_CLK_{s}") for s in ("P", "N")}
 pcie = {f"{d}{i}_{s}": sch.net(f"PCIE0_{d}{i}_{s}") for d in ("RX", "TX") for i in range(4) for s in ("P", "N")}
 pex_rst, pex_clkreq, m2_alert = sch.net("PEX_L0_RST_N"), sch.net("PEX_L0_CLKREQ_N"), sch.net("M2_ALERT")
-# vidéo
+# video
 tmds = {f"D{i}_{s}": sch.net(f"TMDS_D{i}_{s}") for i in range(3) for s in ("P", "N")}
 tmds_clk = {s: sch.net(f"TMDS_CLK_{s}") for s in ("P", "N")}
 tmds_hpd, tmds_cec = sch.net("TMDS_HPD"), sch.net("TMDS_CEC")
@@ -803,7 +803,7 @@ else:
 print("Placement:", LAYOUT)
 
 # ---------- 4. Routing : IN STANDBY ----------
-# Placement : connectors verrouillés in edge of board, the remains in auto_place
+# Placement : connectors locked in edge of board, the remains in auto_place
 # (0 error of placement DRC). Routing A* actuel route ~40 nets goal bloque
 # on ~76 (SODIMM 260 pins, board 100x55 dense) : standby while the router
 # n'aura not of gestion of differential pairs / escape routing under the SoM.

@@ -1,4 +1,4 @@
-# Specification — Génération of PCB (module `pcbc.board`)
+# Specification — Generation of PCB (module `pcbc.board`)
 
 Requirements fonctionnelles and of check for the Chain **schematic → placement →
 routing → DRC → plans → export Gerber**, pilotable by a LLM orchestrateur.
@@ -52,7 +52,7 @@ routing → DRC → plans → export Gerber**, pilotable by a LLM orchestrateur.
 - **Net classes nommées** (`add_net_class`, `assign_net_class`) : surchargent
   clearance/width/via by net ; **rules custom** to patterns fnmatch
   (`add_custom_rule`, ex. `HV*`) ; **same-net spacing**.
-- All rules sont journalisées (undoable) and applied by the DRC.
+- All rules sont logged (undoable) and applied by the DRC.
 
 ## 4. DRC Deterministic (`run_drc`)
 
@@ -102,7 +102,7 @@ routing → DRC → plans → export Gerber**, pilotable by a LLM orchestrateur.
   seuls pads PTH (`drill_mm`) bloquent all the layers (hole metallized).
   Before, the packages bloquaient all the layers : a mur of packages rendait
   all route interne impossible. The keep-out remain multi-layers.
-- **Escape routing (fanout dogbone)** : stage dédiée `ng.escape_fanout()` to run
+- **Escape routing (fanout dogbone)** : stage dedicated `ng.escape_fanout()` to run
   **before** `route_all()` — **bloquante** : `RuntimeError` if a pad fine-pitch
   n'obtient not its via d'escape (y compris if the cap 60 s coupe the passe before).
   `route_all()` not the relance NOT automatiquement.
@@ -119,7 +119,7 @@ routing → DRC → plans → export Gerber**, pilotable by a LLM orchestrateur.
   pad→via in direct on its layer. If the route directe pad→pad fails then,
   `connect_net` tente a fanout automatique : courte trace from the pad in the
   direction opposée at the center of component, via placed in l'interstice
-  (distances 0,75–4 mm, 12 directions, layers médianes hors plans), then route
+  (distances 0,75–4 mm, 12 directions, layers median hors plans), then route
   of the via towards the cible. Option `fanout=False` in `route_all(...)` for
   deactivate. Like in the project KiCad amont (antmicro/jetson-nano-baseboard) :
   not of via-in-pad on the connectors SMD — fanout on the layer externe then
@@ -130,7 +130,7 @@ routing → DRC → plans → export Gerber**, pilotable by a LLM orchestrateur.
   The duration not solves not the problems of design : a net which not passe not in 60 s
   is a problème of source (obstacles, ordre, escape), not of budget.
 - **Méthodologie of routing way KiCad** (`route_all`) : ordre = prioritys
-  declared (`ng.priority`) → rails d'alim/ground → nets triés by **HPWL croissant**
+  declared (`ng.priority`) → rails d'alim/ground → nets SORTED by **HPWL croissant**
   (nets courts d'abord) ; differential pairs routed before via
   `route_diff_pair` ; escape fanout by component before the batch
   (`ng.escape_fanout()`, bloquante) ; batch Rust ; retry individuel nets in
@@ -143,11 +143,11 @@ routing → DRC → plans → export Gerber**, pilotable by a LLM orchestrateur.
   (`pathfinder_rescue`) ont of budgets capped — `max_attempts=4`,
   `time_budget_ms=250` by call A*, `max_iter=4`, deadline globale
   `retry_max_total_ms=60 s` / `rescue_max_total_ms=60 s` in `route_all(...)`.
-  Nets no sauvés au-beyond of budgets sont **reported** in
-  `results["_failed_nets"]` (checked by DRC, never marqués OK to l'aveugle) :
+  Nets no saved au-beyond of budgets sont **reported** in
+  `results["_failed_nets"]` (checked by DRC, never marked OK to l'aveugle) :
   not of retentative infinie.
 - **Pads traversants multi-layers (option)** : `route_all(...,
-  pth_multilayer=True)` débloque pads with `drill_mm` (PTH) on all the
+  pth_multilayer=True)` unblocks pads with `drill_mm` (PTH) on all the
   layers copper — the hole metallized connecte all the layers. By default
   `False` (behavior strict : a pad n'existe that on its layer).
 - **LLM** : `BoardAgent` (LangChain optionnel via `default_llm`, all callable
@@ -169,7 +169,7 @@ routing → DRC → plans → export Gerber**, pilotable by a LLM orchestrateur.
 - Validation : golden files + **re-parse independent of Gerber** (connectivity
   recalculée from the copper exported) — voir `tests/test_e2e.py`.
 
-## 9. Scenarios of test exigés
+## 9. Scenarios of test required
 
 - **MCU + ADC + Chain analogique** (`TestPlanesMCU`) : plans propres VDD
   (digital), VDDA (ADC and FEC), AGND ; connections via plans without traces ;
@@ -192,8 +192,8 @@ routing → DRC → plans → export Gerber**, pilotable by a LLM orchestrateur.
     exécutés in subprocess, livrables checked ;
   - **The exemples `examples/` not sont NOT of tests** : no test of the suite
     n'runs the exemples in subprocess (the gros exemples upstream — jetson,
-    openesc, hackrf, usb_arm — routent of centaines of nets and coûtent of
-    minutes each). Ils sont checked to the main / in IC dédiée. Each example
+    openesc, hackrf, usb_arm — routent of centaines of nets and cost of
+    minutes each). Ils sont checked to the main / in IC dedicated. Each example
     supporte deux placements via `LAYOUT=upstream|auto` (variable
     d'environment) : `upstream` = positions/footprints real of project KiCad
     amont, `auto` = connectors in `preplace_edge` + `auto_place` (which snappe
@@ -207,7 +207,7 @@ routing → DRC → plans → export Gerber**, pilotable by a LLM orchestrateur.
     `TestFootprintFromLibrary`, `TestKicadLibGet` : placement auto, objects
     netlist, merge root `ng.*`, librarys KiCad externes (§13, §15-§18).
 
-## 10. Extensions prévues
+## 10. Extensions planned
 
 Export ODB++/IPC-2581, push-and-shove complet, differential pairs,
 teardrops, zones with thermal reliefs, exchange Specctra DSN with routeurs externes.
@@ -216,7 +216,7 @@ teardrops, zones with thermal reliefs, exchange Specctra DSN with routeurs exter
 
 - **Length matching** : `add_length_group(name, nets, tolerance_mm)` ; DRC `length_match`
   (gap of length routed in the group) ; `add_trombone(state, net, extra_mm)`
-  allonge a net by zigzag (amplitude résolue numériquement, undoable).
+  allonge a net by zigzag (amplitude solved numériquement, undoable).
 - **Impedance checked** : stackup in `board.stackup` (er, h_mm, t_mm) ;
   `add_impedance_rule(name, z0_ohm, net_pattern, tolerance_pct)` ; DRC `impedance_mismatch`
   compare the width routed to `width_for_impedance(z0, h, er, t)` (microstrip Hammerstad,
@@ -247,7 +247,7 @@ of the netlist, plans auto déduits of `set_power(plan=...)`). Delegation transp
 towards `BoardState` (`preplace`, `place`, `add_plane`, `add_net_class`, ...) + helpers
 `route(net)`, `route_all()`, `check()`, `gerber(dir)`.
 
-- **Priority of routing** : `p.priority("CLK", "USB_DP", "USB_DM")` — nets listés
+- **Priority of routing** : `p.priority("CLK", "USB_DP", "USB_DM")` — nets listed
   sont routed **in premier** by `route_all`, in l'ordre declared (critiques d'abord),
   then the rails d'alim, then the remains. Stored in `rules.route_priority`.
 
@@ -264,7 +264,7 @@ Example complet : `examples/rc_filter_bnc_board.py` (schematic + board + `route_
 - **GOLDEN RULE (rappel, §1)** : the positions sont snapped on the grid of placement
   (multiple of `board.grid_mm`) and the **rotations sont of multiples of 90° uniquement**
   → pads remain aligned on the grid commune of routing.
-- **Rotation quelconque** (not limitée aux not of 90°) : the collision between components
+- **Rotation quelconque** (not limited aux not of 90°) : the collision between components
   utilise the boxes turns (OBB, test SAT) and each component no fixed optimise
   its angle by not of 15° (2 passes d'affinage). `init_positions={ref: (x, y, rot)}`
   fixe a rotation of start arbitraire. The DRC (`component_clearance`) and `_bbox`
@@ -354,7 +354,7 @@ then schematic -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + via
   **4L** = L1/L4 signaux, L2 = plan GND, L3 = a plan by rail d'alim ;
   **6L** = L1/L3/L6 signaux, **L2 and L5 = plans GND pleine board**, L4 = alim ;
   **8L** = L1/L3/L6/L8 signaux, **L2 and L7 = plans GND**, L4/L5 = rails d'alim
-  répartis (stackup symmetric).
+  distributed (stackup symmetric).
   RULE suivie : each layer of signal is adjacente to a plan of reference ;
   `signal_layers` in `board` ; `layer_order` généralisé to N layers (L1..Ln).
   The plans internes not bloquent not routing. Export `.kicad_pcb`/Gerber
@@ -379,7 +379,7 @@ then schematic -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + via
   pleine board). `set_outline(None)` revient au rectangle.
   Journalé (undoable) like all mutation.
 - **Cutouts internes** : `ng.add_cutout([[x, y], ...])` / `ng.remove_cutout(i)` —
-  polygon absolu drawn on Edge.Cuts (encoche of connector...), no percé.
+  polygon absolu drawn on Edge.Cuts (encoche of connector...), no drilled.
 - **Holes no metallized** (NPTH, mécaniques) :
   - `ng.add_npth(x, y, diameter_mm=3.2)` : hole rond ;
   - `ng.add_npth_slot(x, y, width_mm=3, length_mm=10, angle=90)` : hole oblong
@@ -433,12 +433,12 @@ then schematic -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + via
   unit graphique `*_0_1` with rectangle, propertys Reference/Value/Footprint/
   Datasheet/Description, pins `pin <type> line (at …) (length …) (name …)
   (number …)`) : ouvrable in KiCad AND relisable by `kcadlib(...).get(...)`
-  (round-trip tested). Types électriques mappés (passive/input/output/power_in/
+  (round-trip tested). Types electrical mapped (passive/input/output/power_in/
   no_connect…).
 - The `.kicad_mod` (version 20221018, `attr smd|through_hole`, pads circle/rect,
   `(drill …)` for pads THT, courtyard `fp_rect`) is lisible by KiCad and
   by `load_kicad_mod()`.
-- `Footprint.pad(..., drill_mm=...)` : pad crossing ; the perçages THT of
+- `Footprint.pad(..., drill_mm=...)` : pad crossing ; the drills THT of
   components sont added aux outils `PLATED` of `drill.drl`.
 - E2E : `tests/test_e2e.py::TestLibWriteE2E` (lib Python -> files KiCad ->
   relecture -> placement/routing -> Gerber re-parsed).
@@ -461,7 +461,7 @@ then schematic -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + via
 - `ng.trace_report()` / `trace_report(state)` : list d'a dict by segment routed,
   sorted by net : `net`, `layer`, `from`, `to`, `width_mm`, `length_mm`,
   `clearance_min_mm` (distance min towards the copper d'a other net on the same
-  layer, widths déduites ; `None` if no voisin étranger on the layer).
+  layer, widths inferred ; `None` if no voisin foreign on the layer).
 - Usage : audit fast d'a board (lengths, widths, marges) from the JSON
   d'state, without re-parzer the Gerber.
 
@@ -488,7 +488,7 @@ then schematic -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + via
 - DRC RULE **`trace_ampacity`** : for each segment d'a net with `current_a`,
   the width routed doit to be >= `width_for_current_amps(I)` (IPC-2221,
   I = k·ΔT^0.44·A^0.725, k=0.048 externe / 0.024 interne, ΔT=10 °C, copper 35 µm) ;
-  the layers internes exigent a width supérieure.
+  the layers internes exigent a width upper.
 - `ng.width_for_current_amps(i, delta_t_c=10, internal=False, t_mm=0.035)` :
   width minimale (mm) for a current given.
 - Tests : `TestTraceCurrent` (formule, DRC, undo, layer interne).
@@ -503,9 +503,9 @@ then schematic -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + via
 - `BoardProject.check()`/`gerber()` synchronisent the attributes objects in l'state
   (`_sync_object_attrs`) before the DRC — no string necessary Side board.
 - Side `BoardState` (JSON), the methods gardent the noms of nets (source of
-  vérité sérialisable) ; the layer `BoardProject`/DSL solves the objects.
+  truth serializable) ; the layer `BoardProject`/DSL solves the objects.
 - All the methods "rules" of `BoardProject` acceptent the objects Net/PinRef
-  (résolution via `resolve_net`, the strings remain of patterns fnmatch) :
+  (resolution via `resolve_net`, the strings remain of patterns fnmatch) :
   `assign_net_class(net_obj, cls)`, `add_length_group(name, [net_obj, ...])`,
   `add_impedance_rule(name, z0, net_obj)`, `add_custom_rule(..., net_a=net_obj)`,
   `waive(rule, net=net_obj)`, `remove_net(pinref)`.
@@ -514,10 +514,10 @@ then schematic -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + via
 ## 27. Voltage d'a net and isolation (DRC) + pression ambiante globale
 
 - `net.voltage_v = 230.0` (object `Net`) ou `ng.net_options(net, voltage_v=...)` :
-  voltage of net (V). Synchronisée in l'state by `check()`/`gerber()` like
+  voltage of net (V). Synchronized in l'state by `check()`/`gerber()` like
   `current_a` (or inferred of pins `POWER` declared via `set_power`).
 - **Pression ambiante globale** : `ng.board(..., ambient_pressure_hpa=800)`
-  (default 1013.25 = level of the mer) — stockée in `board.ambient_pressure_hpa`.
+  (default 1013.25 = level of the mer) — stored in `board.ambient_pressure_hpa`.
 - DRC RULE **`voltage_clearance`** : between deux traces of nets different on the
   same layer, l'isolement requis = max(clearance habituel,
   `clearance_for_voltage(|Va - Vb|, p)`) — table IPC-2221 (level of the mer,
@@ -539,12 +539,12 @@ then schematic -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + via
 - **IPC-7351 (land patterns)** : `ng.land_pattern("0603"|"0805"|"SOIC-8"|"QFN-16_3x3", nets=[...])`
   -> `Footprint` ; pads sont COMPUTED from the cotes of package by the
   filets toe/heel/side (`land_pattern_2pin(body_w, body_h, pitch)`,
-  `land_pattern_ic(...)`), not tabulés.
+  `land_pattern_ic(...)`), not tabulated.
 - Tests : `TestIPCStandards` (9592, 6012, 7351 + Gerber).
 
 ## 29. Compliance aux rules usuelles IPC of the board generated (requirement)
 
-> **Note légale** : the normes IPC sont of documents copyrightés (achetés, no
+> **Note legal** : the normes IPC sont of documents copyrightés (achetés, no
 > reproduits here — nos tables sont of *values usuelles publiques approached*).
 > Dire « conforme » to a norme not coûte no droit (contrairement to HDMI) ;
 > in revanche il not faut NOT utiliser the logo/the marque IPC ni revendiquer a
@@ -574,12 +574,12 @@ then schematic -> netlist -> `board()` -> `preplace`/`auto_place` -> plans + via
 
 ## 30. Package fabrication EMS complet (`ng.fab(...)` / `fab_package`)
 
-Folder prêt to donner to a EMS (fabrication + assemblage + approvisionnement) :
+Folder ready to donner to a EMS (fabrication + assemblage + approvisionnement) :
 
 - **Gerber all layers** : F.Cu/B.Cu/In*.Cu, Edge.Cuts, **F.Paste/B.Paste**
   (pads SMD uniquement, THT exclus), **F.Mask/B.Mask** (ouvertures pads+vias,
   pad+0,1 mm), **F.SilkS/B.SilkS** (courtyard components) ;
-- **drill.drl** (Excellon : vias PTH + NPTH + perçages THT of pads) ;
+- **drill.drl** (Excellon : vias PTH + NPTH + drills THT of pads) ;
 - **pnp.csv** (pick-and-place : ref, value, footprint, x, y, rot, side, MPNs) ;
 - **bom.csv** (from the schematic, `write_bom`) — approvisionnement ;
 - **board.xml** (IPC-2581) + **board.kicad_pcb** (KiCad 8) + README.txt.
@@ -592,7 +592,7 @@ Nouvelles options at the level of of langage, all annulables (undo) and checked
 in e2e jusqu'au package of fabrication :
 
 - **Board** : `set_board(..., mask_swell_mm=0.1, paste_shrink_pct=0.0)` —
-  gonflement of masque around of ouvertures (swell) and rétrécissement of the
+  gonflement of masque around of ouvertures (swell) and narrowing of the
   paste to braser (shrink, in % of the size of pad).
 - **Silkscreen** : `ng.add_silk_text("REV A", x, y, size=1.5)`,
   `ng.add_silk_line(x0, y0, x1, y1)`, `ng.add_silk_rect(x0, y0, x1, y1)`
@@ -621,7 +621,7 @@ path of file `.svg` **ou** text XML. Returns `(entry, warnings)`.
 - **Under-set SVG supported** : `path` (M/L/H/V/C/S/Q/T/A/Z, courbes aplaties),
   `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, groups with
   `transform` (translate/scale/rotate/matrix/skew). Units mm/cm/in/pt/px
-  (default px 96 dpi), `viewBox` géré, axe Y inverted (board y-up).
+  (default px 96 dpi), `viewBox` handled, axe Y inverted (board y-up).
 - **Ignored with warning** : `<text>`, `<image>`, `<use>`, Degraded, filters,
   masques, scripts. Never d'FAILURE silencieux : all element no supported
   appears in `warnings`.
@@ -631,5 +631,5 @@ path of file `.svg` **ou** text XML. Returns `(entry, warnings)`.
   F.SilkS/B.SilkS.
 - **DRC** : the rule `silk_on_pad` s'applique also aux logos with a test
   **polygon exact** vs rectangle of pad (not seulement the box englobante).
-- Tests : `TestSvgLogo` (parse, scale, Gerber, undo, DRC précis),
+- Tests : `TestSvgLogo` (parse, scale, Gerber, undo, DRC precise),
   e2e `TestSvgLogoE2E` (langage -> `ng.fab()` -> F.SilkS in regions checked).

@@ -26,10 +26,10 @@ TIME_BUDGET_CAP_MS = 60_000
 
 class RouteTimeout(Exception):
     """Levée when a call A* atteint the cap of temps (TIME_BUDGET_CAP_MS)
-    or the cap d'expansions — code return spécifique 'timeout' of Rust."""
+    or the cap d'expansions — code return specific 'timeout' of Rust."""
 
 def _cap_budget(time_budget_ms):
-    """Ramène all budget requested under the cap by default of 60 s."""
+    """Brings all budget requested under the cap by default of 60 s."""
     try:
         return min(float(time_budget_ms), TIME_BUDGET_CAP_MS)
     except (TypeError, ValueError):
@@ -129,7 +129,7 @@ def _astar_no_timeout(*a, **kw):
 
 def _fanout_target_layers(state, net, pad_layer):
     """Layers candidates for the via of fanout : ni the layer of pad, ni the
-    plans servant d'others nets. Layers médianes d'abord."""
+    plans servant d'others nets. Layers median d'abord."""
     from .drc import layer_order, layer_index
     order = layer_order(state)
     plane_layers = set()
@@ -198,7 +198,7 @@ def _fanout_route(state, a, b, net, grid_mm, soft, penalty, history,
 
 def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                       via_in_pad=False, nets=None):
-    """Passe d'escape dédiée BEFORE the batch : for each pad of component
+    """Passe d'escape dedicated BEFORE the batch : for each pad of component
     fine-pitch (pitch <= fine_pitch_mm), poser a via au point libre the more
     close hors of footprints (direction radiale from the center of component),
     then router pad -> via in direct on the layer of pad. The batch peut then
@@ -219,7 +219,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
         for ref, entry in placed.items():
             for pad in _pad_positions(ref, entry):
                 if not pad.get("net") or not pad.get("drill_mm"):
-                    continue  # via-in-pad réservé aux pads traversants
+                    continue  # via-in-pad reserved aux pads traversants
                 entry_r = state.data["routing"]["nets"].setdefault(
                     pad["net"], {"segments": [], "vias": []})
                 if any(abs(v["x"] - pad["x"]) < 1e-9 and abs(v["y"] - pad["y"]) < 1e-9
@@ -263,7 +263,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
 
     def _seg_clear(pad, vx, vy, net):
         """The path droit pad->(vx,vy) doit rester to >= clearance of edge of
-        all pad étranger (otherwise the trace d'escape viole the DRC net_clearance)."""
+        all pad foreign (otherwise the trace d'escape viole the DRC net_clearance)."""
         need = clearance + trace_w / 2
         cx, cy = int((pad["x"] + vx) / 2 // CELL), int((pad["y"] + vy) / 2 // CELL)
         span = int(math.hypot(vx - pad["x"], vy - pad["y"]) / CELL) + 2
@@ -276,7 +276,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                     d = _seg_rect_dist(pad["x"], pad["y"], vx, vy, px - w/2, py - h/2, w, h)
                     if d < need:
                         return False
-        # path vs segments étrangers (bbox) : distance center-a-bbox >= clearance + demi-widths
+        # path vs segments foreign (bbox) : distance center-a-bbox >= clearance + demi-widths
         for gx in range(cx - span, cx + span + 1):
             for gy in range(cy - span, cy + span + 1):
                 for (x0, y0, x1b, y1b, snm) in seg_grid.get((gx, gy), ()):
@@ -290,7 +290,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
     def _free(vx, vy, net, own_box=None):
         """Test geometric seul (not d'A*) : hors of footprint OF PAD (the
         courtyards of others components not bloquent not a via — seuls the
-        pads/vias of others nets comptent), loin of pads/vias étrangers.
+        pads/vias of others nets comptent), loin of pads/vias foreign.
         O(1) via hash spatial."""
         if own_box is not None and (own_box[0] - margin <= vx <= own_box[2] + margin and
                                     own_box[1] - margin <= vy <= own_box[3] + margin):
@@ -308,7 +308,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
         return True
 
     made = 0
-    # all pads fine-pitch to couvrir (the ones restants no traités, ex. cap 60 s,
+    # all pads fine-pitch to couvrir (the ones restants no processed, ex. cap 60 s,
     # sont also bloquants)
     todo = []
     for ref, entry in placed.items():
@@ -548,7 +548,7 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
 
 
 def _net_conflicts(state, nets, grid_mm):
-    """Cellules of the grid occupées by au less 2 nets different
+    """Cellules of the grid occupied by au less 2 nets different
     (conflits of congestion PathFinder). Returns [(x_mm, y_mm, layer_idx)]."""
     from collections import defaultdict
     from .drc import ipc_rules, clearance_between
@@ -584,8 +584,8 @@ def _net_conflicts(state, nets, grid_mm):
 def pathfinder_route_all(state, nets, grid_mm=0.5, max_iter=12, penalty=3.0,
                         max_expansions=30000, time_budget_ms=300, deadline=None):
     """Routing with congestion negotiated (PathFinder) : to each iteration, all
-    nets sont re-routed, the cellules already occupées by a other net
-    coûtent `penalty * (1 + it)` of more ; the cellules in conflit voient leur
+    nets sont re-routed, the cellules already occupied by a other net
+    cost `penalty * (1 + it)` of more ; the cellules in conflit voient leur
     cost d'historique increased and nets concerned sont rip-up and re-routed.
     `deadline` (time.time()) : stop between deux nets au-beyond. Returns True if
     no conflit not remains."""
@@ -610,7 +610,7 @@ def pathfinder_route_all(state, nets, grid_mm=0.5, max_iter=12, penalty=3.0,
 
 
 def _conflict_nets(state, grid_mm):
-    """Nets impliqués in au less a cellule of conflit (occupation partagée)."""
+    """Nets involved in au less a cellule of conflit (occupation partagée)."""
     from collections import defaultdict
     from .drc import ipc_rules, layer_index
     board = state.data["board"]
@@ -647,10 +647,10 @@ def _conflict_nets(state, grid_mm):
 def pathfinder_rescue(state, nets, grid_mm=None, max_iter=4, time_budget_ms=250,
                      rounds=2, max_total_ms=60000):
     """Passe of secours for nets in FAILURE : congestion negotiated (soft) on ces nets,
-    then rip-up of OTHERS nets impliqués in a conflit -> re-routing dur, and
+    then rip-up of OTHERS nets involved in a conflit -> re-routing dur, and
     re-routing dur nets of secours. Budgets stricts : `time_budget_ms` real
     by call A*, `max_iter` capped, and deadline global `max_total_ms` — au-beyond,
-    nets restants sont rendus tels quels (reported, not retentés)."""
+    nets restants sont rendus tels quels (reported, not retried)."""
     if grid_mm is None:
         grid_mm = board_grid_mm(state.data["board"])
     from .drc import run_drc

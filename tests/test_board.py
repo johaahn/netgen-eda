@@ -98,7 +98,7 @@ class TestHistory(unittest.TestCase):
         state.route_net("SIG", segments=[{"from": [0, 0], "to": [5, 5], "layer": "bottom"}])
         state.undo()  # annule the new routing -> SIG absent
         self.assertNotIn("SIG", state.data["routing"]["nets"])
-        state.undo()  # annule remove_net -> routing d'origin restauré
+        state.undo()  # annule remove_net -> routing d'origin restored
         self.assertEqual(
             state.data["routing"]["nets"]["SIG"]["segments"],
             [{"from": [0, 0], "to": [5, 0]}],
@@ -725,7 +725,7 @@ class TestRouterComplexity(unittest.TestCase):
         pos = [(5, 5), (15, 5), (25, 5), (5, 15), (15, 15), (25, 15), (5, 25), (15, 25), (25, 25)]
         for i, (x, y) in enumerate(pos):
             state.place("R%d" % (i + 1), x, y, footprint=fp)
-        # SIG connects the 4 milieux of edge at the center via nets dédiés simulés :
+        # SIG connects the 4 milieux of edge at the center via nets dédiés simulated :
         # here a seul net SIG on 5 pads (center + 4 milieux)
         for i in (1, 3, 5, 7):
             state.data["placement"]["R%d" % (i + 1)]["footprint"]["pads"][0]["net"] = "SIG"
@@ -1116,7 +1116,7 @@ class TestRoutingKeepOutAndPreplace(unittest.TestCase):
     def test_routing_keep_out_blocks_traces_not_components(self):
         from pcbc.board import astar_route
         state = make_state(width_mm=30, height_mm=20, ipc_class="2")
-        state.add_routing_keep_out(12, 5, 18, 20, reason="zone analogique isolée")
+        state.add_routing_keep_out(12, 5, 18, 20, reason="zone analogique isolated")
         state.place("U1", 15, 10, footprint=rlc_footprint())  # component allowed
         state.route_net("SIG", segments=[{"from": [5, 10], "to": [25, 10], "layer": "top"}])
         violations = run_drc(state)
@@ -1445,7 +1445,7 @@ class TestViaTypes(unittest.TestCase):
         state.data["planes"]["AGND"]["antipads"].clear()
         from pcbc.board import drc as drc_mod
         orig = drc_mod.sync_plane_antipads
-        drc_mod.sync_plane_antipads = lambda s: None  # state trafiqué to the main
+        drc_mod.sync_plane_antipads = lambda s: None  # state tampered to the main
         try:
             v = run_drc(state)
         finally:
@@ -1860,7 +1860,7 @@ class TestTraceReport(unittest.TestCase):
         # C is on bottom : not of voisin foreign on its layer -> None
         rc = next(r for r in rep if r["net"] == "C")
         self.assertIsNone(rc["clearance_min_mm"])
-        # trié by net
+        # sorted by net
         self.assertEqual([r["net"] for r in rep], ["A", "B", "C"])
 
 
@@ -1964,7 +1964,7 @@ class TestPlaneStrategyMultiLayer(unittest.TestCase):
         from pcbc.board import run_drc
         state = self._state_with_rails()
         apply_plane_strategy(state, stackup="6L")
-        for k in ("main", "vdd", "vdda"):  # plans placeholder (rails) -> retirés
+        for k in ("main", "vdd", "vdda"):  # plans placeholder (rails) -> removed
             state.data["planes"].pop(k, None)
         self.assertEqual(state.data["board"]["layers"], 6)
         self.assertEqual(state.data["board"]["signal_layers"], ["L1", "L3", "L6"])
@@ -2013,7 +2013,7 @@ class TestTraceCurrent(unittest.TestCase):
         w5 = width_for_current_amps(5.0)
         self.assertGreater(w5, w1)          # monotone in current
         self.assertLess(w1, width_for_current_amps(1.0, internal=True))  # interne = more large requis
-        self.assertLess(width_for_current_amps(1.0, delta_t_c=20), w1)  # dT more haut = more étroit requis
+        self.assertLess(width_for_current_amps(1.0, delta_t_c=20), w1)  # dT more haut = more narrow requis
         with self.assertRaises(ValueError):
             width_for_current_amps(0)
 
@@ -2023,7 +2023,7 @@ class TestTraceCurrent(unittest.TestCase):
         self.assertEqual(state.data["rules"]["net_options"]["VIN"]["current_a"], 3.0)
         from pcbc.board import width_for_current_amps
         w_req = width_for_current_amps(3.0)
-        # trace too étroite -> violation trace_ampacity
+        # trace too narrow -> violation trace_ampacity
         state.route_net("VIN", segments=[{"from": [0, 5], "to": [10, 5], "layer": "top",
                                           "width_mm": max(0.2, w_req / 2)}])
         v = run_drc(state)
@@ -2167,7 +2167,7 @@ class TestIPCIsolationFull(unittest.TestCase):
         # interne : NOT of downgrade in altitude (substrat, not of l'air)
         self.assertAlmostEqual(clearance_for_voltage(230, pressure_hpa=500, internal=True),
                                clearance_for_voltage(230, pressure_hpa=1013.25, internal=True))
-        # externe : déclassé in altitude
+        # externe : downgraded in altitude
         self.assertGreater(clearance_for_voltage(230, pressure_hpa=500, internal=False),
                            clearance_for_voltage(230, pressure_hpa=1013.25, internal=False))
 
@@ -2450,7 +2450,7 @@ class TestTraceWidthGrid(unittest.TestCase):
 
 
 class TestGoldenGrid25um(unittest.TestCase):
-    """Golden rule revised : grille fixe 0,025 mm (réglable), snap CEIL of pads
+    """Golden rule revised : grille fixe 0,025 mm (adjustable), snap CEIL of pads
     (floor->ceil to the peinture, 2N+1 garanti), width of trace au ceil + impair."""
 
     def test_operator_grid_25um(self):

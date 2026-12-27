@@ -1,6 +1,6 @@
 // DRC geometric in Rust : net_clearance / voltage_clearance with index spatial
-// (hash of grille), identique sémantiquement to the version Python of drc.py.
-// The tables of voltage (IPC-2221) remain in Python : passées in the payload.
+// (hash of grille), identique semantically to the version Python of drc.py.
+// The tables of voltage (IPC-2221) remain in Python : passed in the payload.
 
 use pyo3::prelude::*;
 use serde::Deserialize;
@@ -850,9 +850,9 @@ fn names_ordered(nets: &HashMap<String, RoutingNet>) -> Vec<String> {
 }
 
 fn dist_point_poly(px: f64, py: f64, poly: &[(f64, f64)]) -> f64 {
-    // distance signed au polygon : négative inside
+    // distance signed au polygon : negative inside
     if point_in_poly(px, py, poly) {
-        // distance min au edge (négative)
+        // distance min au edge (negative)
         let mut best = f64::MAX;
         let n = poly.len();
         for i in 0..n {
@@ -1031,7 +1031,7 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
             out.push(Viol::new("min_via_pad", v.net.clone(), v.x, v.y, format!("via of {} : pad {:.3} mm < {:.3} mm", v.net, v.pad, nr.via_pad_mm)));
         }
         if let Some(ca) = nr.current_a {
-            // capacitance d'a via ~ IPC-2221 : on réutilise the formule Python passée in table
+            // capacitance d'a via ~ IPC-2221 : on reuses the formule Python passed in table
             *via_cap.entry(v.net.as_str()).or_insert(0.0) += via_current_capacity(v.drill, b.thickness_t, 10.0);
             let _ = ca;
         }
@@ -1186,7 +1186,7 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
 }
 
 // capacitance d'a via (A) — identique to via_current_capacity_a Python :
-// fût cylindrique A = pi * drill * t (mil^2), IPC-2221 I = k * dT^0.44 * A^0.725
+// was cylindrique A = pi * drill * t (mil^2), IPC-2221 I = k * dT^0.44 * A^0.725
 fn via_current_capacity(drill_mm: f64, t_mm: f64, delta_t_c: f64) -> f64 {
     let d = drill_mm;
     let t = t_mm;

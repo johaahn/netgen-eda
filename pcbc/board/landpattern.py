@@ -1,4 +1,4 @@
-"""Land patterns inspirés of l'IPC-7351 (values nominales approached, publiques) : footprints standard
+"""Land patterns inspired of l'IPC-7351 (values nominales approached, publiques) : footprints standard
 by package, generated directement at the level of langage.
 
     fp = ng.land_pattern("0603")                    # 2 pads, pitch nominal
@@ -13,7 +13,7 @@ sont more fines ; here this sont the cotes nominales usuelles (like KiCad).
 from .footprint import Footprint
 
 # Packages connus : cotes of package (body) + entraxe of terminaisons (pitch).
-# The size of pads is COMPUTED (filets IPC-7351), not tabulée.
+# The size of pads is COMPUTED (filets IPC-7351), not tabulated.
 LAND_PATTERNS = {
     "0402": {"body": (1.00, 0.50), "pitch": 0.50},
     "0603": {"body": (1.60, 0.80), "pitch": 0.90},
@@ -26,7 +26,7 @@ LAND_PATTERNS = {
                    "npins": 16, "thermal": (1.60, 1.60)},
 }
 
-# Filets of solder usuels inspirés of l'IPC-7351 (nominal, mm) : toe = external, heel = internal,
+# Filets of solder usuels inspired of l'IPC-7351 (nominal, mm) : toe = external, heel = internal,
 # side = latéral. Used for derive the size of pads.
 FILLETS_2PIN = {"toe": 0.35, "heel": 0.15, "side": 0.10}
 FILLETS_IC = {"toe": 0.60, "heel": 0.25, "side": 0.05}

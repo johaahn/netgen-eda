@@ -400,7 +400,7 @@ class TestRingE2E(unittest.TestCase):
         self.assertEqual([v for v in viol if v.rule in ("board_outline", "cutout_clearance",
                                                         "component_clearance")], [])
         # routing of 3 nets (grille fine 0.25 for tenir the clearance in the bande)
-        # ground d'abord : its traces peuvent fermer of corridors in the bande étroite
+        # ground d'abord : its traces peuvent fermer of corridors in the bande narrow
         for net in ("GND", "SIG_IN", "SIG"):
             self.assertTrue(connect_net(state, net, grid_mm=0.25, time_budget_ms=30000), net)
         # garanties fortes : connectivity + no component/trace hors anneau
@@ -501,7 +501,7 @@ class TestPowerAwarePlacementAndManualReroute(unittest.TestCase):
                      "pads": [{"net": "SIG_IN", "x": -1.5, "y": 0, "size_mm": 1.0},
                               {"net": "SIG_OUT", "x": 1.5, "y": 0, "size_mm": 1.0}]})
             p.route_all(grid_mm=0.2)
-            # analyse DRC groupée (for LLM/humain)
+            # analyse DRC grouped (for LLM/humain)
             report = summarize_violations(p.check())
             self.assertIsInstance(report, list)
             # retouche chirurgicale manuelle of SIG_IN (segments explicites)
@@ -518,7 +518,7 @@ class TestPowerAwarePlacementAndManualReroute(unittest.TestCase):
             violations = p.check()
             errors = [v for v in violations if v.severity == "error"]
             self.assertEqual(errors, [], f"DRC: {errors}")
-            # SIG_IN n'a not been rerouté automatiquement (the segment manuel seul)
+            # SIG_IN n'a not been rerouted automatiquement (the segment manuel seul)
             self.assertEqual(len(p.state.data["routing"]["nets"]["SIG_IN"]["segments"]), 1)
             # drc_report existe and group by RULE
             rep = p.drc_report()
@@ -640,7 +640,7 @@ class TestPlacementGate(unittest.TestCase):
 class TestGridPitchRule(unittest.TestCase):
     def test_grid_never_changes_size(self):
         # RULE : the grid not change NEVER of size — connect_net utilise the grid
-        # passée telle quelle (no clamp, no essai grid/2). A grille incompatible
+        # passed telle quelle (no clamp, no essai grid/2). A grille incompatible
         # of not = no-go (FAILURE), never of raffinement automatique.
         state = BoardState()
         state.set_board(30, 20, layers=2, ipc_class="2")
@@ -745,7 +745,7 @@ class TestFootprintFromLibrary(unittest.TestCase):
                 f.write(SAMPLE_KICAD_MOD)
             set_kicad_lib_root(d)
             ng.board(width_mm=40, height_mm=20)
-            ng.preplace(R1, x=5, y=15, angle=75)  # not of footprint indiqué
+            ng.preplace(R1, x=5, y=15, angle=75)  # not of footprint indicated
             entry = ng.current_board().state.data["placement"]["R1"]
             self.assertEqual(entry["rot"], 75)
             self.assertAlmostEqual(entry["footprint"]["w_mm"], 3.2, places=2)
@@ -909,7 +909,7 @@ if __name__ == "__main__":
 
 
 class TestPlanesE2E(unittest.TestCase):
-    """E2E of scenarios exigés §9 (plans MCU/ADC and isolation USB) : routing ->
+    """E2E of scenarios required §9 (plans MCU/ADC and isolation USB) : routing ->
     DRC clean -> Gerber + drill.drl -> re-parse of livrables."""
 
     def _mcu_board(self):
@@ -937,7 +937,7 @@ class TestPlanesE2E(unittest.TestCase):
     def test_mcu_planes_full_pipeline(self):
         state = self._mcu_board()
         self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
-        state.waive("plane_via_clearance")  # via GND under plan VDD : anti-pad géré by the DRC
+        state.waive("plane_via_clearance")  # via GND under plan VDD : anti-pad handled by the DRC
         violations = run_drc(state, expected_nets=["SIG", "VDD", "VDDA", "GND"])
         self.assertEqual(violations, [], f"DRC: {violations}")
         with tempfile.TemporaryDirectory() as d:
@@ -1180,7 +1180,7 @@ if __name__ == "__main__":
 
 class TestObjectAttributesE2E(unittest.TestCase):
     """E2E : attributes placed on the OBJECTS (net.current_a, comp.max_current_a)
-    -> synchronisés in l'state -> checked by the DRC via check()."""
+    -> synchronized in l'state -> checked by the DRC via check()."""
 
     def test_net_and_component_current_attrs(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
@@ -1211,7 +1211,7 @@ class TestObjectAttributesE2E(unittest.TestCase):
         p.place("R2", 30, 10, footprint=fp)
         w_req = width_for_current_amps(5.0)
         p.route_net("SIG", segments=[{"from": [8, 10], "to": [28, 10], "layer": "top",
-                                      "width_mm": w_req / 2}])  # too étroit for 5 A
+                                      "width_mm": w_req / 2}])  # too narrow for 5 A
         v = p.check()  # check() synchronise the attributes objects -> state -> DRC
         rules = {x.rule for x in v}
         self.assertIn("trace_ampacity", rules)       # net.current_a = 5 A
@@ -1784,7 +1784,7 @@ class TestOrangeCrabE2E(unittest.TestCase):
         # placement propre : outline, overlaps, keep-out, NPTH
         self.assertNotIn("board_outline", rules)
         self.assertNotIn("component_clearance", rules)
-        # connectivity : résolue by the zones copper amont importées with leurs
+        # connectivity : solved by the zones copper amont importées with leurs
         # polygons (ORANGECRAB_ZONES : GND/VSYS/P3.3V/PUSB_VBUS) — the vias of
         # stitching y atterrissent. Seul the pad P3.3V of U1 (net amont
         # "Net-(U1-Pad6)" without copper propre) is waived, documented.

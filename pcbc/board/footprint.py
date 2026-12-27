@@ -46,7 +46,7 @@ class Footprint:
                 raise ValueError("Footprint.pad: 0 < drill_mm < diameter of pad requis")
             pad["drill_mm"] = float(drill_mm)
         if mask is False:
-            pad["mask"] = False          # pad exposed : ouverture masque forcée
+            pad["mask"] = False          # pad exposed : ouverture masque forced
         if mask_opening_mm is not None:
             pad["mask_opening_mm"] = float(mask_opening_mm)
         self.pads.append(pad)

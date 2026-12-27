@@ -3,7 +3,7 @@ outils KiCad existants on the toile. Each backend is tested s'il is disponible,
 otherwise the test is skipped proprement :
 
 1. kicad-library-tools (officiel KiCad, GitLab) : modules kicad_sym / kicad_mod,
-   path indiqué by the variable d'environment KICAD_LIBRARY_TOOLS ;
+   path indicated by the variable d'environment KICAD_LIBRARY_TOOLS ;
 2. KiCadFiles (PyPI `kicadfiles`, github.com/Steffen-W/KiCadFiles) :
    KicadSymbolLib.from_file(...) / Footprint.from_file(...) with round-trip ;
 3. kiutils (PyPI `kiutils`) : SymbolLib().from_file(...) / Footprint().from_file(...).
@@ -56,7 +56,7 @@ class TestKicadCompat(unittest.TestCase):
             self.skipTest("modules kicad_sym/kicad_mod no importables")
         with tempfile.TemporaryDirectory() as d:
             sym_path, files = build_sample_lib(d)
-            # parse via the module officiel (API duck-typée according to version of deposit)
+            # parse via the module officiel (API duck-typed according to version of deposit)
             lib_obj = None
             for attr in ("KicadSymbolLib", "SymbolLib", "Lib"):
                 cls = getattr(kicad_sym, attr, None)
@@ -65,7 +65,7 @@ class TestKicadCompat(unittest.TestCase):
                     break
             if lib_obj is None and hasattr(kicad_sym, "parse"):
                 lib_obj = kicad_sym.parse(open(sym_path, encoding="utf-8").read())
-            self.assertIsNotNone(lib_obj, "no API of parse trouvée in kicad_sym")
+            self.assertIsNotNone(lib_obj, "no API of parse found in kicad_sym")
             mod_path = os.path.join(d, "mylib.pretty", "MyConn.kicad_mod")
             fp_obj = None
             for attr in ("Footprint", "KicadFootprint"):

@@ -142,7 +142,7 @@ def _fp_with_pads(c, w, h):
     Pads sont fixed by the footprint : on not touche ni leur size ni leur
     position relatives. For that pads and grille of routing soient aligned on the
     grille commune GRID_MM, the not is arrondi au multiple of GRID_MM ; if the not
-    résultant is too end (< 0.5 mm, corridors impossibles au clearance), the
+    resulting is too end (< 0.5 mm, corridors impossibles au clearance), the
     component is replaced by a package more grand (w élargi) for retomber
     on a not compatible."""
     fp = dict(default_footprint_for(c))

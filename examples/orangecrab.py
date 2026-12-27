@@ -3,7 +3,7 @@ orangecrab-FPGA/orangecrab-hardware (revision r0.2.1, board ECP5-25F + DDR3L +
 USB-C, format feather 50,8 x 22,86 mm, 6 layers copper).
 
 License amont : CERN Open Hardware License v1.2 (LICENSE-CERN-OHL, documentation
-matérielle) and MIT (LICENSE-MIT, copyright 2020 Gregory Davill, files
+hardware) and MIT (LICENSE-MIT, copyright 2020 Gregory Davill, files
 logiciels) : https://github.com/orangecrab-FPGA/orangecrab-hardware
 
 Under-set modeled (voir orangecrab_upstream_layout.py) :
@@ -12,7 +12,7 @@ Under-set modeled (voir orangecrab_upstream_layout.py) :
 - U1 : buck TLV62569 (VSYS -> P3.3V)
 - U6 : flash QSPI W25Q128 (alim seule in this under-set)
 - R14/R16 : pull-down CC 5,1 k
-- U3 : FPGA LFE5U-25F (csfBGA285, footprint réduite aux pads utiles)
+- U3 : FPGA LFE5U-25F (csfBGA285, footprint reduced aux pads utiles)
 - U4 : DDR3 MT41K64M16 (footprint = courtyard, placement seul)
 - J4 : microSD (footprint = courtyard, placement seul, face back)
 
@@ -74,8 +74,8 @@ def orange_placement():
                      footprint=ORANGECRAB_FPS[ref], on_edge=(ref == "J3"))
     # U3 shifted of 2 cellules (0.05 mm) towards the gauche : the snap CEIL of offsets
     # of pads to the pose rapproche some pads U3 of traces USB_DM/USB_DP and
-    # of ground (clearance 0.060/0.073 < 0.0889 mm) ; this léger décalage, on
-    # the grid operator, rétablit the clearance fab real of the board amont.
+    # of ground (clearance 0.060/0.073 < 0.0889 mm) ; this light décalage, on
+    # the grid operator, restores the clearance fab real of the board amont.
     u3 = _state.data["placement"]["U3"]
     u3["x"] = round((u3["x"] - 2 * BOARD_GRID) / BOARD_GRID) * BOARD_GRID
 

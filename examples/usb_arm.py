@@ -222,7 +222,7 @@ board("usb_arm_board.json", width_mm=80, height_mm=50, layers=2, grid_mm=0.01,
 ng.plane_strategy("2L")
 ng.net_options(gnd, plane="GND", layer="bottom")   # ground plane face back
 
-# footprints geometric : pads référencent the pins (PinRef) of schematic
+# footprints geometric : pads reference the pins (PinRef) of schematic
 usb_fp = {"w_mm": 8, "h_mm": 5.5, "pads": [
     {"net": J1.VBUS, "x": -3.0, "y": -2.0, "size_mm": 0.8},
     {"net": J1.DM, "x": -1.0, "y": -2.0, "size_mm": 0.5},

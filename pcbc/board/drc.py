@@ -37,7 +37,7 @@ def layer_index(state, name):
 
 
 def via_span(state, via):
-    """(from_idx, to_idx) of layers traversées by the via."""
+    """(from_idx, to_idx) of layers crossed by the via."""
     order = layer_order(state)
     n = len(order)
     vtype = via.get("type", "through")
@@ -59,7 +59,7 @@ _VOLTAGE_TABLE = [
 ]
 
 
-# Conducteurs INTERNES (noyés in the substrat FR4, values usuelles inspired of the
+# Conducteurs INTERNES (embedded in the substrat FR4, values usuelles inspired of the
 # table interne IPC-2221) :
 # stiffness of FR4 ~20-40 kV/mm >> air, so espacements ~2x more faibles, and NOT of
 # downgrade in altitude (the substrat n'is not of l'air).
@@ -77,7 +77,7 @@ def clearance_for_voltage(voltage_v, pressure_hpa=1013.25, internal=False):
     `voltage_v` (V). `internal=False` : conducteurs externes, in l'air, to the
     pression `pressure_hpa` (hPa) — table IPC-2221 level of the mer + downgrade
     altitude (1013.25/p)^0.8 ; au-beyond of 500 V, IPC-9592 : 2,5 mm/kV, exposant 1.0.
-    `internal=True` : conducteurs internes noyés in the FR4 — table interne
+    `internal=True` : conducteurs internes embedded in the FR4 — table interne
     IPC-2221 (~2x more faible), NOT of downgrade in altitude."""
     v = abs(float(voltage_v))
     if internal:
@@ -112,7 +112,7 @@ _POLLUTION_FACTOR = {1: 1.0, 2: 1.6, 3: 2.5}
 
 def creepage_for_voltage(voltage_v, pollution_degree=2, pressure_hpa=1013.25):
     """Row of fuite (creepage, mm) for `voltage_v` (V) : clearance of reference
-    (level of the mer, no déclassé in altitude — the area not depends not of
+    (level of the mer, no downgraded in altitude — the area not depends not of
     l'air) x facteur of Degree of pollution (1: 1.0, 2: 1.6, 3: 2.5)."""
     base = clearance_for_voltage(voltage_v, pressure_hpa=1013.25)
     return base * _POLLUTION_FACTOR.get(int(pollution_degree), 1.6)
@@ -125,7 +125,7 @@ def _net_voltage(state, name):
 
 def width_for_current_amps(current_a, delta_t_c=10.0, internal=False, t_mm=0.035):
     """Width of trace (mm) necessary for a current `current_a` (A) with a
-    élévation of température `delta_t_c` (°C), copper d'thickness `t_mm`.
+    élévation of temperature `delta_t_c` (°C), copper d'thickness `t_mm`.
     Formule IPC-2221 : I = k * dT^0.44 * A^0.725 (A in mils², k=0.048 externe,
     0.024 interne). Layer externe (top/bottom) -> internal=False."""
     i = float(current_a)
@@ -139,7 +139,7 @@ def width_for_current_amps(current_a, delta_t_c=10.0, internal=False, t_mm=0.035
 
 
 def via_current_capacity_a(drill_mm, t_mm=0.035, delta_t_c=10.0):
-    """Max current (A) d'a via : fût cylindrique of section A = pi * drill * t,
+    """Max current (A) d'a via : was cylindrique of section A = pi * drill * t,
     formule IPC-2221 I = k * dT^0.44 * A^0.725 (k = 0.048, via = area externe)."""
     d = float(drill_mm)
     t = float(t_mm)
@@ -167,7 +167,7 @@ def net_length_mm(state, net):
     return total
 
 # Rules geometric by classe IPC (inspired d'IPC-2221, values by default
-# ajustables). Classe 3 = haute density (specifications more serrées).
+# ajustables). Classe 3 = haute density (specifications more tight).
 IPC_CLASSES = {
     "1": {
         "clearance_mm": 0.25,
@@ -497,7 +497,7 @@ def _poly_hits_rect(poly, rx0, ry0, rx1, ry1):
 
 
 def _pad_positions(ref, entry):
-    """Positions absolues of pads d'a component (offsets pivotés according to rot)."""
+    """Positions absolues of pads d'a component (offsets pivoted according to rot)."""
     rot = float(entry.get("rot", 0)) % 360
     cx, cy = float(entry["x"]), float(entry["y"])
     pads = []
@@ -662,7 +662,7 @@ def _check_connectivity(state, expected_nets):
         violations = [Violation(type=("unconnected" if v["rule"] == "net_connectivity" else "unrouted"),
                                 message=v["message"], rule=v["rule"], net=v["net"],
                                 x=v["x"], y=v["y"]) for v in rust_viol]
-        # the repli Python IC-dessous gère also net_routed ; not the faire qu'in fallback
+        # the repli Python IC-dessous handles also net_routed ; not the faire qu'in fallback
         return violations
     violations = []
     pads_by_net = {}
@@ -814,7 +814,7 @@ def sync_plane_antipads(state):
     each via/pad d'a other net which the traverse.
 
     Radius of l'anti-pad = radius of drill + clearance of plan (0.5 mm by
-    default). The anti-pads sont stockés in the plan : the DRC checks then
+    default). The anti-pads sont stored in the plan : the DRC checks then
     really leur présence and leur size (RULE `plane_via_clearance`).
     """
     planes = state.data["planes"]
@@ -846,7 +846,7 @@ def sync_plane_antipads(state):
 
 def summarize_violations(violations):
     """Group the violations by RULE (count décroissant) with a example
-    structuré each — for analyse by a LLM or a humain before retouche."""
+    structured each — for analyse by a LLM or a humain before retouche."""
     from collections import Counter
     counts = Counter(v.rule for v in violations)
     examples = {}
@@ -1277,7 +1277,7 @@ def _check_routing_python(state, violations):
                     if gap < clearance - _EPS:
                         _npth_violation(hi, hole, "via", name, via["x"], via["y"], gap)
 
-    # Cutouts internes (cutouts) : like the NPTH goal contourées, no percées
+    # Cutouts internes (cutouts) : like the NPTH goal outlined, no percées
     cutouts = cutout_polygons(board)
     if cutouts:
         for ci, cpoly in enumerate(cutouts):
@@ -1449,7 +1449,7 @@ def _check_routing(state, violations):
 
 
 def _routing_payload(state):
-    """Payload JSON for drc_routing (the parameters of rules sont résolus here,
+    """Payload JSON for drc_routing (the parameters of rules sont solved here,
     in Python : tables IPC, ampacity, impedance remain the source unique)."""
     board = state.data["board"]
     order = layer_order(state)
@@ -1845,7 +1845,7 @@ def _check_routing_extra_python(state, violations):
 
 def _placement_payload(state):
     """Payload JSON for drc_placement (geometry placement + rules various ;
-    the grandeurs métier IPC — impedance, lengths — sont résolues here)."""
+    the grandeurs métier IPC — impedance, lengths — sont solved here)."""
     board = state.data["board"]
     rules = board_rules(board)
     placement = state.data["placement"]
@@ -1917,7 +1917,7 @@ def _placement_payload(state):
 def _check_placement_misc(state, violations):
     """Placement + rules various (outline, keep-out, annular ring, near, clearance
     components, length/diff/impedance) : Rust if disponible, otherwise Python.
-    Returns True if Rust a répondu."""
+    Returns True if Rust a answered."""
     try:
         from .router_rust import HAS_RUST, pcbc_rust as _nr
         import json as _json
@@ -1997,7 +1997,7 @@ IPC_RULES = [
 
 
 def ipc_compliance_report(state, expected_nets=None):
-    """Report of Compliance : all rules DRC, violations groupées by RULE.
+    """Report of Compliance : all rules DRC, violations grouped by RULE.
     `compliant` = no violation of severity 'error' -> board conforme according to NOTRE
     implementation of rules usuelles inspired of normes IPC (NOT a
     certification IPC officielle ; no droit to payer for dire « conforme »,
@@ -2019,7 +2019,7 @@ def ipc_compliance_report(state, expected_nets=None):
 def trace_report(state):
     """Report trace by trace : for each segment routed, net, layer,
     width, length (mm) and clearance min (mm) towards the copper d'a OTHER net
-    on the same layer (widths déduites). List sorted by net then position."""
+    on the same layer (widths inferred). List sorted by net then position."""
     report = []
     segs = []  # (net, layer, a, b, width)
     for name, entry in state.data["routing"]["nets"].items():

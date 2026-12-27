@@ -40,7 +40,7 @@ def bnc_design():
 def bnc_placement():
     board("rc_filter_bnc_board.json", width_mm=50, height_mm=30)
 
-    # footprints geometric : pads référencent the pins (PinRef) of schematic
+    # footprints geometric : pads reference the pins (PinRef) of schematic
     bnc_in_fp = {"w_mm": 8, "h_mm": 8, "pads": [
         {"net": J1.signal, "x": 0, "y": -3, "size_mm": 1.6},
         {"net": J1.shield, "x": 0, "y": 3, "size_mm": 1.6},
@@ -58,7 +58,7 @@ def bnc_placement():
         {"net": C1.pin2, "x": 0.95, "y": 0, "size_mm": 0.8},
     ]}
 
-    # options by net, passés like objects
+    # options by net, passed like objects
     ng.net_options(J1.signal, width_mm=0.3, length_group="BUS")
     ng.net_options(R1.pin2,   width_mm=0.3, length_group="BUS")
     ng.net_options(gnd, plane="AGND", layer="bottom")

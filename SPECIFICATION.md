@@ -1,18 +1,18 @@
 # PCBC — Specification d'architecture
 
-Génération programmatique of schematics électroniques and of netlists in Python.
+Generation programmatique of schematics électroniques and of netlists in Python.
 
 ## 1. Objectives
 
-- Décrire each component by a **object Python** organisé in **chains d'héritage**.
+- Décrire each component by a **object Python** organisé in **chains d'inheritance**.
 - Each component has a **list d'IO** (nom + type : `passive`, `input`, `output`, more `power supply`/`ground`).
 - Of **functions of classe** (ex. `decouplage_alimentation(**nets_alim)`) ajoutent automatiquement
-  components associated (capacitors of decoupling, etc.) connected aux nets passés in keyword.
+  components associated (capacitors of decoupling, etc.) connected aux nets passed in keyword.
 - The **fils sont of objects `Net`** pouvant relier several components (2..n pins).
 - TO l'execution of script, on generates a **netlist**, affichable to l'screen or écrivable in a file.
 - **Split stricte** in trois layers : core, library of components, mapping + script user.
 
-## 2. Chain d'héritage components
+## 2. Chain d'inheritance components
 
 Example for a resistance :
 
@@ -27,7 +27,7 @@ Component                          (classe abstraite of base)
 Rules :
 
 - Each level n'ajoute that this which the characterizes (value by default, footprint, MPN...).
-- The reference fabricant (dernier level) is instanciable ; the niveaux intermédiaires peuvent
+- The reference fabricant (dernier level) is instanciable ; the niveaux intermediate peuvent
   rester abstraits.
 - The **designator** (R1, C12...) n'is not in the Chain : il is attributed to l'instanciation
   by the `Schematic` (compteur by prefix of classe).
@@ -75,10 +75,10 @@ A fil = a object `Net` named, connecting several pins.
   `vrating: str | None` (voltage admissible, ex. `"50V"`, typiquement for the capacitors),
   `footprint: str | None`
 - `mpns: list[str]` — **references fabricants** (a or several, ex.
-  `["ERA3AHD103V", "RC0603FR-0710KL"]`) ; utilisées by the BOM (§3.6.2).
+  `["ERA3AHD103V", "RC0603FR-0710KL"]`) ; used by the BOM (§3.6.2).
 - `mounted: bool = True` — `mounted=False` declares a component **no mounted (NC / DNP)** :
-  il remains in the netlist (marked `NC`) goal is **exclu of all the contrôles DRC** (§9).
-- `current_ma: float | None` — consommation **typique** (mA) tirée on its alim `VCC`.
+  il remains in the netlist (marked `NC`) goal is **exclu of all the checks DRC** (§9).
+- `current_ma: float | None` — consommation **typique** (mA) drawn on its alim `VCC`.
 - `current_ma_max: float | None` — consommation **pire cas** (mA), used by the DRC (§9)
   and l'analyse of puissance (§3.6).
 - `designator: str` — attributed by the `Schematic` (ex. `R1`).
@@ -99,7 +99,7 @@ C1.pin2 = "GND"          # pin connected au net named "GND" (created if absent)
 
 ### 3.5 Functions of classe d'ajout of components
 
-Example : `decoupling_alimentation` declared on the classes of circuits intégrés
+Example : `decoupling_alimentation` declared on the classes of circuits integrated
 (ex. `MCU`, `Regulator`) :
 
 ```python
@@ -132,7 +132,7 @@ The schematic n'is **not a object that l'on passe partout** : il remains in the 
   for each plan, somme of `current_ma` / `current_ma_max` components powered,
   compared au `current_limit` of the source `set_power` (voir §3.6.1).
 - `display_power()` — prints this bilan on stdout.
-- `bom() -> list[dict]` — **nomenclature (BOM)** : regroupe components montés by
+- `bom() -> list[dict]` — **nomenclature (BOM)** : regroupe components mounted by
   (classe, value, tol, vrating, footprint, mpns) with quantité and designators.
 - `display_bom()` — prints the BOM on stdout (format CSV) :
   `qty;designators;value;tol;vrating;footprint;mpns`.
@@ -144,13 +144,13 @@ The schematic n'is **not a object that l'on passe partout** : il remains in the 
 
 ## 4. Architecture : library core + Libraries user
 
-The library livrée not contient **that the core and components generic**.
-The mapping (footprints, references fabricant, connectors spécifiques) is a
+The library delivered not contient **that the core and components generic**.
+The mapping (footprints, references fabricant, connectors specific) is a
 **Library of l'user**, externe to the library. Several Libraries
 user peuvent coexister and to be loaded in the same schematic.
 
 ```
-pcbc/                     # LIBRARY LIVRÉE (installable)
+pcbc/                     # LIBRARY DELIVERED (installable)
 ├── core/
 │   ├── io.py                   #   IOType, IO
 │   ├── net.py                  #   Net
@@ -202,7 +202,7 @@ il not modifie never the code livré.
 
 ## 5. Formats of netlist (KiCad, legacy + S-expression)
 
-Deux formats sont supportés, choisie via `format=` or l'extension of file
+Deux formats sont supported, choisie via `format=` or l'extension of file
 (`.kicad_net` → `"sexpr"`, otherwise `"kicad"`).
 
 ### 5.1 `"kicad"` — format legacy (KiCad ≤ 5, `.net`)
@@ -249,7 +249,7 @@ $END
 - net → `(net (code ...) (name "/NOM"))` / `'​/NOM'` ; pins in `<designator>.<number>`
   (`(node (ref ...) (pin ...))`), number of pad of l'IO, otherwise nom of the pin.
 - nets anonymes (pin-to-pin without nom) : `/N$1`, `/N$2`... in the deux formats.
-- nets orphelins (a seule pin) : listés normalement.
+- nets orphelins (a seule pin) : listed normalement.
 
 Example legacy (filter RC, §7) :
 
@@ -378,7 +378,7 @@ Bandes : fc haut ≈ 1/(2π·R1·C1) = 159 Hz, fc bas ≈ 1/(2π·R2·C2) = 10,6
 - `userlib/connectors.py` : `Alim2P`, connector d'alim 2 pins (`pin1`, `pin2`).
 - Power supply declared on the connector : `J3.pin1.set_power(5.0, plan="main")`,
   `J3.pin2.set_power(0.0)` (GND), then `U1.VCC = J3.pin1`, `U1.VSS = J3.pin2`.
-- Tolérances and voltages admissibles passées to l'instanciation :
+- Tolerances and voltages admissibles passed to l'instanciation :
   `Resistor0603(value="10k", tol="1%")`, `Capacitor0603(value="100n", tol="10%", vrating="50V")`.
 
 Script (`examples/filtre_actif_ada4004.py`) :
@@ -458,7 +458,7 @@ Warning: J2.shield no connected
 
 ### 9.1 Pont 0 Ω between plans d'power supply, component NC
 
-**RULE DRC : a resistance 0 Ω rise is traitée like a fil.** For the DRC, its deux
+**RULE DRC : a resistance 0 Ω rise is processed like a fil.** For the DRC, its deux
 nets sont merged : if the pins power of part and d'other sont on of `plan`
 different, l'warning « plans connected » is émis ; idem for the check of voltages.
 
@@ -471,7 +471,7 @@ RB.pin2 = J4.pin1   # plan "aux", 5.0V
 
 **Exception : the component no mounted (NC).** With `mounted=False`, the 0 Ω is a
 **alternative no peuplée** (ex. option d'power supply) : il is ignored by the DRC,
-nets remain distincts for the contrôles, and the netlist the marque `NC` :
+nets remain distincts for the checks, and the netlist the marque `NC` :
 
 ```python
 RB = Resistor0603(value="0", tol="0%", mounted=False)
@@ -508,7 +508,7 @@ Libraries user :
   `current_ma=4`, `current_ma_max=10`.
 - `userlib/leds.py` : `WS2812B` — LED RGB adressable, pins `DIN`, `DOUT`, `VDD`, `GND` ;
   `current_ma=5`, `current_ma_max=40` by LED (full blanc 60 mA/LED × 64 = 3,84 A impossible
-  on USB-C 5 V/3 A → **limitation logicielle of luminosité**, d'where 40 mA declared max).
+  on USB-C 5 V/3 A → **limitation logicielle of brightness**, d'where 40 mA declared max).
 - `userlib/esd.py` : `TVS_2CH` (USBLC6-2SC6) — `IO1`, `IO2`, `GND`, placed on D+/D-.
 - `userlib/usb_uart.py` : `FT232` (FTDI, analyse pin by pin according to AGENTS.md) — pont
   USB-UART, pins `USBDP`, `USBDM` (resistances serial and pull-up 1,5 kΩ internes, nothing
@@ -593,7 +593,7 @@ write_netlist("stm32_led_matrix_8x8.kicad_net", format="sexpr")
 ```
 Analyse of consommation — schematic 'stm32_led_matrix_8x8' (plan by default)
 rail 5.0V, source J1.VBUS, limit 3000 mA
-  64x WS2812B        typ 320 mA   max 2560 mA  (luminosité limitée, full blanc 3,84 A impossible)
+  64x WS2812B        typ 320 mA   max 2560 mA  (brightness limited, full blanc 3,84 A impossible)
   U2 LDO_3V3 (crossing)  max ~10 mA
   U3 FT232 (VCC)     typ 15 mA    max 30 mA
   total max ~2600 mA / 3000 mA  OK
@@ -607,7 +607,7 @@ of its source (§9).
 
 ### 10.2 BOM (`display_bom()` / `write_bom(path)`)
 
-Components montés regroupés by reference, with quantités, designators and `mpns` (CSV) :
+Components mounted grouped by reference, with quantités, designators and `mpns` (CSV) :
 
 ```
 qty;designators;value;tol;vrating;footprint;mpns
@@ -650,14 +650,14 @@ Checks d'usage (powers) :
   level no garanti : on a seule row DIN, a translateur 74AHCT125 (1 canal) suffit ;
   alternative : LEDs 3,3 V or alim 3,3 V of LEDs.
 
-## 11. Constraints and évolutions prévues
+## 11. Constraints and évolutions planned
 
 - A `Net` connecte au minimum 2 pins ; nets to 1 pin sont nets named orphelins.
 - Extensions possibles : bus, leafs hiérarchiques, export KiCad/EasyEDA, computation automatique of fc d'a filter.
 
 ## 12. State of board, historique and DRC geometric (module `board`)
 
-The module `pcbc.board` gère the **geometry of the board** (placement, routing)
+The module `pcbc.board` handles the **geometry of the board** (placement, routing)
 in a file JSON independent of script of schematic (`BoardState`), replayable to
 each execution for not reprendre that l'stage current.
 
@@ -698,7 +698,7 @@ each execution for not reprendre that l'stage current.
 
 - The `footprint` d'a component placed peut contenir its pads :
   `"pads": [{"net": "VCC", "x": -1.5, "y": 0, "size_mm": 1.2}, ...]` (offsets relatifs
-  at the center, pivotés according to `rot`).
+  at the center, pivoted according to `rot`).
 - `run_drc(state, expected_nets=[...])` checks the **continuity** by union-find :
   pads ↔ segments (same layer, distance ≤ size pad/2 + width trace/2) ↔ vias
   (connectent the deux layers). All pad d'a net doit to be in the same composante
@@ -708,12 +708,12 @@ each execution for not reprendre that l'stage current.
 ### 12.3 Rules way KiCad/Allegro (net classes + custom rules)
 
 - `add_net_class(name, clearance_mm=..., trace_width_mm=..., via_drill_mm=..., via_pad_mm=..., same_net_clearance_mm=...)`
-  : classe of nets nommée (equivalent net class KiCad / constraint set Allegro), surchargeant the classe IPC globale.
+  : classe of nets named (equivalent net class KiCad / constraint set Allegro), surchargeant the classe IPC globale.
 - `assign_net_class(net, class_name)` ; `add_custom_rule(name, kind, min_mm, net_a=..., net_b=...)`
   with patterns fnmatch (ex. `"HV*"`), kind `clearance` (between deux nets) ou `same_net_clearance`.
 - The DRC solves rules by net (`class_rules`, `clearance_between`, `same_net_clearance`) :
   width of trace, via and clearance inter-nets tiennent compte of classes ; all the
-  rules sont journalisées (undoable).
+  rules sont logged (undoable).
 
 ### 12.4 Router Deterministic (A* on grille)
 

@@ -12,7 +12,7 @@ from .drc import run_drc
 from .render import render_svg
 from .state import BoardState
 
-PROMPT_TEMPLATE = """Tu es l'assistant of placement/routing d'a board électronique.
+PROMPT_TEMPLATE = """Tu es l'assistant of placement/routing d'a board electronic.
 
 Stage current : {stage}
 Constraints of the board (JSON) : {board}
@@ -22,7 +22,7 @@ Violations DRC to corriger (JSON) : {violations}
 Historique récent (JSON) : {history}
 
 Rules :
-- Réponds UNIQUEMENT by a patch JSON valide, without text around.
+- Answer UNIQUEMENT by a patch JSON valide, without text around.
 - Ops allowed : place, move, rotate, unplace, route_net, add_segment,
   remove_segment, add_via, remove_via, remove_net, waive.
 - Geometry in mm, grille of 0.1 mm, segments orthogonaux or 45°,
@@ -50,7 +50,7 @@ def default_llm(model="mistral-large-latest", temperature=0.0, **kwargs):
 
 
 def extract_patch(text):
-    """Extrait the premier block JSON d'a response LLM (tolère the tags ```json)."""
+    """Extrait the premier block JSON d'a response LLM (tolerates the tags ```json)."""
     match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
     if match:
         return json.loads(match.group(1))
