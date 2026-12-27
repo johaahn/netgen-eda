@@ -1407,13 +1407,13 @@ class TestDiffPair(unittest.TestCase):
                      {"name": "2", "net": "N2", "x": -2, "y": 8, "size_mm": 0.6}]})
         prj.net_options("N1", length_group="BUS", tolerance_mm=0.5)
         prj.net_options("N2", length_group="BUS", tolerance_mm=0.5, impedance=50.0)
-        # largeur auto calculee pour Z0=50
+        # largeur auto calculee pour Z0=50 : PAS de snap grille (2N+1) quand une
+        # regle d'impedance s'applique — la largeur est imposee par Z0
         w = prj.state.data["rules"]["net_options"]["N2"]["width_mm"]
-        from netgen_eda.board.geometry import snap_width_2n1
-        from netgen_eda.board.drc import ipc_rules
-        _g = prj.state.data["board"].get("grid_mm") or 0.05
-        self.assertAlmostEqual(w, snap_width_2n1(2.973, _g, ipc_rules("2")["trace_width_mm"]), places=6)
-        self.assertAlmostEqual(w, 3.05, places=2)  # CEIL(2.973/0.05)=60 pair -> 61 = 2N+1 x 0.05
+        from netgen_eda.board.impedance import width_for_impedance, stackup_of
+        st = stackup_of(prj.state)
+        self.assertAlmostEqual(w, width_for_impedance(50.0, st["h_mm"], st["er"], st["t_mm"]), places=6)
+        self.assertAlmostEqual(w, 2.973, places=2)  # largeur Z0 exacte, non snappee
         # _g doit suivre la grille réelle de la carte (défaut 0.05)
         res = prj.route_all(grid_mm=0.5)
         self.assertTrue(res["N1"] and res["N2"])

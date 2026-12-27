@@ -49,9 +49,10 @@ struct Payload {
     #[serde(default)] net_widths: Vec<(u32, f64)>, // net_id -> largeur propre : couloir des segs_own = w/2 + w_self/2 + clearance
     #[serde(default = "default_w")] heuristic_weight: f64, // w : f = g + w*h (w>1 = recherche plus gloutonne)
     #[serde(default)] board_uid: String, // carte courante : invalide BASE/ROUTED si changé
+    #[serde(default)] grid_key: String, // board_uid + version de grille : invalide BASE/GRID si le placement a changé
     #[serde(default)] unblock_boxes: Vec<(f64, f64, f64, f64)>, // bboxes des composants du net courant (débloquées)
     #[serde(default)] comp_boxes: Vec<(f64, f64, f64, f64, u8)>, // bboxes composants (x0,y0,x1,y1,couche) : ne bloquent QUE leur couche
-    #[serde(default)] pad_layers: Vec<(f64, f64, f64, u32, u32)>, // pads (x,y,r,nid,mask) : SMD = sa couche, PTH = toutes
+    #[serde(default)] pad_layers: Vec<(f64, f64, f64, f64, u32, u32)>, // pads (x,y,w,h,nid,mask) : blocage RECTANGULAIRE exact (comme le DRC), SMD = sa couche, PTH = toutes
     #[serde(default = "default_budget_ms")] time_budget_ms: f64, // VRAI deadline : vérifié dans la boucle A*
     #[serde(default = "default_max_expansions")] max_expansions: usize, // plafond dur d'expansions
 }
@@ -117,15 +118,16 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     let idx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
     // base contour/cutouts : calculée une fois pour toutes (static BASE), key = cells
     let clr_cells = (p.clearance / p.grid).ceil().max(0.0) as i64;
+    let gkey = if p.grid_key.is_empty() { p.board_uid.clone() } else { p.grid_key.clone() };
     // base statique = grille prefill (GRID) : contour, cutouts, NPTH, keep-out (owner==1)
     // et composants (owner>=2, décalés de 1_000_000). Calculée UNE FOIS par carte (uid).
     {
         let mut b = BASE.lock().unwrap();
-        if b.as_ref().map(|(u, c, _)| (u.as_str(), *c)) != Some((p.board_uid.as_str(), cells)) {
+        if b.as_ref().map(|(u, c, _)| (u.as_str(), *c)) != Some((gkey.as_str(), cells)) {
             let mut base = vec![0u32; cells];
             let bidx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
             let g = GRID.lock().unwrap();
-            if let Some((uid, gnx, gny, gowner, _)) = g.as_ref().filter(|(u, gnx, gny, _, _)| *u == p.board_uid && *gnx == nx as usize && *gny == ny as usize) {
+            if let Some((uid, gnx, gny, gowner, _)) = g.as_ref().filter(|(u, gnx, gny, _, _)| *u == gkey && *gnx == nx as usize && *gny == ny as usize) {
                 for x in 0..nx {
                     for y in 0..ny {
                         let o = gowner[x as usize * gny + y as usize];
@@ -140,17 +142,17 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
             }
             drop(g);
             // pads avec masque de couches : SMD -> sa couche, PTH -> toutes les couches
-            for &(px, py, pr, nid, mask) in &p.pad_layers {
-                let r_cells = ((pr + p.clearance) / p.grid).ceil().max(1.0) as i64;
+            for &(px, py, pw, ph, nid, mask) in &p.pad_layers {
+                // blocage rectangulaire (pas un cercle) : le DRC mesure le pad
+                // comme un rectangle, un cercle sous-bloquerait les coins du pad
+                let rx = ((pw / 2.0 + p.clearance) / p.grid).ceil().max(1.0) as i64;
+                let ry = ((ph / 2.0 + p.clearance) / p.grid).ceil().max(1.0) as i64;
                 let ccx = (px / p.grid).round() as i64;
                 let ccy = (py / p.grid).round() as i64;
-                for x in (ccx - r_cells).max(0)..=(ccx + r_cells).min(nx as i64 - 1) {
-                    for y in (ccy - r_cells).max(0)..=(ccy + r_cells).min(ny as i64 - 1) {
-                        let dx = x - ccx; let dy = y - ccy;
-                        if dx * dx + dy * dy <= r_cells * r_cells {
-                            for l in 0..nl {
-                                if mask & (1 << l) != 0 { base[bidx(x, y, l)] = 1_000_000 + nid; }
-                            }
+                for x in (ccx - rx).max(0)..=(ccx + rx).min(nx as i64 - 1) {
+                    for y in (ccy - ry).max(0)..=(ccy + ry).min(ny as i64 - 1) {
+                        for l in 0..nl {
+                            if mask & (1 << l) != 0 { base[bidx(x, y, l)] = 1_000_000 + nid; }
                         }
                     }
                 }
@@ -163,7 +165,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
                 let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
                 for x in ix0..=ix1 { for y in iy0..=iy1 { base[bidx(x, y, l as usize)] = 1; } }
             }
-            *b = Some((p.board_uid.clone(), cells, base));
+            *b = Some((gkey.clone(), cells, base));
         }
     }
     let base_guard = BASE.lock().unwrap();
@@ -527,6 +529,7 @@ struct GridPayload {
     #[serde(default)] pad_circles: Vec<(f64, f64, f64, u32)>, // pads (x,y,r,nid) : owner = 1M + nid (interdit sauf pour ce net)
     #[serde(default)] pad_rects: Vec<(f64, f64, f64, f64, u32)>, // pads rect (x,y,w,h,nid) : blocage exact, pas un cercle
     #[serde(default)] board_uid: String,
+    #[serde(default)] grid_key: String, // board_uid + version : clé du cache statique GRID
     #[serde(default)] clearance: f64, // marge de clearance autour contour/découpe/NPTH
 }
 static GRID: std::sync::Mutex<Option<(String, usize, usize, Vec<u32>, Vec<String>)>> = std::sync::Mutex::new(None);
@@ -640,7 +643,8 @@ fn prefill_grid(payload: &str) -> PyResult<String> {
             }
         }
     }
-    *GRID.lock().unwrap() = Some((p.board_uid.clone(), nx, ny, owner, p.refs));
+    let gkey = if p.grid_key.is_empty() { p.board_uid.clone() } else { p.grid_key.clone() };
+    *GRID.lock().unwrap() = Some((gkey, nx, ny, owner, p.refs));
     Ok(format!("{{\"nx\": {}, \"ny\": {}}}", nx, ny))
 }
 

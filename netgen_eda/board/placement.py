@@ -377,6 +377,7 @@ def prefill_grid(state, grid_mm=None):
     }
     import uuid as _uuid
     payload["board_uid"] = _uid_str(state.data)
+    payload["grid_key"] = f'{payload["board_uid"]}:{state.data.get("_grid_ver", 0)}'
     if HAS_RUST:
         netgen_rust.prefill_grid(json.dumps(payload))
     state.data["_occupancy_grid"] = {"grid_mm": g, "refs": refs}

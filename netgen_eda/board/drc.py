@@ -250,6 +250,15 @@ def _rule_match(pattern, net):
     return pattern is None or fnmatch.fnmatchcase(net, pattern)
 
 
+def has_impedance_rule(state, net):
+    """True si une règle d'impédance contrôlée s'applique à ce net : la largeur
+    de piste est alors imposée par Z0, PAS snappée à la grille (2N+1)."""
+    for rule in state.data["rules"].get("custom_rules", []):
+        if rule.get("kind") == "impedance" and _rule_match(rule.get("net_a"), net):
+            return True
+    return False
+
+
 def clearance_between(state, net_a, net_b):
     """Clearance mini entre deux nets : max des classes + règles custom applicables."""
     c = max(
