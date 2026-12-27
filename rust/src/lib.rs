@@ -462,6 +462,7 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
     let total = ap.nets.len();
     let mut results: Vec<serde_json::Value> = Vec::new();
     let mut last_cb = std::time::Instant::now();
+    let mut last_pct = -1i64;
     // segments déjà routés pendant ce batch : re-marqués dans ROUTED via p.segs
     let mut acc_segs: Vec<(f64, f64, f64, f64, u8, f64, u32)> = Vec::new();
     // largeur propre par net : couloir des segments déjà routés = w/2 + w_self/2 + clearance
@@ -502,11 +503,14 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
             "expansions": expansions,
             "ms": t0.elapsed().as_secs_f64() * 1000.0,
         }));
-        // callback de progression toutes les ~1 s
-        if last_cb.elapsed().as_secs_f64() >= 1.0 {
+        // callback de progression : toutes les ~1 s OU à chaque % entier changeant,
+        // avec l'état du net (ok) — garantit un appel à l'état final même en échec
+        let pct = ((i + 1) as f64 * 100.0 / total.max(1) as f64) as i64;
+        if last_cb.elapsed().as_secs_f64() >= 1.0 || pct != last_pct {
             last_cb = std::time::Instant::now();
+            last_pct = pct;
             Python::with_gil(|py| {
-                let _ = progress.call1(py, (i + 1, total, job.name.as_str()));
+                let _ = progress.call1(py, (i + 1, total, job.name.as_str(), ok));
             });
         }
     }

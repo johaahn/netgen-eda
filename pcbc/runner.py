@@ -84,6 +84,11 @@ def _state_from_return(ret):
     return None, None
 
 
+def _progress(done, total, label):
+    pct = round(100 * done / total) if total else 100
+    return {"label": label, "done": done, "total": total, "pct": pct}
+
+
 def _collect_design(sch):
     if sch is None:
         return {"components": [], "nets": [], "bom": [], "errors": [], "warnings": [],
@@ -103,25 +108,33 @@ def _collect_design(sch):
     }
 
 
-def _collect_state(state, stage, violations=None, expected_nets=None):
+def _collect_state(state, stage, violations=None, expected_nets=None, sch=None):
     from pcbc.board import run_drc
     if state is None:
-        return {"violations": [], "errors": []}
+        return {"violations": [], "errors": [], "progress": None}
     if violations is None:
         violations = run_drc(state, expected_nets=expected_nets)
     if stage == "placement":
         errors = [v for v in violations
                   if getattr(v, "severity", None) == "error"
                   and getattr(v, "rule", None) in PLACEMENT_RULES]
+        placed = len(state.data.get("placement", {}))
+        total = len(sch.components) if sch is not None else placed
+        progress = _progress(placed, total, "composants placés")
     else:
         errors = [v for v in violations if getattr(v, "severity", None) == "error"]
+        nets = state.data.get("routing", {}).get("nets", {})
+        routed = sum(1 for n in nets.values() if n.get("segments") or n.get("vias"))
+        total = len(sch.nets) if sch is not None else len(nets)
+        progress = _progress(routed, total, "nets routés")
     return {
         "violations": [_ser_violation(v) for v in violations],
         "errors": [getattr(v, "message", str(v)) for v in errors],
+        "progress": progress,
     }
 
 
-def run_design(path, only_stage=None, force=False):
+def run_design(path, only_stage=None, force=False, on_result=None):
     import pcbc as ng
 
     path = os.path.abspath(path)
@@ -130,6 +143,12 @@ def run_design(path, only_stage=None, force=False):
     mod = _load_module(path)
     results = []
     state = None
+
+    def _emit(r):
+        results.append(r)
+        if on_result is not None:
+            on_result(r)
+
     for stage, fn in _stage_functions(mod):
         h = _hash(fn)
         prev = cache["stages"].get(stage)
@@ -144,7 +163,7 @@ def run_design(path, only_stage=None, force=False):
             and os.path.exists(prev["board_path"])
         ):
             ng.board(prev["board_path"])
-            results.append({
+            _emit({
                 "stage": stage, "fn": fn.__name__, "hash": h,
                 "changed": changed, "cached": True, "ok": True,
                 "info": prev.get("info"),
@@ -163,12 +182,12 @@ def run_design(path, only_stage=None, force=False):
                 ok = not info["errors"]
             else:
                 expected = [n.name for n in sch.nets] if sch is not None else None
-                info = _collect_state(state, stage, ret_violations, expected)
+                info = _collect_state(state, stage, ret_violations, expected, sch)
                 ok = not info["errors"]
                 if state is not None and state.path:
                     state.save()
         except Exception:
-            results.append({
+            _emit({
                 "stage": stage, "fn": fn.__name__, "hash": h,
                 "changed": changed, "cached": False, "ok": False,
                 "error": traceback.format_exc(limit=8),
@@ -176,7 +195,7 @@ def run_design(path, only_stage=None, force=False):
             cache["stages"][stage] = {"hash": h, "ok": False}
             _save_cache(cache_path, cache)
             return results
-        results.append({
+        _emit({
             "stage": stage, "fn": fn.__name__, "hash": h,
             "changed": changed, "cached": False, "ok": ok, "info": info,
         })
@@ -192,24 +211,32 @@ def run_design(path, only_stage=None, force=False):
     return results
 
 
-def format_report(path, results):
-    lines = [os.path.basename(path) + ":"]
-    for r in results:
-        status = "OK" if r["ok"] else "FAILED"
-        tag = "CHANGED" if r["changed"] else "unchanged"
-        suffix = " (cache)" if r.get("cached") else ""
-        line = "  @%-9s %-11s %s%s" % (r["stage"], tag, status, suffix)
-        info = r.get("info") or {}
-        if r["ok"] and info:
-            if r["stage"] == "design":
-                line += "  %d composants, %d nets, DRC: %d erreur(s)" % (
-                    len(info.get("components", [])),
-                    len(info.get("nets", [])),
+def format_line(r):
+    status = "OK" if r["ok"] else "FAILED"
+    tag = "CHANGED" if r["changed"] else "unchanged"
+    suffix = " (cache)" if r.get("cached") else ""
+    line = "  @%-9s %-11s %s%s" % (r["stage"], tag, status, suffix)
+    info = r.get("info") or {}
+    if r["ok"] and info:
+        if r["stage"] == "design":
+            line += "  %d composants, %d nets, DRC: %d erreur(s)" % (
+                len(info.get("components", [])),
+                len(info.get("nets", [])),
+                len(info.get("errors", [])),
+            )
+        else:
+            prog = info.get("progress")
+            if prog:
+                line += "  %d/%d %s (%d%%), DRC: %d erreur(s)" % (
+                    prog["done"], prog["total"], prog["label"], prog["pct"],
                     len(info.get("errors", [])),
                 )
             else:
                 line += "  DRC: %d erreur(s)" % len(info.get("errors", []))
-        elif not r["ok"] and r.get("error"):
-            line += "\n" + r["error"].rstrip()
-        lines.append(line)
-    return "\n".join(lines)
+    elif not r["ok"] and r.get("error"):
+        line += "\n" + r["error"].rstrip()
+    return line
+
+
+def format_report(path, results):
+    return "\n".join([os.path.basename(path) + ":"] + [format_line(r) for r in results])
