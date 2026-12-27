@@ -40,9 +40,13 @@ from orangecrab_upstream_layout import (ORANGECRAB_BOARD, ORANGECRAB_FPS,
 
 from netgen_eda.board import BoardState, run_drc
 
-# Règles du bloc setup amont (voir docstring)
-DESIGN_RULES = {"clearance_mm": 0.0889, "trace_width_mm": 0.15,
-                "via_drill_mm": 0.4, "via_pad_mm": 0.6}
+# Limites de fabrication RÉELLES du .kicad_pcb amont (bloc setup), pas les défauts
+# de classe IPC : trace_clearance/trace_min 0.0889 mm (3,5 mil), via_min_drill
+# 0.15 mm (uvia_min_drill 0.1), via_min_size 0.23 mm, épaisseur 1.6 mm.
+# -> annular ring mini (0.23-0.15)/2 = 0.04 mm, aspect ratio 1.6/0.15 = 10.7.
+DESIGN_RULES = {"clearance_mm": 0.0889, "trace_width_mm": 0.0889,
+                "via_drill_mm": 0.15, "via_pad_mm": 0.23,
+                "min_annular_ring_mm": 0.04, "max_aspect_ratio": 12.0}
 BOARD_GRID = 0.025  # grille fixe opérateur (25 um) ; offsets de pads snappés au ceil à la pose
 
 

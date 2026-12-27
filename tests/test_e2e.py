@@ -1789,6 +1789,11 @@ class TestOrangeCrabE2E(unittest.TestCase):
         # hors sous-ensemble) — pas une erreur de notre import
         conn = {v.net for v in errors if v.rule == "net_connectivity"}
         self.assertEqual(conn, {"GND", "PUSB_VBUS", "VSYS", "P3.3V"})
-        # les règles de largeur/via signalent fidèlement les valeurs amont
-        # (pistes 0.089 mm < min classe, µvias 0.15 < via_drill 0.4)
-        self.assertIn("min_trace_width", rules)
+        # limites fab réelles de la carte amont posées dans design_rules
+        # (trace_min 0.0889, via 0.15/0.23) -> plus d'erreur de largeur/via
+        self.assertNotIn("min_trace_width", rules)
+        self.assertNotIn("min_via_drill", rules)
+        self.assertNotIn("annular_ring", rules)
+        # seuls restent les artefacts connus : 4 vias de stitching amont sans
+        # segment (pontés hors sous-ensemble) + near-miss du snap ceil des pads
+        self.assertLessEqual(len([v for v in errors if v.rule == "net_clearance"]), 3)
