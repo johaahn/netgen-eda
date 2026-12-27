@@ -405,7 +405,7 @@ class BoardProject:
 
     def route_all(self, grid_mm=None, skip_plane_nets=True, use_pathfinder=False,
                   pathfinder_iter=12, time_budget_ms=500, fanout=True, pth_multilayer=False,
-                  escape=True, retry_max_total_ms=300000, rescue_max_total_ms=60000):
+                  escape=True, retry_max_total_ms=60000, rescue_max_total_ms=60000):
         """Route tous les nets de la netlist (sauf ceux servis par un plan).
 
         Les paires différentielles déclarées (diff_pair) sont routées via

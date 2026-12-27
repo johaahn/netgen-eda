@@ -118,7 +118,7 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
 - **Budgets stricts de secours** : la boucle de retry et la passe PathFinder
   (`pathfinder_rescue`) ont des budgets capés — `max_attempts=4`,
   `time_budget_ms=250` par appel A*, `max_iter=4`, deadline globale
-  `retry_max_total_ms=300 s` / `rescue_max_total_ms=60 s` dans `route_all(...)`.
+  `retry_max_total_ms=60 s` / `rescue_max_total_ms=60 s` dans `route_all(...)`.
   Les nets non sauvés au-delà des budgets sont **rapportés** dans
   `results["_failed_nets"]` (vérifiés par DRC, jamais marqués OK à l'aveugle) :
   pas de retentative infinie.
