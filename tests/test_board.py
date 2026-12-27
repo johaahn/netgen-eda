@@ -2367,6 +2367,12 @@ class TestPadGridAlignment(unittest.TestCase):
         self.assertAlmostEqual(pad["x"], -0.5)  # ceil(-5.5 g) = -5 g
         viol = [v for v in run_drc(state) if v.rule == "pad_grid_alignment"]
         self.assertEqual(viol, [])
+        # injection manuelle d'un pad hors grille (hors snap de place) -> no-go error
+        state.data["placement"]["R2"]["footprint"]["pads"][0]["x"] = -0.55
+        viol = [v for v in run_drc(state) if v.rule == "pad_grid_alignment"]
+        self.assertEqual(len(viol), 1)
+        self.assertEqual(viol[0].ref, "R2")
+        self.assertEqual(viol[0].severity, "error")  # no-go, pas un warning
         # rotation 90° : les offsets restent sur la grille si le centre y est
         state.place("R3", 30.5, 10.5, rot=90, footprint=fp_ok)
         self.assertEqual([v for v in run_drc(state) if v.rule == "pad_grid_alignment" and v.ref == "R3"], [])
