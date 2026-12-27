@@ -472,32 +472,44 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
                   for k, p in enumerate(pads) if roots[k] != main_root]
         others.sort(key=lambda t: t[0])
         routed = False
+        # points de passage déclarés (ng.waypoint) : chaînés entre a et b
+        wps = (state.data.get("rules", {}).get("net_options", {}).get(net, {})
+               .get("waypoints", []))
         for _dist, b in others:
             result = None
+            chain = [(wp["x"], wp["y"], wp.get("layer", a["layer"])) for wp in wps] + \
+                    [(b["x"], b["y"], b["layer"])]
+            cur = (a["x"], a["y"], a["layer"])
             for g in (grid_mm,):  # la grille ne change JAMAIS de taille
-                result = _astar_no_timeout(state, (a["x"], a["y"]), (b["x"], b["y"]),
-                                    net=net, layer=a["layer"], goal_layer=b["layer"], grid_mm=g,
-                                    soft=soft, penalty=penalty, history=history,
-                                    max_expansions=max_expansions,
-                                    time_budget_ms=time_budget_ms,
-                                    pth_multilayer=pth_multilayer)
-                if result is None and fanout and not soft:
-                    # escape routing : pad -> via dans l'interstice -> cible
-                    if (_fanout_route(state, a, b, net, g, soft, penalty, history,
-                                      max_expansions, time_budget_ms, pth_multilayer)
-                            or _fanout_route(state, b, a, net, g, soft, penalty, history,
-                                             max_expansions, time_budget_ms, pth_multilayer)):
-                        result = {"segments": [], "vias": []}  # marqué routé
-                if result is not None:
+                ok_chain = True
+                for (gx_, gy_, gl) in chain:
+                    leg = _astar_no_timeout(state, (cur[0], cur[1]), (gx_, gy_),
+                                            net=net, layer=cur[2], goal_layer=gl, grid_mm=g,
+                                            soft=soft, penalty=penalty, history=history,
+                                            max_expansions=max_expansions,
+                                            time_budget_ms=time_budget_ms,
+                                            pth_multilayer=pth_multilayer)
+                    if leg is None:
+                        ok_chain = False
+                        break
+                    for seg in leg["segments"]:
+                        state.add_segment(net, seg)
+                    for via in leg["vias"]:
+                        state.add_via(net, via)
+                    cur = (gx_, gy_, gl)
+                if ok_chain:
+                    result = {"segments": [], "vias": []}  # marqué routé
                     break
-            if result is None:
-                continue
-            for seg in result["segments"]:
-                state.add_segment(net, seg)
-            for via in result["vias"]:
-                state.add_via(net, via)
-            routed = True
-            break
+            if result is None and fanout and not soft:
+                # escape routing : pad -> via dans l'interstice -> cible
+                if (_fanout_route(state, a, b, net, g, soft, penalty, history,
+                                  max_expansions, time_budget_ms, pth_multilayer)
+                        or _fanout_route(state, b, a, net, g, soft, penalty, history,
+                                         max_expansions, time_budget_ms, pth_multilayer)):
+                    result = {"segments": [], "vias": []}  # marqué routé
+            if result is not None:
+                routed = True
+                break
         if not routed:
             ROUTE_STATS["failed_nets"].append(
                 (net, "impossible : aucun chemin A* trouvé (obstacles)"))

@@ -135,6 +135,10 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
   `route_diff_pair` ; escape fanout par composant avant le batch
   (`ng.escape_fanout()`, bloquante) ; batch Rust ; retry individuel des nets en
   échec (budgets capés) ; rescue PathFinder capé. Jamais de routage manuel.
+- **Waypoints (points de passage)** : `ng.waypoint(net, x, y, layer="top")` ajoute un
+  point de passage x,y,couche au net ; `connect_net` chaîne alors
+  pad -> waypoints -> pads (A* par leg). Utile pour caler un net sur le tracé du
+  PCB exemple.
 - **Budgets stricts de secours** : la boucle de retry et la passe PathFinder
   (`pathfinder_rescue`) ont des budgets capés — `max_attempts=4`,
   `time_budget_ms=250` par appel A*, `max_iter=4`, deadline globale

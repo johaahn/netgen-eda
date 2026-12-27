@@ -213,6 +213,14 @@ class BoardProject:
             obj.voltage_v = float(kw["voltage_v"])
         return r
 
+    def waypoint(self, net, x, y, layer="top"):
+        """Ajoute un point de passage (x, y, layer) au net : le routage passera
+        par ce point (A* chaîné pad -> waypoints -> pads)."""
+        name = self.resolve_net(net)
+        opts = self.state.data["rules"].setdefault("net_options", {}).setdefault(name, {})
+        opts.setdefault("waypoints", []).append({"x": float(x), "y": float(y), "layer": layer})
+        return opts["waypoints"]
+
     def _rn(self, x):
         """Nom de net : objet Net/PinRef -> nom ; string (pattern) -> tel quel."""
         return x if isinstance(x, str) else self.resolve_net(x)
