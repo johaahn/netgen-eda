@@ -221,6 +221,10 @@ class BoardState:
                 "grid_mm": float(grid_mm) if grid_mm is not None else None,
             }
         )
+        if grid_mm is not None:
+            # grille posée explicitement par l'opérateur (ex. 0.025) : les règles
+            # 2N+1 (pad_size_grid, snap des tailles de pad à la pose) s'appliquent
+            self.data["board"]["grid_operator"] = float(grid_mm)
         if design_rules is not None:
             self.data["board"]["design_rules"] = {k: float(v) for k, v in design_rules.items()}
         if outline is not None:
@@ -526,13 +530,32 @@ class BoardState:
               on_edge=False):
         placement = self.data["placement"]
         old = copy.deepcopy(placement.get(ref))
-        entry = {"x": x, "y": y, "rot": rot, "layer": layer, "locked": locked}
+        from .geometry import board_grid_mm, snap_pad_offset_ceil
+        g = board_grid_mm(self.data["board"])
+        entry = {"x": round(float(x) / g) * g, "y": round(float(y) / g) * g,
+                 "rot": rot, "layer": layer, "locked": locked}
         if on_edge:
             entry["on_edge"] = True
         if footprint is not None:
             if hasattr(footprint, "to_dict"):
                 footprint = footprint.to_dict()
-            entry["footprint"] = copy.deepcopy(footprint)
+            footprint = copy.deepcopy(footprint)
+            # règle d'or : la référence colle à un point de grille (round) et les
+            # offsets de pads sont snappés au CEIL -> les pads tombent toujours sur
+            # la grille, même si l'empreinte n'est pas un multiple de la grille
+            for pad in footprint.get("pads", []):
+                for k in ("x", "y"):
+                    if k in pad:
+                        pad[k] = snap_pad_offset_ceil(float(pad[k]), g)
+                # taille de pad = multiple IMPAIR 2N+1 de la grille (erreur de
+                # fabrication du footprint sinon) : snap au ceil+impair, jamais
+                # sous la taille déclarée — uniquement si la grille est posée
+                if self.data["board"].get("grid_operator") is not None:
+                    from .geometry import snap_width_2n1
+                    for k in ("size_mm", "w_mm", "h_mm"):
+                        if k in pad:
+                            pad[k] = snap_width_2n1(float(pad[k]), g, float(pad[k]))
+            entry["footprint"] = footprint
         elif old is not None and "footprint" in old:
             entry["footprint"] = old["footprint"]
         placement[ref] = entry

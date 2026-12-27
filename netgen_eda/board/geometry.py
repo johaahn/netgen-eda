@@ -419,25 +419,37 @@ def npth_circle_obstacles(hole, step_mm=None):
 
 
 def board_grid_mm(board):
-    """Grille unique et fixe de la carte (None -> 0.05 mm avant dérivation PGCD)."""
+    """Grille unique et fixe de la carte. Par défaut 0,05 mm (placeholder) ;
+    l'opérateur pose la grille fixe visée, typiquement 0,025 mm (25 um), via
+    board.grid_mm."""
     return float(board.get("grid_mm") or 0.05)
 
 
 def snap_width_2n1(width_mm, grid_mm, min_mm=0.0):
-    """Snappe une largeur de piste au multiple IMPAIR 2N+1 de la grille (point
-    d'avance au centre), sans descendre sous max(min_mm, width_mm demandé).
+    """Snappe une largeur de piste au multiple IMPAIR 2N+1 de la grille, au CEIL
+    (jamais sous max(min_mm, width_mm demandé)) : ceil(w/g), +1 si pair.
     Retourne la largeur snappée."""
     import math
     g = float(grid_mm)
-    # jamais sous le min IPC ; le plus proche multiple impair sinon
     if g <= 0:
         return float(width_mm)
-    wc = max(1, int(math.floor(width_mm / g + 0.5)))
+    wc = max(1, int(math.ceil(width_mm / g - 1e-9)))
     if wc % 2 == 0:
-        lo = wc - 1
-        wc = lo if (lo >= 1 and lo * g >= min_mm - 1e-9) else wc + 1
+        wc += 1
     if wc * g < min_mm - 1e-9:
         wc = int(math.ceil(min_mm / g - 1e-9))
         if wc % 2 == 0:
             wc += 1
     return wc * g
+
+
+def snap_pad_offset_ceil(off_mm, grid_mm):
+    """Snappe un offset de pad (relatif à la référence composant, elle-même sur un
+    point de grille) au CEIL : ceil(off/g)*g. Le pad colle ainsi à la grille même
+    si l'empreinte amont n'est pas un multiple de la grille. Le pad est ensuite
+    peint de floor à ceil de ses bords : toujours 2N+1 cellules (impair)."""
+    import math
+    g = float(grid_mm)
+    if g <= 0:
+        return float(off_mm)
+    return math.ceil(off_mm / g - 1e-9) * g

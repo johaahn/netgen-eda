@@ -1,0 +1,91 @@
+"""OrangeCrab (sous-ensemble) — réécriture fonctionnelle de
+orangecrab-fpga/orangecrab-hardware (révision r0.2.1, carte ECP5-25F + DDR3L +
+USB-C, format feather 50,8 x 22,86 mm, 6 couches cuivre).
+
+Licence amont : CERN Open Hardware Licence v1.2 (LICENCE-CERN-OHL, documentation
+matérielle) et MIT (LICENCE-MIT, copyright 2020 Gregory Davill, fichiers
+logiciels) : https://github.com/orangecrab-fpga/orangecrab-hardware
+
+Sous-ensemble modélisé (voir orangecrab_upstream_layout.py) :
+- J3 : connecteur USB-C (VBUS, CC1/CC2, D+/D-, masse)
+- U5 : chargeur USB BQ24232 (PUSB_VBUS -> VSYS)
+- U1 : buck TLV62569 (VSYS -> P3.3V)
+- U6 : flash QSPI W25Q128 (alim seule dans ce sous-ensemble)
+- R14/R16 : pull-down CC 5,1 k
+- U3 : FPGA LFE5U-25F (csfBGA285, empreinte réduite aux pads utiles)
+- U4 : DDR3 MT41K64M16 (empreinte = courtyard, placement seul)
+- J4 : microSD (empreinte = courtyard, placement seul, face arrière)
+
+Scénario e2e 1 (kicad_drc) : placement + routage extraits tels quels du
+.kicad_pcb amont (coordonnées normalisées à l'origine de grille amont
+134.51, 114.38, Y inversé, rotations snappées aux multiples de 90 deg, pads
+non modifiés) -> DRC netgen seule, aucun routage netgen.
+
+Règles de design prises dans le bloc setup du .kicad_pcb amont :
+trace_clearance 0.0889 mm, segment_width 0.15 mm, via 0.6/0.4 mm.
+Grille board = 0.0001 mm (précision nm du fichier, comme hackrf_one).
+
+Lancer depuis examples/ :  PYTHONPATH=.. python orangecrab.py
+"""
+
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+from orangecrab_upstream_layout import (ORANGECRAB_BOARD, ORANGECRAB_FPS,
+                                        ORANGECRAB_POS, ORANGECRAB_ROUTES,
+                                        ORANGECRAB_SUBNETS)
+
+from netgen_eda.board import BoardState, run_drc
+
+# Règles du bloc setup amont (voir docstring)
+DESIGN_RULES = {"clearance_mm": 0.0889, "trace_width_mm": 0.15,
+                "via_drill_mm": 0.4, "via_pad_mm": 0.6}
+BOARD_GRID = 0.025  # grille fixe opérateur (25 um) ; offsets de pads snappés au ceil à la pose
+
+
+def scenario_kicad_drc():
+    """Scénario 1 : placement + routage KiCad amont -> DRC netgen seule.
+
+    Retourne (state, violations). Les pads des 6 couches amont sont posés en
+    L1..L6 ; la règle propre à netgen `trace_width_grid` (largeur 2N+1 x grille)
+    est levée car les largeurs amont (0.089..0.25 mm) ne sont pas des multiples
+    impairs de la grille.
+    """
+    state = BoardState()
+    state.set_board(ORANGECRAB_BOARD["width_mm"], ORANGECRAB_BOARD["height_mm"],
+                    layers=ORANGECRAB_BOARD["layers"], ipc_class="2",
+                    grid_mm=BOARD_GRID, design_rules=DESIGN_RULES)
+    state.data["board"]["component_clearance_mm"] = 0.0  # courtyards KiCad : clearance 0
+    for ref, (x, y, rot, layer) in ORANGECRAB_POS.items():
+        state.place(ref, x, y, rot=rot,
+                    layer="L1" if layer == "top" else "L6",
+                    footprint=ORANGECRAB_FPS[ref], on_edge=(ref == "J3"))
+    n_seg = n_via = 0
+    for net, route in ORANGECRAB_ROUTES.items():
+        if not route["segments"] and not route["vias"]:
+            continue
+        state.route_net(net, segments=route["segments"], vias=route["vias"],
+                        width_mm=0.15)
+        n_seg += len(route["segments"])
+        n_via += len(route["vias"])
+    state.waive("trace_width_grid")
+    violations = run_drc(state, expected_nets=ORANGECRAB_SUBNETS)
+    return state, violations, (n_seg, n_via)
+
+
+def main():
+    state, violations, (n_seg, n_via) = scenario_kicad_drc()
+    errors = [v for v in violations if v.severity == "error"]
+    import collections
+    print(f"kicad_drc: {n_seg} segments + {n_via} vias importés, "
+          f"{len(errors)} erreur(s) DRC netgen sur {len(ORANGECRAB_SUBNETS)} nets")
+    for (rule, sev), n in collections.Counter(
+            (v.rule, v.severity) for v in violations).most_common(10):
+        print(f"  {n:5d}  {rule} ({sev})")
+
+
+if __name__ == "__main__":
+    main()

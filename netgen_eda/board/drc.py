@@ -1135,6 +1135,39 @@ def _check_routing_python(state, violations):
                         )
                         break
 
+    # PROPOSITION soumise à relecture : taille de pad = multiple IMPAIR 2N+1 de la grille (comme la largeur de
+    # piste) : le pad est centré sur sa cellule, son halo est alors exact en
+    # DRC géométrique (pas de near-miss < clearance dû à l'arrondi du halo).
+    # Ne s'applique que si une grille a été EXPLICITEMENT posée (board.grid_mm),
+    # pas à la valeur par défaut 0.05 mm (placeholder avant dérivation PGCD).
+    grid_x = board.get("grid_operator")
+    if grid_x:
+        grid = float(grid_x)
+        for ref in sorted(placement):
+            for pad in _pad_positions(ref, placement[ref]):
+                if pad.get("w_mm") and pad.get("h_mm"):
+                    dims = (pad["w_mm"], pad["h_mm"])
+                elif pad.get("size_mm"):
+                    dims = (pad["size_mm"],)
+                else:
+                    continue
+                for d in dims:
+                    dc = float(d) / grid
+                    if abs(dc - round(dc)) > 1e-6 or round(dc) % 2 == 0:
+                        violations.append(
+                            Violation(
+                                type="grid_alignment",
+                                severity="error",  # no-go : taille de pad = 2N+1 x grille
+                                message=(f"pad de {ref} : taille {float(d):.4f} mm doit être "
+                                         f"2N+1 x grille ({grid} mm)"),
+                                rule="pad_size_grid",
+                                ref=ref,
+                                x=pad["x"],
+                                y=pad["y"],
+                            )
+                        )
+                        break
+
 
     # Tenue diélectrique ENTRE COUCHES (substrat FR4) : si le stackup est déclaré,
     # l'épaisseur de prepreg entre couches doit tenir |dV| entre nets de couches
@@ -1455,6 +1488,7 @@ def _routing_payload(state):
     return {
         "board": {"w": float(board["width_mm"]), "h": float(board["height_mm"]),
                   "grid": board_grid_mm(board), "thickness": float(board.get("thickness_mm", 1.6)),
+                  "grid_explicit": board.get("grid_operator"),
                   "outline": board.get("outline"), "n_layers": nl,
                   "stackup_h": (board.get("stackup") or {}).get("h_mm"),
                   "thickness_t": float(board.get("stackup", {}).get("t_mm", 0.035))},

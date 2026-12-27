@@ -327,39 +327,10 @@ class BoardProject:
             f = (footprints or {}).get(c, (footprints or {}).get(ref))
             if f or getattr(c, "footprint", None):
                 fps[ref] = self._footprint_for(c, f)
-        if self.state.data["board"].get("grid_mm") is None and fps:
-            from .placement import _gcd_of_pad_offsets
-            from .drc import ipc_rules
-            tw = board_rules(self.state.data["board"])["trace_width_mm"]
-            clr = board_rules(self.state.data["board"])["clearance_mm"]
-            # log condensé : UNE ligne par empreinte distincte (pas par composant),
-            # avec un exemple de composant — pour identifier le coupable rapidement
-            from math import gcd as _gcd
-            g = 0
-            empreintes = {}
-            for c in self.schematic.components:
-                f = fps.get(c.designator) or {}
-                offs = tuple(sorted({round(abs(float(p.get(k, 0.0))), 2) for p in f.get("pads", []) for k in ("x", "y") if abs(float(p.get(k, 0.0))) > 1e-9}))
-                if offs:
-                    empreintes.setdefault(offs, []).append(c.designator)
-                    for o in offs:
-                        g = _gcd(g, int(round(o * 100)))
-            for offs, refs in empreintes.items():
-                print(f"GRILLE empreinte x{len(refs)} (ex. {refs[0]}): offsets min={offs[0]:.2f} mm, tous={list(offs)}")
-            print(f"GRILLE largeur de piste (classe IPC): {tw} mm")
-            print(f"GRILLE clearance (classe IPC): {clr} mm")
-            g = _gcd(g, int(round(tw * 100)))
-            g = _gcd(g, int(round(clr * 100)))  # règle d'or : la grille divise aussi le clearance
-            g = g / 100.0 if g else None
-            if g:
-                g = g / 2.0  # puis divisé par 2 : deux pistes sur cellules voisines restent >= clearance
-            if g:
-                print(f"GRILLE finale = PGCD = {g} mm (posée sur board.grid_mm avant placement)")
-                self.state.data["board"]["grid_mm"] = g
-                # re-snap des composants déjà posés (preplace_edge) sur cette grille
-                for ref, e in self.state.data["placement"].items():
-                    e["x"] = round(e["x"] / g) * g
-                    e["y"] = round(e["y"] / g) * g
+        # règle d'or révisée : grille FIXE (0,025 mm par défaut, réglable par
+        # l'opérateur via board.grid_mm) — plus de dérivation PGCD automatique.
+        # Les pads sont snappés au ceil à la pose (state.place) : ils tombent
+        # toujours sur la grille, même si l'empreinte n'en est pas un multiple.
         return _ap(self.state, self.schematic, footprints=fps or None,
                    init_positions=init_positions, **kw)
 

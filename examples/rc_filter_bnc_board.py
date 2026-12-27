@@ -82,8 +82,9 @@ if lengths[max(lengths, key=lengths.get)] - lengths[shortest] > bus["tolerance_m
 violations = ng.check()
 for v in violations:
     print("DRC:", v.rule, v.message)
+errors = [v for v in violations if v.severity == "error"]
 
-if not violations:
+if not errors:
     ng.checkpoint("routed_v1")
     ng.gerber("gerber/")
     ng.save()

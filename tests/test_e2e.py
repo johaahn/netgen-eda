@@ -1518,11 +1518,14 @@ class TestDRCRulesE2E(unittest.TestCase):
     def test_e2e_pad_grid_alignment(self):
         p = self._proj()
         p.state.data["board"]["grid_mm"] = 0.1
-        # pad décalé de 0.05 mm hors grille 0.1 -> no-go
+        # pad décalé de 0.05 mm (hors grille 0.1) : à la pose, l'offset est snappé au
+        # CEIL -> -0.5 mm, le pad colle à la grille -> plus de no-go pad_grid_alignment
         p.place("R2", 30, 10, footprint={"w_mm": 4, "h_mm": 2,
                                         "pads": [{"net": "SIG", "x": -0.55, "y": 0, "size_mm": 0.4}]})
+        pad = p.state.data["placement"]["R2"]["footprint"]["pads"][0]
+        self.assertAlmostEqual(pad["x"], -0.5)  # ceil(-5.5 g) = -5 g
         v = self._errs(p, "pad_grid_alignment")
-        self.assertTrue(any(x.ref == "R2" for x in v), [str(x) for x in p.check()])
+        self.assertFalse(any(x.ref == "R2" for x in v), [str(x) for x in p.check()])
 
     def test_e2e_trace_width_grid(self):
         p = self._proj()
@@ -1752,3 +1755,40 @@ class TestSvgLogoE2E(unittest.TestCase):
             self.assertIn("G37*", silk)
             self.assertTrue(os.path.exists(os.path.join(d, "bom.csv")))
             self.assertTrue(os.path.exists(os.path.join(d, "F.Mask.gbr")))
+
+
+class TestOrangeCrabE2E(unittest.TestCase):
+    """Scénario 1 OrangeCrab (sous-ensemble, orangecrab-fpga/orangecrab-hardware
+    r0.2.1, CERN OHL v1.2) : placement + routage extraits tels quels du
+    .kicad_pcb amont (6 couches) -> DRC netgen seule, aucun routage netgen."""
+
+    def test_kicad_placement_routing_netgen_drc_only(self):
+        import sys as _sys
+        _sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from orangecrab import scenario_kicad_drc
+        from orangecrab_upstream_layout import ORANGECRAB_SUBNETS
+        state, violations, (n_seg, n_via) = scenario_kicad_drc()
+        # le routage amont a bien été importé
+        self.assertGreater(n_seg, 500)
+        self.assertGreater(n_via, 100)
+        errors = [v for v in violations if v.severity == "error"]
+        rules = {v.rule for v in errors}
+        # tous les nets du sous-ensemble sont routés (pas de net_routed)
+        self.assertNotIn("net_routed", rules)
+        # pads alignés sur la grille opérateur 0.025 mm (offsets snappés au CEIL
+        # à la pose, rotations snappées 90 deg) -> pad_grid_alignment clean
+        self.assertNotIn("pad_grid_alignment", rules)
+        # tailles de pad snappées au ceil+impair à la pose (grille explicite) :
+        # aucune erreur pad_size_grid (2N+1 x grille garanti par construction)
+        self.assertNotIn("pad_size_grid", rules)
+        # placement propre : contour, recouvrements, keep-out, NPTH
+        self.assertNotIn("board_outline", rules)
+        self.assertNotIn("component_clearance", rules)
+        # connectivité : seuls 4 pads amont sont en cause, reliés upstream par des
+        # vias de stitching sans segment amont (pontés par des pads de composants
+        # hors sous-ensemble) — pas une erreur de notre import
+        conn = {v.net for v in errors if v.rule == "net_connectivity"}
+        self.assertEqual(conn, {"GND", "PUSB_VBUS", "VSYS", "P3.3V"})
+        # les règles de largeur/via signalent fidèlement les valeurs amont
+        # (pistes 0.089 mm < min classe, µvias 0.15 < via_drill 0.4)
+        self.assertIn("min_trace_width", rules)

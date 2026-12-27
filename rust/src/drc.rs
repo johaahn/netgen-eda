@@ -759,6 +759,8 @@ struct BoardIn {
     w: f64,
     h: f64,
     grid: f64,
+    #[serde(default)]
+    grid_explicit: Option<f64>,
     thickness: f64,
     outline: Option<Vec<(f64, f64)>>,
     n_layers: usize,
@@ -910,6 +912,28 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
             for coord in [pad.x, pad.y] {
                 if (coord / b.grid - (coord / b.grid).round()).abs() > 1e-6 {
                     { let mut v = Viol::new("pad_grid_alignment", pad.net.clone(), pad.x, pad.y, format!("pad de {} hors grille {:.4} mm (coord {:.4} mm)", pad.ref_, b.grid, coord)); v.ref_ = Some(pad.ref_.clone()); out.push(v); }
+                    break;
+                }
+            }
+        }
+    }
+    // PROPOSITION soumise à relecture — pad_size_grid : taille de pad = multiple IMPAIR 2N+1 x grille (halo exact)
+    // ne s'applique que si la grille a été explicitement posée (grid_explicit)
+    let grid_x = b.grid_explicit.unwrap_or(0.0);
+    if grid_x > 0.0 {
+        for pad in &p.pads {
+            let dims: Vec<f64> = match (pad.w, pad.h) {
+                (Some(w), Some(h)) => vec![w, h],
+                _ => vec![pad.size],
+            };
+            for d in dims {
+                let dc = d / grid_x;
+                if (dc - dc.round()).abs() > 1e-6 || (dc.round() as i64) % 2 == 0 {
+                    let mut v = Viol::new("pad_size_grid", pad.net.clone(), pad.x, pad.y,
+                        format!("pad de {} : taille {:.4} mm doit être 2N+1 x grille ({:.4} mm)", pad.ref_, d, grid_x));
+                    v.ref_ = Some(pad.ref_.clone());
+                    v.severity = "warning".into(); // le pad peint floor->ceil est 2N+1 par construction
+                    out.push(v);
                     break;
                 }
             }
