@@ -361,15 +361,19 @@ class BoardProject:
         return connect_net(self.state, net, grid_mm=grid_mm, max_attempts=max_attempts,
                            time_budget_ms=time_budget_ms)  # grid_mm=None -> board.grid_mm
 
-    def escape_fanout(self, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0):
+    def escape_fanout(self, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
+                      via_in_pad=False):
         """Étape d'escape à lancer AVANT `route_all()` : pour chaque pad de
         composant fine-pitch, pose une via au point libre le plus proche hors
         des footprints (direction radiale) et route pad -> via en direct.
         Idempotente (pads déjà dotés d'une via ignorés) ; `route_all(...)`
-        la relance de toute façon (option `escape=False` pour désactiver)."""
+        la relance de toute façon (option `escape=False` pour désactiver).
+        `via_in_pad=True` (option utilisateur) : via traversante au centre
+        des pads PTH uniquement, jamais sur les SMD."""
         from .router import escape_fanout_pass
         return escape_fanout_pass(self.state, grid_mm=grid_mm,
-                                  fine_pitch_mm=fine_pitch_mm, max_dist_mm=max_dist_mm)
+                                  fine_pitch_mm=fine_pitch_mm, max_dist_mm=max_dist_mm,
+                                  via_in_pad=via_in_pad)
 
     PLACEMENT_RULES = ("board_outline", "cutout_clearance", "component_clearance",
                        "keep_out", "npth_clearance", "max_component_distance",
@@ -415,7 +419,7 @@ class BoardProject:
 
     def route_all(self, grid_mm=None, skip_plane_nets=True, use_pathfinder=False,
                   pathfinder_iter=12, time_budget_ms=500, fanout=True, pth_multilayer=False,
-                  escape=True, retry_max_total_ms=60000, rescue_max_total_ms=60000):
+                  escape=True, via_in_pad=False, retry_max_total_ms=60000, rescue_max_total_ms=60000):
         """Route tous les nets de la netlist (sauf ceux servis par un plan).
 
         Les paires différentielles déclarées (diff_pair) sont routées via
@@ -480,7 +484,7 @@ class BoardProject:
             if fanout and escape:
                 # passe d'escape dédiée AVANT le batch : via au point libre le plus
                 # proche hors footprint pour chaque pad fine-pitch, pad -> via direct
-                n_esc = escape_fanout_pass(self.state, grid_mm=grid_mm)
+                n_esc = escape_fanout_pass(self.state, grid_mm=grid_mm, via_in_pad=via_in_pad)
                 if n_esc:
                     print(f"escape fanout : {n_esc} via(s) posée(s) avant le batch", flush=True)
             def _progress(done, total, name):

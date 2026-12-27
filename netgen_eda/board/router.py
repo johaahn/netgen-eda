@@ -167,12 +167,15 @@ def _fanout_route(state, a, b, net, grid_mm, soft, penalty, history,
     return False
 
 
-def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0):
+def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
+                      via_in_pad=False):
     """Passe d'escape dédiée AVANT le batch : pour chaque pad de composant
     fine-pitch (pitch <= fine_pitch_mm), poser une via au point libre le plus
     proche hors des footprints (direction radiale depuis le centre du composant),
     puis router pad -> via en direct sur la couche du pad. Le batch peut ensuite
-    emprunter ces segments (owner == net_id, passables pour le net)."""
+    emprunter ces segments (owner == net_id, passables pour le net).
+    `via_in_pad=True` (option utilisateur) : pose aussi une via traversante au
+    CENTRE des pads PTH (drill_mm) — jamais sur les pads SMD."""
     from .drc import _bbox
     if grid_mm is None:
         grid_mm = board_grid_mm(state.data["board"])
@@ -181,6 +184,19 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0):
     via_pad = float(rules.get("via_pad_mm", 0.5))
     plane_nets = {p["net"] for p in state.data.get("planes", {}).values()}
     placed = state.data["placement"]
+    if via_in_pad:
+        for ref, entry in placed.items():
+            for pad in _pad_positions(ref, entry):
+                if not pad.get("net") or not pad.get("drill_mm"):
+                    continue  # via-in-pad réservé aux pads traversants
+                entry_r = state.data["routing"]["nets"].setdefault(
+                    pad["net"], {"segments": [], "vias": []})
+                if any(abs(v["x"] - pad["x"]) < 1e-9 and abs(v["y"] - pad["y"]) < 1e-9
+                       for v in entry_r.get("vias", [])):
+                    continue
+                state.add_via(pad["net"], {"x": pad["x"], "y": pad["y"], "type": "through",
+                                            "drill_mm": rules["via_drill_mm"],
+                                            "pad_mm": via_pad})
     boxes = [list(_bbox(e)) for e in placed.values()]
     margin = via_pad / 2 + clearance
     made = 0
