@@ -372,7 +372,25 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                     made += 1
                     placed_via = True
             if not placed_via:
-                missing.append(f"{ref}.{pad.get('number')}")
+                # généralisation : même sans via, la piste droite de fanout sort
+                # le pad de la rangée (comme KiCad sur J15 : 0 via, pistes seules)
+                ux, uy = math.cos(base), math.sin(base)
+                d = max(pitch, 0.5)
+                best = None
+                while d <= max_dist_mm:
+                    vx = round((pad["x"] + ux * d) / grid_mm) * grid_mm
+                    vy = round((pad["y"] + uy * d) / grid_mm) * grid_mm
+                    d += 0.25
+                    if _free(vx, vy, net, own_box):
+                        best = (vx, vy)
+                if best is not None:
+                    state.add_segment(net, {"from": [pad["x"], pad["y"]],
+                                            "to": [best[0], best[1]],
+                                            "layer": pad["layer"],
+                                            "width_mm": rules["trace_width_mm"]})
+                    made += 1
+                else:
+                    missing.append(f"{ref}.{pad.get('number')}")
     missing += [f"{r}.{p.get('number')}" for (r, p) in todo
                 if (r, round(p['x'],6), round(p['y'],6), p.get('number')) in todo_set]
     if missing:

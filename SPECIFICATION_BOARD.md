@@ -105,7 +105,12 @@ routage → DRC → plans → export Gerber**, pilotable par un LLM orchestrateu
 - **Escape routing (fanout dogbone)** : étape dédiée `ng.escape_fanout()` à lancer
   **avant** `route_all()` — **bloquante** : `RuntimeError` si un pad fine-pitch
   n'obtient pas sa via d'escape (y compris si le cap 60 s coupe la passe avant).
-  `route_all()` ne la relance PAS automatiquement. `via_in_pad=True` (option
+  `route_all()` ne la relance PAS automatiquement.
+  **Règle généralisée** : tout pad d'un composant fine-pitch (pitch <= seuil)
+  reçoit une piste droite de fanout perpendiculaire à la rangée de pads, côté
+  extérieur ; la via n'est posée que si elle tient au premier point libre
+  (1-3 mm) — sinon la piste seule suffit (comme KiCad sur le SODIMM J15 :
+  196 pistes directes, 0 via à moins de 0,6 mm des pads). `via_in_pad=True` (option
   utilisateur, défaut False) : pose en plus une via traversante au centre des
   pads **PTH** (`drill_mm`) — thermique/courant, comme KiCad sur les connecteurs
   traversants ; jamais sur les pads SMD. Pour chaque pad de composant fine-pitch (pitch <= 1,0 mm),
