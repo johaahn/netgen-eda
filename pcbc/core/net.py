@@ -2,8 +2,8 @@ class Net:
     def __init__(self, name=None):
         self.name = name
         self.pins = []
-        self.current_a = None  # courant max du net (A) -> DRC trace_ampacity
-        self.voltage_v = None  # tension du net (V) -> DRC voltage_clearance
+        self.current_a = None  # max current of net (A) -> DRC trace_ampacity
+        self.voltage_v = None  # voltage of net (V) -> DRC voltage_clearance
 
 
 class PinRef:
@@ -12,7 +12,7 @@ class PinRef:
         self.io = io
         self.net = None
 
-    def set_power(self, voltage, plan="main", current_limit=None):
+    def set_power(self, voltage, plan="hand", current_limit=None):
         self.io.set_power(voltage, plan=plan, current_limit=current_limit)
 
     def __repr__(self):

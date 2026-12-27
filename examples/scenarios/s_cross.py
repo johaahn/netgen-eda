@@ -1,4 +1,4 @@
-"""Scénario : croisement de nets."""
+"""Scenario : crossing of nets."""
 import os
 import sys
 
@@ -29,7 +29,7 @@ def s_cross():
 
 
 def main():
-    scenario("croisement de nets", s_cross)
+    scenario("crossing of nets", s_cross)
 
 
 if __name__ == "__main__":

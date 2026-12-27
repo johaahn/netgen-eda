@@ -9,7 +9,7 @@ new_schematic("filtre_actif_ada4004")
 J1 = BNC(role="input")
 J2 = BNC(role="output")
 J3 = Alim2P()
-J3.pin1.set_power(5.0, plan="main")
+J3.pin1.set_power(5.0, plan="hand")
 J3.pin2.set_power(0.0)
 
 U1 = ADA4004_2()

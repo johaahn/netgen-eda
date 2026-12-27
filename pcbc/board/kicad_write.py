@@ -1,23 +1,23 @@
-"""Écriture de librairies compatibles KiCad (ouvrables dans KiCad 8) :
+"""Writing of librarys compatibles KiCad (ouvrables in KiCad 8) :
 
 - `ng.lib("mylib")` : `ComponentLib` Python -> `lib.add(...)` -> `lib.save(...)`
-  produit un `.kicad_sym` (format KiCad 8 complet : version/generator, unité
-  graphique, propriétés Reference/Footprint, broches avec at/length/name/number)
-  et éventuellement un dossier `*.pretty` de `.kicad_mod` pour les empreintes
-  construites avec `ng.footprint(...)`.
-- Round-trip garanti avec le lecteur : `kcadlib(path).get(name)` relit le
-  fichier écrit (mêmes broches, préfixe, footprint).
+  product a `.kicad_sym` (format KiCad 8 complet : version/generator, unit
+  graphique, propertys Reference/Footprint, pins with at/length/name/number)
+  and possibly a folder `*.pretty` of `.kicad_mod` for the footprints
+  construites with `ng.footprint(...)`.
+- Round-trip garanti with the lecteur : `kcadlib(path).get(name)` relit the
+  file Written (same pins, prefix, footprint).
 """
 
 import os
 
 from .footprint import Footprint
 
-# IOType pcbc -> type électrique KiCad
+# IOType pcbc -> type electrical KiCad
 _ELEC_MAP = {
     "passive": "passive",
     "entree": "input",
-    "sortie": "output",
+    "output": "output",
     "input": "input",
     "output": "output",
     "power": "power_in",
@@ -45,7 +45,7 @@ def _pin_line(number, name, elec, x, y, angle):
 
 
 def symbol_to_kicad_sym(sym):
-    """Un symbole -> texte s-expr d'un (symbol ...) KiCad 8 complet."""
+    """A symbole -> text s-expr of a (symbol ...) KiCad 8 complet."""
     name = sym["name"]
     w = sym.get("symbol_w_mm", 5.08)
     h = sym.get("symbol_h_mm", 5.08)
@@ -93,7 +93,7 @@ def symbol_to_kicad_sym(sym):
 
 
 def write_kicad_sym(symbols, path):
-    """Écrit une librairie de symboles .kicad_sym complète (KiCad 8)."""
+    """Written a library of symboles .kicad_sym complete (KiCad 8)."""
     body = "\n".join(symbol_to_kicad_sym(s) for s in symbols)
     content = (
         "(kicad_symbol_lib\n"
@@ -109,7 +109,7 @@ def write_kicad_sym(symbols, path):
 
 
 def footprint_to_kicad_mod(fp, name):
-    """Un Footprint (builder §21) -> texte .kicad_mod (KiCad 8)."""
+    """A Footprint (builder §21) -> text .kicad_mod (KiCad 8)."""
     w, h = fp.w_mm, fp.h_mm
     m = 0.25  # marge courtyard
     lines = [
@@ -156,7 +156,7 @@ def write_kicad_mod(fp, name, path):
 
 
 class ComponentLib:
-    """Librairie de composants créée en Python, exportable en .kicad_sym (+ .pretty).
+    """Library of components created in Python, exportable in .kicad_sym (+ .pretty).
 
         lib = ng.lib("mylib")
         lib.add("Resistor0603", ref="R", value="Resistor",
@@ -173,9 +173,9 @@ class ComponentLib:
 
     def add(self, name, ref=None, pins=(), footprint=None, fp=None, value=None,
             datasheet=None, description=None, **props):
-        """Ajoute un composant. `pins` = [(numéro, nom, type_elec), ...].
-        `fp` = objet Footprint (§21) : écrit aussi un .kicad_mod dans pretty_dir
-        et renseigne la propriété Footprint "<lib>:<name>"."""
+        """Ajoute a component. `pins` = [(number, nom, type_elec), ...].
+        `fp` = object Footprint (§21) : Written also a .kicad_mod in pretty_dir
+        and renseigne the property Footprint "<lib>:<name>"."""
         sym = {
             "name": name,
             "ref": ref or name[0].upper(),
@@ -194,8 +194,8 @@ class ComponentLib:
         return sym
 
     def save(self, sym_path, pretty_dir=None):
-        """Écrit le .kicad_sym ; si `pretty_dir`, écrit aussi les .kicad_mod
-        des symboles ayant un `fp` (dossier <lib>.pretty). Retourne les chemins."""
+        """Written the .kicad_sym ; if `pretty_dir`, Written also the .kicad_mod
+        of symboles ayant a `fp` (folder <lib>.pretty). Returns the paths."""
         write_kicad_sym(self.symbols, sym_path)
         written = [sym_path]
         if pretty_dir is not None:
@@ -210,5 +210,5 @@ class ComponentLib:
 
 
 def lib(name):
-    """Crée une librairie de composants Python exportable KiCad : `ng.lib(...)`."""
+    """Creates a library of components Python exportable KiCad : `ng.lib(...)`."""
     return ComponentLib(name)

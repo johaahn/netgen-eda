@@ -139,22 +139,22 @@ class Schematic:
         for c in mounted:
             for p in c.pins:
                 if p.io.type != IOType.NC and p.net is None:
-                    errors.append(f"{c.designator}.{p.io.name} non connectée")
+                    errors.append(f"{c.designator}.{p.io.name} no connected")
 
         for group in self._drc_groups(mounted):
             pins = [p for n in group for p in n.pins]
             outputs = [p for p in pins if p.io.type == IOType.OUTPUT]
             if len(outputs) > 1:
                 names = ", ".join(str(p) for p in outputs)
-                errors.append(f"conflit de sorties sur le net {group[0].name or 'N$'}: {names}")
+                errors.append(f"conflit of outputs on the net {group[0].name or 'N$'}: {names}")
             volts = {p.io.voltage for p in pins if p.io.type == IOType.POWER and p.io.voltage is not None}
             if len(volts) > 1:
                 errors.append(
-                    f"tensions incompatibles sur le net {group[0].name}: {sorted(volts)} V"
+                    f"voltages incompatibles on the net {group[0].name}: {sorted(volts)} V"
                 )
             plans = {p.io.plan for p in pins if p.io.plan is not None}
             if len(plans) > 1:
-                warnings.append(f"net {group[0].name} relie les plans {sorted(plans)}")
+                warnings.append(f"net {group[0].name} connects the plans {sorted(plans)}")
 
         for n in self.nets:
             if n.name is not None and len(n.pins) == 1:
@@ -167,7 +167,7 @@ class Schematic:
                 volts = [self._net_voltage(n) for n in nets]
                 if len(volts) == 2 and None not in volts and vr < abs(volts[0] - volts[1]):
                     errors.append(
-                        f"{c.designator} (vrating={c.vrating}) entre {volts[0]}V et {volts[1]}V"
+                        f"{c.designator} (vrating={c.vrating}) between {volts[0]}V and {volts[1]}V"
                     )
 
         for n in self.nets:
@@ -184,7 +184,7 @@ class Schematic:
                     load += c.current_ma_max or 0
             if limit is not None and load > limit:
                 errors.append(
-                    f"net {n.name}: consommation max {load} mA > limite {limit} mA de {sources[0]}"
+                    f"net {n.name}: consommation max {load} my > limit {limit} my of {sources[0]}"
                 )
         return errors, warnings
 
@@ -193,7 +193,7 @@ class Schematic:
             return
         errors, warnings = self.check()
         for w in warnings:
-            print(f"Avertissement: {w}")
+            print(f"Warning: {w}")
         if errors:
             raise DRCError("\n".join(f"DRCError: {e}" for e in errors))
 
@@ -334,13 +334,13 @@ class Schematic:
         return rails
 
     def display_power(self):
-        print(f"Analyse de consommation — schéma '{self.name}'")
+        print(f"Analyse of consommation — schematic '{self.name}'")
         for r in self.power_analysis():
             print(
                 f"rail {r['voltage']}V (net {r['net']}), source {r['source']}, "
-                f"limite {r['limit']} mA, plan '{r['plan']}'"
+                f"limit {r['limit']} my, plan '{r['plan']}'"
             )
             for des, typ, mx in r["loads"]:
-                print(f"  {des}   typ {typ or 0} mA   max {mx or 0} mA")
+                print(f"  {des}   typ {typ or 0} my   max {mx or 0} my")
             ok = "OK" if r["limit"] is None or r["total_max"] <= r["limit"] else "DEPASSEMENT"
-            print(f"  total max {r['total_max']} mA / {r['limit']} mA  {ok}")
+            print(f"  total max {r['total_max']} my / {r['limit']} my  {ok}")

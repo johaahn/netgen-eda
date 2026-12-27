@@ -1,30 +1,30 @@
-"""Carte de base Jetson Nano — fidélité au dépôt antmicro/jetson-nano-baseboard (rev 1.6.3, KiCad).
+"""Board of base Jetson Nano — fidelity at deposit antmicro/jetson-nano-baseboard (rev 1.6.3, KiCad).
 
-Références réelles extraites des feuilles .kicad_sch upstream (Supply, SoM, CSI,
-Display, ID Serial, Interfaces, USB-debug) : connecteur SO-DIMM TE 2309413-1 pour
+References real extraites of leafs .kicad_sch upstream (Supply, SoM, CSI,
+Display, ID Serial, Interfaces, USB-debug) : connector SO-DIMM TE 2309413-1 for
 SoM Jetson Nano/Xavier NX/TX2 NX, HDMI micro Molex 467651001, mini-DP TE 2129320-3,
-2x FFC 50P Würth 68715014x22 (4 caméras CSI-2), RJ45 Bel SI-51005-F, M.2 key M
+2x FFC 50P Würth 68715014x22 (4 cameras CSI-2), RJ45 Bel IF-51005-F, M.2 key M
 Amphenol MDT580M01001 (PCIe x4), 2x micro-USB Molex 473460001, USB-C Würth
 632723300011, 2x JST SH 1x4 (UART), mux I2C PCA9547, CAN MAX3051EKA, FT232R,
 alim 6-36 V (buck 5 V LM62440, buck 3,3 V LM3671 x2, LDO 1,8 V TPS7A0518, load
-switch SIC477, séquenceur NCP380), EEPROM AT24CS01, pile RTC MS621FE, fusibles
+switch SIC477, sequencer NCP380), EEPROM AT24CS01, stack RTC MS621FE, fusibles
 1,25 A, ESD USB (TPD8S009/PESD2USB5UV), perles BLM18SG, Tag-Connect TC2030,
-entretoise 3,7 mm. Contour 100x55 mm, 8 couches cuivre (F.Cu, In1-In6.Cu, B.Cu,
-FR4 0,186 mm, cuivre 35 um — stackup identique au .kicad_pcb amont).
+entretoise 3,7 mm. Outline 100x55 mm, 8 layers copper (F.Cu, In1-In6.Cu, B.Cu,
+FR4 0,186 mm, copper 35 um — stackup identique at .kicad_pcb amont).
 
-Nets modélisés : rails VIN/5V0_SYS/3V3_SYS/1V8_SYS, USB (OTG/USB1/USBSS + CC),
-UART1, CAN, ENET (4 paires), PCIe x4 + refclk + control, CSI A..G (clk + 2 lanes),
-I2C (caméras + générique + EEPROM), TMDS HDMI + EDP/mini-DP lanes, HPD/CEC,
-power control (PWR_EN, PWR_GOOD, RESET, etc.) — liste issue des labels upstream.
+Nets modeled : rails VIN/5V0_SYS/3V3_SYS/1V8_SYS, USB (OTG/USB1/USBSS + CC),
+UART1, CAN, ENET (4 pairs), PCIe x4 + refclk + control, CSI A..G (clk + 2 lanes),
+I2C (cameras + generic + EEPROM), TMDS HDMI + EDP/mini-DP lanes, HPD/CEC,
+power control (PWR_EN, PWR_GOOD, RESET, etc.) — list issue of labels upstream.
 
-Schéma -> netlist -> placement. Routage EN STANDBY (autre PR sur le routeur).
+Schematic -> netlist -> placement. Routing IN STANDBY (other PR on the router).
 
-Licence : ce fichier est une réécriture fonctionnelle du projet original
-antmicro/jetson-nano-baseboard, distribué sous Apache License 2.0 :
+License : this file is a rewrite fonctionnelle of project original
+antmicro/jetson-nano-baseboard, distributed under Apache License 2.0 :
 https://github.com/antmicro/jetson-nano-baseboard (LICENSE :
-https://github.com/antmicro/jetson-nano-baseboard/blob/main/LICENSE).
+https://github.com/antmicro/jetson-nano-baseboard/blob/hand/LICENSE).
 
-Lancer depuis examples/ :  PYTHONPATH=.. python jetson_nano_baseboard.py
+Run from examples/ :  PYTHONPATH=.. python jetson_nano_baseboard.py
 """
 
 import os
@@ -41,7 +41,7 @@ from userlib.parts import Capacitor0603_100n, Resistor0603_10k
 from jetson_upstream_layout import UPSTREAM_FPS, UPSTREAM_POS
 
 
-# ---------- Connecteurs (MPN réels upstream) ----------
+# ---------- Connectors (MPN real upstream) ----------
 
 class SODIMM_260P(Component):
     """Socket SO-DIMM 260P Jetson Nano — TE 2309413-1 (Bus_DDR4_SODIMM_CUSTOM)."""
@@ -154,7 +154,7 @@ class RJ45_Bel(Component):
                  IO("TRD3_P", IOType.PASSIVE, number="7"), IO("TRD3_N", IOType.PASSIVE, number="8"),
                  IO("LED0", IOType.PASSIVE, number="9"), IO("LED1", IOType.PASSIVE, number="10"),
                  IO("GND", IOType.GROUND, number="11")],
-            value="RJ45 Bel SI-51005-F", footprint="RJ45_Bel_SI-51005-F", mpns=["SI-51005-F"])
+            value="RJ45 Bel IF-51005-F", footprint="RJ45_Bel_SI-51005-F", mpns=["IF-51005-F"])
 
 
 class M2_KeyM(Component):
@@ -219,10 +219,10 @@ class JST_SH_1x4(Component):
             mpns=["SM04B-SRSS-TB(LF)(SN)"])
 
 
-# ---------- Circuits intégrés (MPN réels upstream) ----------
+# ---------- Circuits integrated (MPN real upstream) ----------
 
 class PCA9547(Component):
-    """Mux I2C 4 canaux pour les caméras (feuille CSI)."""
+    """Mux I2C 4 canaux for the cameras (leaf CSI)."""
     ref_prefix = "U"
 
     def __init__(self):
@@ -236,7 +236,7 @@ class PCA9547(Component):
 
 
 class MAX3051(Component):
-    """Émetteur-récepteur CAN (feuille Interfaces)."""
+    """Transmitter-receiver CAN (leaf Interfaces)."""
     ref_prefix = "U"
 
     def __init__(self):
@@ -249,7 +249,7 @@ class MAX3051(Component):
 
 
 class FT232R(Component):
-    """USB-UART debug (feuille USB-debug)."""
+    """USB-UART debug (leaf USB-debug)."""
     ref_prefix = "U"
 
     def __init__(self):
@@ -261,65 +261,65 @@ class FT232R(Component):
 
 
 class LM62440(Component):
-    """Buck 5 V (feuille Supply)."""
+    """Buck 5 V (leaf Supply)."""
     ref_prefix = "U"
 
     def __init__(self):
         super().__init__(
-            ios=[IO("VIN", IOType.POWER, number="1"), IO("EN", IOType.PASSIVE, number="2"),
+            ios=[IO("VIN", IOType.POWER, number="1"), IO("IN", IOType.PASSIVE, number="2"),
                  IO("SW", IOType.PASSIVE, number="3"), IO("FB", IOType.PASSIVE, number="4"),
                  IO("PG", IOType.PASSIVE, number="5"), IO("GND", IOType.GROUND, number="6")],
             value="LM62440-Q1 buck 5V", footprint="VQFN-HR-14", mpns=["LMQ62440BPPQRJRRQ1"])
 
 
 class LM3671(Component):
-    """Buck 3,3 V (feuille Supply, x2 upstream)."""
+    """Buck 3,3 V (leaf Supply, x2 upstream)."""
     ref_prefix = "U"
 
     def __init__(self, n):
         super().__init__(
             ios=[IO("VIN", IOType.POWER, number="1"), IO("SW", IOType.PASSIVE, number="2"),
                  IO("FB", IOType.PASSIVE, number="3"), IO("GND", IOType.GROUND, number="4"),
-                 IO("EN", IOType.PASSIVE, number="5")],
+                 IO("IN", IOType.PASSIVE, number="5")],
             value=f"LM3671MF-3.3 #{n}", footprint="SOT-23-5", mpns=["LM3671MF-3.3/NOPB"])
 
 
 class TPS7A0518(Component):
-    """LDO 1,8 V (feuille USB-debug)."""
+    """LDO 1,8 V (leaf USB-debug)."""
     ref_prefix = "U"
 
     def __init__(self):
         super().__init__(
             ios=[IO("VIN", IOType.POWER, number="1"), IO("GND", IOType.GROUND, number="2"),
-                 IO("EN", IOType.PASSIVE, number="3"), IO("VOUT", IOType.POWER, number="5")],
+                 IO("IN", IOType.PASSIVE, number="3"), IO("VOUT", IOType.POWER, number="5")],
             value="TPS7A0518PDBVT", footprint="SOT-23-5", mpns=["TPS7A0518PDBVT"])
 
 
 class SIC477(Component):
-    """Load switch 5 V (feuille Supply)."""
+    """Load switch 5 V (leaf Supply)."""
     ref_prefix = "U"
 
     def __init__(self):
         super().__init__(
             ios=[IO("VIN", IOType.POWER, number="1"), IO("VOUT", IOType.POWER, number="2"),
-                 IO("EN", IOType.NC, number="3"), IO("GND", IOType.GROUND, number="4")],
+                 IO("IN", IOType.NC, number="3"), IO("GND", IOType.GROUND, number="4")],
             value="SIC477ED-T1-GE3", footprint="SIC47XED-T1-GE3", mpns=["SIC477ED-T1-GE3"])
 
 
 class NCP380(Component):
-    """Power-good / séquence (feuille USB-debug, x2 upstream)."""
+    """Power-good / sequence (leaf USB-debug, x2 upstream)."""
     ref_prefix = "U"
 
     def __init__(self, n):
         super().__init__(
             ios=[IO("VIN", IOType.POWER, number="1"), IO("GND", IOType.GROUND, number="2"),
-                 IO("EN", IOType.NC, number="3"), IO("PG", IOType.NC, number="4"),
+                 IO("IN", IOType.NC, number="3"), IO("PG", IOType.NC, number="4"),
                  IO("RST", IOType.NC, number="5"), IO("CT", IOType.NC, number="6")],
             value=f"NCP380LSNAJAAT1G #{n}", footprint="SOT-23-6", mpns=["NCP380LSNAJAAT1G"])
 
 
 class AT24CS01(Component):
-    """EEPROM ID/SN (feuille ID Serial)."""
+    """EEPROM ID/SN (leaf ID Serial)."""
     ref_prefix = "U"
 
     def __init__(self):
@@ -336,7 +336,7 @@ class RTC_Battery(Component):
     def __init__(self):
         super().__init__(
             ios=[IO("VBAT", IOType.POWER, number="1"), IO("GND", IOType.GROUND, number="2")],
-            value="Porte-pile RTC MS621FE", footprint="MS621FE-FL11E", mpns=["MS621FE-FL11E"])
+            value="Porte-stack RTC MS621FE", footprint="MS621FE-FL11E", mpns=["MS621FE-FL11E"])
 
 
 class Fuse_1A25(Component):
@@ -349,7 +349,7 @@ class Fuse_1A25(Component):
 
 
 class TPD8S009(Component):
-    """ESD USB 8 canaux (feuilles Display/USB-debug)."""
+    """ESD USB 8 canaux (leafs Display/USB-debug)."""
     ref_prefix = "U"
 
     def __init__(self):
@@ -360,7 +360,7 @@ class TPD8S009(Component):
 
 
 class BLM18SG(Component):
-    """Perle ferrite 120R (feuilles Display/USB-debug)."""
+    """Perle ferrite 120R (leafs Display/USB-debug)."""
     ref_prefix = "L"
 
     def __init__(self):
@@ -379,7 +379,7 @@ class LED_G(Component):
 
 
 class BSS138(Component):
-    """MOSFET N canal (level shifters / power, feuilles CSI/Display/SoM/USB)."""
+    """MOSFET N canal (level shifters / power, leafs CSI/Display/SoM/USB)."""
     ref_prefix = "T"
 
     def __init__(self, n):
@@ -408,7 +408,7 @@ class Spacer(Component):
             value="Entretoise 3,7mm H4mm", footprint="Spacer_Drill3.7mm_H4mm", mpns=["9774040151R"])
 
 
-# ---------- 1. Schéma ----------
+# ---------- 1. Schematic ----------
 sch = new_schematic("jetson_nano_baseboard")
 
 # rails (noms upstream)
@@ -419,7 +419,7 @@ v1v8 = sch.net("1V8_SYS")
 gnd = sch.net("GND")
 egn = sch.net("EGND")
 
-# contrôle alim
+# check alim
 pwr_en = sch.net("PWR_EN")
 pwr_good = sch.net("PWR_GOOD")
 reset = sch.net("~RESET")
@@ -439,18 +439,18 @@ canh, canl = sch.net("CANH"), sch.net("CANL")
 # Ethernet
 enet = {f"TRD{i}_{s}": sch.net(f"ENET_TRD{i}_{s}") for i in range(4) for s in ("P", "N")}
 enet_led0, enet_led1 = sch.net("ENET_LED0"), sch.net("ENET_LED1")
-# PCIe x4 vers M.2
+# PCIe x4 towards M.2
 pcie_clk = {s: sch.net(f"PCIE0_CLK_{s}") for s in ("P", "N")}
 pcie = {f"{d}{i}_{s}": sch.net(f"PCIE0_{d}{i}_{s}") for d in ("RX", "TX") for i in range(4) for s in ("P", "N")}
 pex_rst, pex_clkreq, m2_alert = sch.net("PEX_L0_RST_N"), sch.net("PEX_L0_CLKREQ_N"), sch.net("M2_ALERT")
-# vidéo
+# video
 tmds = {f"D{i}_{s}": sch.net(f"TMDS_D{i}_{s}") for i in range(3) for s in ("P", "N")}
 tmds_clk = {s: sch.net(f"TMDS_CLK_{s}") for s in ("P", "N")}
 tmds_hpd, tmds_cec = sch.net("TMDS_HPD"), sch.net("TMDS_CEC")
 tmds_scl, tmds_sda = sch.net("TMDS_SCL"), sch.net("TMDS_SDA")
 ml = {f"LANE{i}_{s}": sch.net(f"ML_C_LANE{i}_{s}") for i in range(4) for s in ("P", "N")}
 dp_hpd, dp_cec = sch.net("DP_HPD"), sch.net("DP_CEC")
-# CSI (2 FFC 50P, bus A et B upstream; on modélise A et B + I2C caméra)
+# CSI (2 FFC 50P, bus A and B upstream; on models A and B + I2C camera)
 csi_a = {f"CLK_{s}": sch.net(f"CSI_A_CLK_{s}") for s in ("P", "N")}
 csi_a.update({f"D{i}_{s}": sch.net(f"CSI_A_D{i}_{s}") for i in range(2) for s in ("P", "N")})
 csi_b = {f"CLK_{s}": sch.net(f"CSI_B_CLK_{s}") for s in ("P", "N")}
@@ -459,10 +459,10 @@ cam_i2c_sda, cam_i2c_scl = sch.net("CAM_I2C_SDA"), sch.net("CAM_I2C_SCL")
 cam0_sda, cam0_scl = sch.net("CAM0_SDA"), sch.net("CAM0_SCL")
 cam1_sda, cam1_scl = sch.net("CAM1_SDA"), sch.net("CAM1_SCL")
 i2c_mux_rst = sch.net("I2C_MUX_RESET")
-# I2C générique + EEPROM
+# I2C generic + EEPROM
 i2c1_sda, i2c1_scl = sch.net("I2C1_SDA"), sch.net("I2C1_SCL")
 gen0_sda, gen0_scl = sch.net("GEN0_SDA"), sch.net("GEN0_SCL")
-# divers
+# various
 usr_button, usr_led = sch.net("USR_BUTTON"), sch.net("USR_LED")
 fan_pwm, fan_tach = sch.net("FAN_PWM"), sch.net("FAN_TACH")
 vdd_mod, pmic_bbat = sch.net("VDD_MOD"), sch.net("PMIC_BBAT")
@@ -662,7 +662,7 @@ for s in ("P", "N"):
     setattr(J11, f"TX6_{s}", usbss_tx6_p if s == "P" else usbss_tx6_n)
 J11.GND = gnd
 
-# --- Supply : 6-36V -> 5V buck -> 3V3 buck x2 + 1V8 LDO + load switch + séquence ---
+# --- Supply : 6-36V -> 5V buck -> 3V3 buck x2 + 1V8 LDO + load switch + sequence ---
 F4 = Fuse_1A25()
 F4.IN = vin
 F4.OUT = sch.net("VIN_PROT")
@@ -726,7 +726,7 @@ B1 = RTC_Battery()
 B1.VBAT = pmic_bbat
 B1.GND = gnd
 
-# --- passifs / divers ---
+# --- passifs / various ---
 SP7 = Spacer()
 SP7.PAD = gnd
 D10 = TPD8S009()
@@ -760,15 +760,15 @@ C3.pin2 = gnd
 
 write_netlist("jetson_nano_baseboard.net")
 
-# Rails d'alim declares comme plans (set_power) : plane_strategy("8L") en fera
-# des plans cuivre (GND sur L2/L7, rails sur L4/L5) -> servis par les plans,
-# pas routes en pistes.
-for _n, _v, _plan in ((gnd, 0.0, "main"), (v1v8, 1.8, "1V8"), (v3v3, 3.3, "3V3"),
+# Rails of alim declares like plans (set_power) : plane_strategy("8L") in fera
+# of plans copper (GND on L2/L7, rails on L4/L5) -> servis by the plans,
+# not routes in traces.
+for _n, _v, _plan in ((gnd, 0.0, "hand"), (v1v8, 1.8, "1V8"), (v3v3, 3.3, "3V3"),
                       (v5, 5.0, "5V0"), (vin, 19.0, "VIN")):
     _n.pins[0].set_power(_v, plan=_plan)
 
-# ---------- 2. Carte : contour 100x55 mm, 8 couches comme l'amont ----------
-# départ propre : on ne recharge pas un état de run précédent
+# ---------- 2. Board : outline 100x55 mm, 8 layers like the amont ----------
+# start propre : on not recharge not a state of run previous
 _board_json = "jetson_nano_baseboard.json"
 if os.path.exists(_board_json):
     os.remove(_board_json)
@@ -781,11 +781,11 @@ ng.net_options(gnd, plane="GND", layer="bottom")
 for _x, _y in ((4, 4), (96, 4), (4, 51), (96, 51)):
     ng.add_npth(_x, _y, diameter_mm=3.7)   # entretoises SP7 (3,7 mm upstream)
 
-# ---------- 3. Placement (routage EN STANDBY, autre PR sur le routeur) ----------
+# ---------- 3. Placement (routing IN STANDBY, other PR on the router) ----------
 
-# ---------- 3b. Placement : LAYOUT = "upstream" (defaut) ou "auto" ----------
-# upstream : positions/empreintes reelles du .kicad_pcb amont
-# auto     : connecteurs en bord (preplace_edge) + auto_place pour le reste
+# ---------- 3b. Placement : LAYOUT = "upstream" (defaut) or "auto" ----------
+# upstream : positions/footprints reelles of .kicad_pcb amont
+# auto     : connectors in edge (preplace_edge) + auto_place for the remains
 LAYOUT = os.environ.get("LAYOUT", "upstream")
 if LAYOUT == "auto":
     _edge = {"J15": (50, 6), "J1": (99, 45), "J2": (99, 30), "J3": (99, 18),
@@ -799,25 +799,25 @@ else:
         if _v in UPSTREAM_POS and not _v.startswith("_"):
             _x, _y, _r, _l = UPSTREAM_POS[_v]
             ng.place(globals()[_v], _x, _y, rot=_r, layer=_l, footprint=UPSTREAM_FPS[_v],
-                     on_edge=(_v != "J8"))  # connecteurs de bord (sauf M.2 interne)
+                     on_edge=(_v != "J8"))  # connectors of edge (except M.2 interne)
 print("Placement:", LAYOUT)
 
-# ---------- 4. Routage : EN STANDBY ----------
-# Placement : connecteurs verrouillés en bord de carte, le reste en auto_place
-# (0 erreur de placement DRC). Le routage A* actuel route ~40 nets mais bloque
-# sur ~76 (SODIMM 260 broches, carte 100x55 dense) : standby tant que le routeur
-# n'aura pas de gestion de paires différentielles / escape routing sous le SoM.
-# Bilan avec placement + empreintes REELS extraits du .kicad_pcb amont
-# (jetson_upstream_layout.py, grille carte 0.001 mm, 8 couches, fanout actif) :
-# 122/122 nets routes en routage net par net (grid 0.25).
-# Variante "connecteurs en preplace_edge (magnetique) + auto_place" avec les
-# memes empreintes reelles : 115/122 en pistes, les 7 restantes sont les rails
-# d'alim (GND/3V3_SYS/5V0_SYS/VIN_PROT/PWR_EN/3V3_EN) servis par les plans.
-# Le standby n'est conserve que le temps de brancher route_all + DRC de
-# placement (les connecteurs en porte-a-faux declenchent board_outline, plus
-# strict que KiCad ; auto_place exige une grille >= 0.05, 0.001 -> OOM Rust).
-# paires différentielles haut débit : déclarées -> routées EN PREMIER, par paire,
-# avec length matching (trombone) et DRC de skew
+# ---------- 4. Routing : IN STANDBY ----------
+# Placement : connectors locked in edge of board, the remains in auto_place
+# (0 error of placement DRC). Routing A* actuel route ~40 nets goal bloque
+# on ~76 (SODIMM 260 pins, board 100x55 dense) : standby while the router
+# not aura not of gestion of differential pairs / escape routing under the SoM.
+# Bilan with placement + footprints REELS extraits of .kicad_pcb amont
+# (jetson_upstream_layout.py, grille board 0.001 mm, 8 layers, fanout actif) :
+# 122/122 nets routes in routing net by net (grid 0.25).
+# Variante "connectors in preplace_edge (magnetique) + auto_place" with the
+# memes footprints reelles : 115/122 in traces, the 7 restantes are the rails
+# of alim (GND/3V3_SYS/5V0_SYS/VIN_PROT/PWR_EN/3V3_EN) servis by the plans.
+# The standby not is conserve that the time of brancher route_all + DRC of
+# placement (the connectors in porte-a-false declenchent board_outline, more
+# strict that KiCad ; auto_place exige a grille >= 0.05, 0.001 -> OOM Rust).
+# differential pairs haut throughput : declared -> routed IN PREMIER, by pair,
+# with length matching (trombone) and DRC of skew
 ng.diff_pair("PCIE0_CLK", pcie_clk["P"], pcie_clk["N"])
 for _d in ("RX", "TX"):
     for _i in range(4):
@@ -840,7 +840,7 @@ ng.route_all(grid_mm=0.25)
 _viol = [v for v in ng.check() if v.severity == "error"]
 for v in _viol[:10]:
     print("DRC:", v.rule, v.message[:100])
-print(f"Routage effectué : {len(_viol)} erreur(s) DRC")
+print(f"Routing performed : {len(_viol)} error(s) DRC")
 
 # ---------- 5. Export ----------
-print("OK: netlist + routage générés")
+print("OK: netlist + routing generated")

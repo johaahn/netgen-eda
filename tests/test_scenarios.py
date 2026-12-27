@@ -1,6 +1,6 @@
-"""Tests unitaires des scénarios de routage un-par-fichier (examples/scenarios/) :
-chaque fichier est exécutable seul via le runner pcbc, et l'agrégateur
-examples/routing_scenarios_demo.py les rejoue tous."""
+"""Tests unitaires of scenarios of routing a-by-file (examples/scenarios/) :
+each file is executable seul via the runner pcbc, and the aggregator
+examples/routing_scenarios_demo.py the rejoue all."""
 
 import os
 import shutil
@@ -54,7 +54,7 @@ class TestScenarioFiles(unittest.TestCase):
                 cwd=d, env=env, capture_output=True, text=True, timeout=180,
             )
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
-            self.assertIn("OK: tous les scénarios e2e passent", r.stdout)
+            self.assertIn("OK: all e2e scenarios pass", r.stdout)
             self.assertEqual(r.stdout.count("OK  "), len(SCENARIO_FILES))
 
 

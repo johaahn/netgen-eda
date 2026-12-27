@@ -1,4 +1,4 @@
-"""Scénario : PCB en S 4L."""
+"""Scenario : S-shaped PCB 4L."""
 import os
 import sys
 
@@ -24,7 +24,7 @@ def s_s_board():
 
 
 def main():
-    scenario("PCB en S 4L", s_s_board)
+    scenario("S-shaped PCB 4L", s_s_board)
 
 
 if __name__ == "__main__":

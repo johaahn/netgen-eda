@@ -1,10 +1,10 @@
-"""Placement et empreintes extraits du hackrf-one.kicad_pcb amont
-(greatscottgadgets/hackrf, licence GPL-2.0 :
+"""Placement and footprints extraits of hackrf-one.kicad_pcb amont
+(greatscottgadgets/hackrf, license GPL-2.0 :
 https://github.com/greatscottgadgets/hackrf).
-Carte 120 x 75 mm, 4 couches cuivre (F.Cu, In1, In2, B.Cu).
-Coordonnees normalisees (origine 60,100 ; Y inverse).
-Rotations snappees au multiple de 90 deg le plus proche (135 -> 90, -45 -> 0)
-pour garder les pads sur la grille de routage.
+Board 120 x 75 mm, 4 layers copper (F.Cu, In1, In2, B.Cu).
+Coordonnees normalisees (origin 60,100 ; Y inverse).
+Rotations snappees at multiple of 90 deg the more close (135 -> 90, -45 -> 0)
+for keep pads on the grid of routing.
 """
 
 HACKRF_FPS = {

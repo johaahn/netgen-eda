@@ -1,129 +1,129 @@
 # AGENTS.md — PCBC
 
-Règles de travail pour toute conception de schéma avec cette librairie (spec : `SPECIFICATION.md`).
+Working rules for any schematic design with this library (spec: `SPECIFICATION.md`).
 
 
 ╔══════════════════════════════════════════════════════════════╗
-║  RÈGLE D'OR — LA GRILLE S'ALIGNE SUR LE PAS MIN DES PADS    ║
+║  GOLDEN RULE — THE GRID ALIGNS WITH THE MIN PAD PITCH        ║
 ║                                                              ║
-║  grid_routage = diviseur de la grille des pads               ║
-║                 ET ≤ pitch_min(composants) / 2                 ║
-║  pitch = distance centre-à-centre min entre pads d'une       ║
-║  même empreinte.                                              ║
+║  routing_grid = divisor of the pad grid                      ║
+║                AND ≤ pitch_min(components) / 2               ║
+║  pitch = min center-to-center distance between pads of a     ║
+║  same footprint.                                             ║
 ║                                                              ║
-║  • rotations = multiples de 90° uniquement                   ║
-║  • pads sur la grille : NO-GO si hors grille (DRC error)      ║
-║  • composant au pas incompatible → REMPLACÉ, pads jamais     ║
-║    modifiés (fixés par l'empreinte)                           ║
-║  • on ne change JAMAIS la grille à la main                    ║
+║  • rotations = multiples of 90° only                         ║
+║  • pads on the grid: NO-GO if off grid (DRC error)           ║
+║  • component with incompatible pitch → REPLACED, pads never  ║
+║    modified (fixed by the footprint)                         ║
+║  • NEVER change the grid by hand                             ║
 ╚══════════════════════════════════════════════════════════════╝
 
-## 0. RÈGLE D'OR — Grille = pas minimum des composants
+## 0. GOLDEN RULE — Grid = min component pitch
 
-> **La grille de routage s'aligne sur le pas (pitch) minimum des pads des composants
-> de la carte : `grid_mm <= pitch_min / 2` (idéalement un diviseur commun de tous les
-> pas). Les rotations sont des multiples de 90° uniquement, donc les pads tombent
-> exactement sur la grille (vérifié par le check DRC `pad_grid_alignment`).
+> **The routing grid aligns with the minimum pad pitch of the board's
+> components: `grid_mm <= pitch_min / 2` (ideally a common divisor of all
+> pitches). Rotations are multiples of 90° only, so pads land
+> exactly on the grid (checked by the DRC rule `pad_grid_alignment`).
 >
-> **FORMULE EN GROS : `grid = PGCD(pitches_pads, clearance_mm, trace_width_mm)`**
-> Diviseur commun de tout. La grille doit rendre **clearance et largeur de piste
-> entiers en pixels**, sinon le halo des pads est arrondi et la DRC géométrique
-> exacte (pad↔piste) trouve des near-miss < clearance. On ne divise par 2 que SI
-> NÉCESSAIRE (ça reste un multiple). Ex. usb_arm : PGCD(0.1524, 0.254) = 0.0254 mm
-> (clearance = 6 px, trace = 10 px). Plafond : si la grille calculée dépasse
-> ~64 M de cellules, on la double (multiple).**
+> **BIG FORMULA: `grid = GCD(pad_pitches, clearance_mm, trace_width_mm)`**
+> Common divisor of all. The grid must make **clearance and trace width
+> integer numbers of pixels**, otherwise the pad halo is rounded and the geometric DRC
+> exacte (pad↔trace) trouve of near-miss < clearance. On not divise by 2 that IF
+> NECESSARY (it remains a multiple). Ex. usb_arm : GCD(0.1524, 0.254) = 0.0254 mm
+> (clearance = 6 px, trace = 10 px). Cap : if the grid COMPUTED exceeds
+> ~64 M of cellules, on the double (multiple).**
 >
-> Conséquence : un composant dont le pas n'est pas un multiple de la grille commune
-> est **remplacé par un boîtier au pas compatible** (on ne réduit jamais les pads :
-> ils sont fixés par l'empreinte). Ne jamais router à une grille plus fine que
-> nécessaire : la fenêtre A* est allouée à cette grille pour toutes les couches.
+> Consequence : a component whose the not not is not a multiple of the grid common
+> is **replaced by a package at not compatible** (on not reduced never pads :
+> they are fixed by the footprint). Not never router to a grille more fine that
+> necessary : the window A* is allocated to this grille for all the layers.
 
-## 1. Analyse d'un composant (obligatoire avant de l'utiliser)
+## 1. Analyse of a component (mandatory before of the utiliser)
 
-1. **Chaque broche doit être analysée** : lister toutes les IO, leur type, et leur
-   connexion prévue dans le schéma. **Aucune broche ne doit rester non connectée**,
-   sauf si c'est explicite (IO déclarée `NC` dans la classe du composant, ou option de
-   montage documentée — ex. pad exposé soudé au GND, pin "no connect" du fabricant).
-2. **Lire la datasheet** du composant (références fabricants `mpns`) : vérifier
-   l'alimentation (tension min/max, rails multiples), les niveaux logiques, les
-   condensateurs recommandés, les résistances de terminaison/pull-up/pull-down
-   obligatoires (ex. 5,1 kΩ Rd sur CC d'un USB-C sink).
-3. **Consulter le montage de la carte d'évaluation** (eval board) du fabricant pour
-   valider le schéma d'application (découplage, ESD, filtrage).
-4. **Proposer la datasheet** retenue (fabricant + référence exacte) dans la classe du
-   composant (champ `mpns`, plusieurs références possibles).
-5. **Si le composant a des options de montage** (package, pad exposé, config par
-   straps, variantes de tension...), **demander à l'utilisateur** avant de figer le choix.
+1. **Each pin doit to be analyzed** : lister all the IO, their type, and their
+   connection planned in the schematic. **No pin not doit stay no connected**,
+   except if it is is explicit (IO declared `NC` in the class of component, or option of
+   circuit documented — ex. pad exposed soldered at GND, pin "no connect" of fabricant).
+2. **Read the datasheet** of component (references fabricants `mpns`) : check
+   the power supply (voltage min/max, rails multiples), the niveaux logiques, the
+   capacitors recommended, the resistances of terminaison/pull-up/pull-down
+   obligatoires (ex. 5,1 kΩ Rd on CC of a USB-C sink).
+3. **Consulter the circuit of the board of evaluation** (eval board) of fabricant for
+   validate the schematic of application (decoupling, ESD, filtering).
+4. **Proposer the datasheet** retenue (fabricant + reference exacte) in the class of
+   component (field `mpns`, several references possibles).
+5. **If the component a of options of circuit** (package, pad exposed, config by
+   straps, variantes of voltage...), **demander to the user** before of figer the choice.
 
-## 2. Préconisations de bon sens électronique
+## 2. Recommendations of good sens electronic
 
-- **Alimentation** : chaque rail déclaré par `set_power(voltage, plan=..., current_limit=...)` ;
-  vérifier le bilan de consommation (`display_power()`) contre les limites ; un 0 Ω monté
-  est un fil pour le DRC, un 0 Ω non monté (`mounted=False`) est ignoré du DRC.
-- **Tensions admissibles** : `vrating` des condensateurs > tension max du net (DRC).
+- **Power supply** : each rail declared by `set_power(voltage, plan=..., current_limit=...)` ;
+  check the bilan of consommation (`display_power()`) against the limits ; a 0 Ω mounted
+  is a fil for the DRC, a 0 Ω no mounted (`mounted=False`) is ignored of DRC.
+- **Voltages admissibles** : `vrating` of capacitors > voltage max of net (DRC).
 
-### 2.1 Découplage des pins d'alimentation (règles impératives)
+### 2.1 Decoupling of pins of power supply (rules imperative)
 
-1. **Toute pin d'alimentation (`POWER`) reçoit son condensateur de découplage dédié**,
-   typiquement **100 nF céramique X5R/X7R**, placé au plus près de la pin, entre la pin
-   et le GND — une capa **par pin d'alim**, pas une seule pour le composant.
-2. **Bulk par rail** : 4,7–10 µF par rail d'alimentation, proche du point d'injection.
-3. **Broches de sortie de régulateur interne** (ex. `V3V3OUT` du FT232) : le condensateur
-   exigé par la datasheet est **obligatoire** (ex. 100 nF sur 3V3OUT) même si la broche
-   n'alimente rien d'autre.
-4. **Marge de tension** : `vrating` du condensateur ≥ 1,5–2× la tension nominale du rail
-   (le DRC contrôle ce point, §9 de la spec).
-5. Les condensateurs de découplage sont ajoutés par la fonction de classe
-   `decoupling_alimentation(instance)` de chaque composant — ne pas les oublier à la main.
-6. Ne jamais déouder une pin d'alim « parce qu'elle est proche d'une autre » : chaque
-   pin POWER a sa capa.
-- **ESD** : TVS au plus près du connecteur sur toute ligne allant vers l'extérieur
+1. **All pin of power supply (`POWER`) receives its capacitor of decoupling dedicated**,
+   typiquement **100 nF ceramic X5R/X7R**, placed at more near of the pin, between the pin
+   and the GND — a capa **by pin of alim**, not a seule for the component.
+2. **Bulk by rail** : 4,7–10 µF by rail of power supply, close of point of injection.
+3. **Pins of output of regulator interne** (ex. `V3V3OUT` of FT232) : the capacitor
+   required by the datasheet is **mandatory** (ex. 100 nF on 3V3OUT) same if the pin
+   not alimente nothing of other.
+4. **Marge of voltage** : `vrating` of capacitor ≥ 1,5–2× the voltage nominale of rail
+   (the DRC check this point, §9 of the spec).
+5. The capacitors of decoupling are added by the function of class
+   `decoupling_alimentation(instance)` of each component — not not the forget to the hand.
+6. Not never unknot a pin of alim « parce that she is close of a other » : each
+   pin POWER a its capa.
+- **ESD** : TVS at more near of connector on all row allant towards the external
   (USB D+/D-, UART, etc.).
-- **Niveaux logiques** : vérifier VOH/VIH entre étages (ex. 3,3 V vers entrée 5 V
-  HUB75 non garanti → translateur de niveau 74AHCT).
-- **Signaux externes** : résistance série sur les sorties vers connecteur si besoin.
-- **Masse** : plan de masse unique, retour de masse court pour les signaux rapides.
-- **Connecteurs** : blindage/masse relié au GND ; pull-down CC pour USB-C sink.
-- **BOM** : renseigner `mpns` (1..n références fabricants vérifiées en stock chez
-  Farnell/Mouser/Octopart/FindChIP) ; marquer `mounted=False` les composants non peuplés.
-- **Netlist** : générer en KiCad legacy (`kicad`) ou S-expression (`sexpr`, `.kicad_net`) ;
-  lancer le DRC avant export (conflits de sorties, tensions, plans, surintensité,
-  broches non connectées = erreur sauf `NC` explicite).
+- **Niveaux logiques** : check VOH/VIH between stages (ex. 3,3 V towards input 5 V
+  HUB75 no garanti → translateur of level 74AHCT).
+- **Signaux externes** : resistance serial on the outputs towards connector if need.
+- **Ground** : ground plane unique, return of ground court for the signaux rapides.
+- **Connectors** : blindage/ground connected at GND ; pull-down CC for USB-C sink.
+- **BOM** : renseigner `mpns` (1..n references fabricants checked in stock at
+  Farnell/Mouser/Octopart/FindChIP) ; marquer `mounted=False` components no populated.
+- **Netlist** : generate in KiCad legacy (`kicad`) or S-expression (`sexpr`, `.kicad_net`) ;
+  run the DRC before export (conflits of outputs, voltages, plans, overcurrent,
+  pins no connected = error except `NC` explicit).
 
-## 3. Organisation du dépôt
+## 3. Organisation of deposit
 
-- `SPECIFICATION.md` : spec vivante (modèle, DRC, formats, exemples).
-- `RFC_LANGUAGE.md` : **RFC-0001 du langage Python de conception de cartes** —
-  document de référence à donner à tout utilisateur de la librairie (humain ou
-  agent IA) : couches schéma/board, objets vs chaînes, placement, routage, DRC,
-  masque/sérigraphie/logo, exports et livraison EMS, exemple complet, checklist.
-- `examples/userlib/` : bibliothèques utilisateur (composants + mapping), jamais
-  dans la librairie livrée.
-- `examples/*.py` : scripts de conception, style DSL léger (`R1.pin1 = C1.pin2`,
+- `SPECIFICATION.md` : spec vivante (model, DRC, formats, examples).
+- `RFC_LANGUAGE.md` : **RFC-0001 of langage Python of design of boards** —
+  document of reference to give to all user of the library (humain or
+  agent IA) : layers schematic/board, objects vs chains, placement, routing, DRC,
+  masque/silkscreen/logo, exports and livraison EMS, example complet, checklist.
+- `examples/userlib/` : Libraries user (components + mapping), never
+  in the library delivered.
+- `examples/*.py` : scripts of design, style DSL light (`R1.pin1 = C1.pin2`,
   `set_power`, `new_schematic` implicite).
 
-## 4. Règle de travail de session (à suivre systématiquement)
+## 4. RULE of work of session (to suivre systematically)
 
-Avant TOUTE évolution/feature du code, suivre impérativement :
+Before ALL evolution/feature of code, suivre imperatively :
 
-1. **Présenter le plan d'abord** (quoi, API proposée, fichiers touchés, tests prévus) et
-   **attendre la validation de l'utilisateur** avant d'écrire du code ;
-2. **Spécification d'abord** : mettre à jour `SPECIFICATION_BOARD.md` (ou `SPECIFICATION.md`)
-   dans la même livraison que le code, **et** `RFC_LANGUAGE.md` (RFC-0001) dès qu'une
-   API du langage change (nouvelle fonction, option, comportement) ;
-3. **Tests unitaires + e2e maintenus** : chaque feature a des tests unitaires et, quand
-   c'est un scénario exigé, un e2e jusqu'aux livrables re-parsés (`tests/test_e2e.py`) ;
-4. **Cadrage légal** : pour les normes (IPC…), formuler « conforme aux règles usuelles
-   inspirées de l'IPC-xxxx » — jamais de logo/marque ni de certification revendiquée,
-   jamais de reproduction verbatim des tables copyrightées ;
-5. Livraison par branche `vibe/<slug>-<suffix>` + PR draft, merge après validation ;
-6. **Debug : ne JAMAIS relancer N fois le même routage avec des filtres différents**
-   (grep/tail en pipe). Une seule exécution -> sortie écrite dans un FICHIER
-   (ex. `/tmp/dbg_run.txt`), puis on parse/filtre ce fichier à volonté
-   (jq/python sur le JSON de violations). Objectif : DRC = 0 en sortie de routage.
-7. **Aucune commande exécutée ne dépasse 60 s, jamais** : ni `sleep` d'attente, ni run
-   de routage non borné. Tout appel de routage est capé à 60 s (`TIME_BUDGET_CAP_MS`,
-   `pcbc/board/router.py`) — la durée ne résout pas les problèmes de design ;
-   si un appel bute sur les 60 s, on investigue la SOURCE (obstacle, ordre de
-   routage, escape manquant), pas le budget. Les runs longs vont en arrière-plan
-   avec sortie vers un fichier, et on ne fait que des lectures instantanées ensuite.
+1. **Present the plan of abord** (quoi, API proposed, files touched, tests planned) and
+   **wait the validation of the user** before of write of code ;
+2. **Specification of abord** : put to day `SPECIFICATION_BOARD.md` (or `SPECIFICATION.md`)
+   in the same livraison that the code, **and** `RFC_LANGUAGE.md` (RFC-0001) as soon as that a
+   API of langage change (nouvelle function, option, behavior) ;
+3. **Tests unitaires + e2e maintenus** : each feature a of tests unitaires and, when
+   it is is a scenario required, a e2e until at livrables re-parsed (`tests/test_e2e.py`) ;
+4. **Cadrage legal** : for the normes (IPC…), formuler « conforme at rules usuelles
+   inspired of the IPC-xxxx » — never of logo/marque nor of certification claimed,
+   never of reproduction verbatim of tables copyrighted ;
+5. Livraison by branch `vibe/<slug>-<suffix>` + PR draft, merge after validation ;
+6. **Debug : not NEVER relancer N times the same routing with of filters different**
+   (grep/tail in pipe). A seule execution -> output written in a FILE
+   (ex. `/tmp/dbg_run.txt`), then on parse/filter this file to intent
+   (jq/python on the JSON of violations). Objective : DRC = 0 in output of routing.
+7. **No commande executed not exceeds 60 s, never** : nor `sleep` of wait, nor run
+   of routing no bounded. All call of routing is capped to 60 s (`TIME_BUDGET_CAP_MS`,
+   `pcbc/board/router.py`) — the duration not solves not the problems of design ;
+   if a call bute on the 60 s, on investigue the SOURCE (obstacle, ordre of
+   routing, escape manquant), not the budget. The runs longs vont in back-plan
+   with output towards a file, and on not done that of lectures instantaneous then.

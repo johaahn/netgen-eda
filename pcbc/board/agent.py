@@ -1,8 +1,8 @@
-"""Orchestrateur LLM pour le placement/routage (LangChain, import optionnel).
+"""Orchestrateur LLM for placement/routing (LangChain, import optionnel).
 
-Le LLM propose des patchs JSON ; la librairie applique, journalise et vérifie
-(DRC). LangChain n'est requis que si aucun LLM n'est injecté : passer un simple
-callable `llm(prompt: str) -> str` suffit (tests, API directe, autre framework).
+The LLM propose of patchs JSON ; the library applies, journalise and checks
+(DRC). LangChain not is required that if no LLM not is injected : happen a simple
+callable `llm(prompt: str) -> str` suffit (tests, API directe, other framework).
 """
 
 import json
@@ -12,34 +12,34 @@ from .drc import run_drc
 from .render import render_svg
 from .state import BoardState
 
-PROMPT_TEMPLATE = """Tu es l'assistant de placement/routage d'une carte électronique.
+PROMPT_TEMPLATE = """Tu es the assistant of placement/routing of a board electronic.
 
-Étage courant : {stage}
-Contraintes de la carte (JSON) : {board}
+Stage current : {stage}
+Constraints of the board (JSON) : {board}
 Placement actuel (JSON) : {placement}
-Routage actuel (JSON) : {routing}
-Violations DRC à corriger (JSON) : {violations}
-Historique récent (JSON) : {history}
+Routing actuel (JSON) : {routing}
+Violations DRC to corriger (JSON) : {violations}
+Historique recent (JSON) : {history}
 
-Règles :
-- Réponds UNIQUEMENT par un patch JSON valide, sans texte autour.
-- Ops autorisées : place, move, rotate, unplace, route_net, add_segment,
+Rules :
+- Answer ONLY by a patch JSON valide, without text around.
+- Ops allowed : place, move, rotate, unplace, route_net, add_segment,
   remove_segment, add_via, remove_via, remove_net, waive.
-- Géométrie en mm, grille de 0.1 mm, segments orthogonaux ou 45°,
-  layer "top" ou "bottom", vias explicites entre couches.
-- Ne modifie que ce qui est nécessaire pour corriger les violations.
+- Geometry in mm, grille of 0.1 mm, segments orthogonaux or 45°,
+  layer "top" or "bottom", vias explicites between layers.
+- Not modifie that this which is necessary for corriger the violations.
 
 Patch JSON :"""
 
 
 def default_llm(model="mistral-large-latest", temperature=0.0, **kwargs):
-    """Construit un callable LLM via LangChain (import lazy, dépendance optionnelle)."""
+    """Construit a callable LLM via LangChain (import lazy, dependency optionnelle)."""
     try:
         from langchain.chat_models import init_chat_model
     except ImportError as e:
         raise ImportError(
-            "LangChain est requis pour default_llm : pip install langchain langchain-mistralai, "
-            "ou injectez votre propre callable llm=..."
+            "LangChain is required for default_llm : pip install langchain langchain-mistralai, "
+            "or injectez your propre callable llm=..."
         ) from e
     chat = init_chat_model(model, temperature=temperature, **kwargs)
 
@@ -50,14 +50,14 @@ def default_llm(model="mistral-large-latest", temperature=0.0, **kwargs):
 
 
 def extract_patch(text):
-    """Extrait le premier bloc JSON d'une réponse LLM (tolère les balises ```json)."""
+    """Extrait the premier block JSON of a response LLM (tolerates the tags ```json)."""
     match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
     if match:
         return json.loads(match.group(1))
     match = re.search(r"\{.*\}", text, re.DOTALL)
     if match:
         return json.loads(match.group(0))
-    raise ValueError(f"aucun patch JSON trouvé dans la réponse LLM: {text[:200]!r}")
+    raise ValueError(f"no patch JSON found in the response LLM: {text[:200]!r}")
 
 
 _OPS = {
@@ -68,20 +68,20 @@ _OPS = {
 
 
 def apply_patch(state, patch):
-    """Applique un patch LLM sur le BoardState (chaque op est journalisée).
+    """Applies a patch LLM on the BoardState (each op is logged).
 
-    Retourne la liste des ops appliquées. Lève ValueError sur op inconnue.
+    Returns the list of ops applied. Raises ValueError on op unknown.
     """
     if isinstance(patch, str):
         patch = extract_patch(patch)
     ops = patch.get("ops") if isinstance(patch, dict) else patch
     if not isinstance(ops, list):
-        raise ValueError("patch invalide: 'ops' doit être une liste")
+        raise ValueError("patch invalide: 'ops' doit to be a list")
     applied = []
     for op in ops:
         name = op.get("op")
         if name not in _OPS:
-            raise ValueError(f"op inconnue: {name!r} (autorisées: {sorted(_OPS)})")
+            raise ValueError(f"op unknown: {name!r} (allowed: {sorted(_OPS)})")
         args = {k: v for k, v in op.items() if k != "op"}
         getattr(state, name)(**args)
         applied.append(name)
@@ -89,11 +89,11 @@ def apply_patch(state, patch):
 
 
 class BoardAgent:
-    """Boucle LLM -> patch -> DRC au-dessus d'un BoardState.
+    """Boucle LLM -> patch -> DRC above of a BoardState.
 
-    - `llm` : callable `str -> str` (LangChain via `default_llm`, ou autre).
-    - `vision_llm` : callable optionnel (prompt, image_path) pour une
-      vérification visuelle du rendu SVG/PNG de la carte.
+    - `llm` : callable `str -> str` (LangChain via `default_llm`, or other).
+    - `vision_llm` : callable optionnel (prompt, image_path) for a
+      check visuelle of rendu SVG/PNG of the board.
     """
 
     def __init__(self, state, llm=None, vision_llm=None, max_iterations=5, expected_nets=None):
@@ -116,7 +116,7 @@ class BoardAgent:
         )
 
     def step(self, stage):
-        """Un cycle : prompt LLM -> patch -> applique -> DRC -> retourne les violations."""
+        """A cycle : prompt LLM -> patch -> applies -> DRC -> returns the violations."""
         raw = self.llm(self._prompt(stage))
         patch = extract_patch(raw)
         apply_patch(self.state, patch)
@@ -125,7 +125,7 @@ class BoardAgent:
         return violations
 
     def run_stage(self, stage, checkpoint=None):
-        """Itère jusqu'à DRC clean (ou max_iterations). Retourne les violations finales."""
+        """Iterates until DRC clean (or max_iterations). Returns the violations finales."""
         violations = run_drc(self.state, expected_nets=self.expected_nets)
         self.state.record_violations(violations)
         iterations = 0
@@ -136,13 +136,13 @@ class BoardAgent:
             self.state.checkpoint(checkpoint)
         return violations
 
-    def vision_check(self, image_path, question="La carte respecte-t-elle les bonnes pratiques de placement ?"):
-        """Analyse d'image : envoie le rendu de la carte à un modèle vision.
+    def vision_check(self, image_path, question="The board respecte-t-she the good pratiques of placement ?"):
+        """Analyse of image : envoie the rendu of the board to a model vision.
 
-        Le SVG est d'abord rendu via `render_svg` ; convertir en PNG côté
-        appelant si le modèle vision n'accepte que des images raster.
+        The SVG is of abord rendu via `render_svg` ; convertir in PNG Side
+        appelant if the model vision not accepte that of images raster.
         """
         if self.vision_llm is None:
-            raise ValueError("vision_llm non fourni à BoardAgent")
+            raise ValueError("vision_llm no provided to BoardAgent")
         render_svg(self.state, image_path)
         return self.vision_llm(question, image_path)

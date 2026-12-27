@@ -1,16 +1,16 @@
-"""Chargeur de librairies KiCad : empreintes .kicad_mod et symboles .kicad_sym.
+"""Chargeur of librarys KiCad : footprints .kicad_mod and symboles .kicad_sym.
 
-Sources officielles : github.com/KiCad/kicad-footprints (dossiers *.pretty) et
-github.com/KiCad/kicad-symbols. On parse le s-expr et on convertit en footprint
+Sources officielles : github.com/KiCad/kicad-footprints (folders *.pretty) and
+github.com/KiCad/kicad-symbols. On parse the s-expr and on convertit in footprint
 pcbc.board : {"w_mm","h_mm","pads":[{"number","x","y","w_mm","h_mm","drill_mm"}]}.
-Les pads sont mappés sur les nets via le symbole (numéro de broche -> nom).
+Pads are mapped on nets via the symbole (number of pin -> nom).
 """
 
 import os
 
 
 def parse_sexpr(text):
-    """Mini-parseur s-expr -> arbres Python (list/str)."""
+    """Mini-parseur s-expr -> trees Python (list/str)."""
     tokens = text.replace("(", " ( ").replace(")", " ) ").split()
     pos = 0
 
@@ -25,7 +25,7 @@ def parse_sexpr(text):
             pos += 1
             return node
         if tok == ")":
-            raise ValueError("parenthèse fermante inattendue")
+            raise ValueError("parenthesis fermante inattendue")
         return _atom(tok)
 
     def _atom(tok):
@@ -43,7 +43,7 @@ def parse_sexpr(text):
 
 
 def _find(node, key):
-    """Premier enfant direct de `node` dont la clé est `key`."""
+    """Premier enfant direct of `node` whose the key is `key`."""
     if isinstance(node, list):
         if node and node[0] == key:
             return node
@@ -68,7 +68,7 @@ def _num(node, default=0.0):
 
 
 def load_kicad_mod(path):
-    """Charge un .kicad_mod -> footprint {"w_mm","h_mm","pads":[...]}."""
+    """Charge a .kicad_mod -> footprint {"w_mm","h_mm","pads":[...]}."""
     with open(path, encoding="utf-8") as f:
         tree = parse_sexpr(f.read())
     pads = []
@@ -89,7 +89,7 @@ def load_kicad_mod(path):
             "size_mm": min(_num(size[1]), _num(size[2])) if size and len(size) > 2 else 1.0,
             "drill_mm": drill_v,
         })
-    # encombrement : polygones du layer F.CrtYd, sinon F.Fab, sinon bbox des pads
+    # encombrement : polygons of layer F.CrtYd, otherwise F.Fab, otherwise bbox of pads
     xs, ys = [], []
     for wanted in ("CrtYd", "Fab"):
         for poly in _find_all(tree, "fp_poly") + _find_all(tree, "fp_line") + _find_all(tree, "fp_rect") + _find_all(tree, "fp_circle"):
@@ -107,7 +107,7 @@ def load_kicad_mod(path):
             ys += [p["y"] - p["h_mm"] / 2, p["y"] + p["h_mm"] / 2]
     w = (max(xs) - min(xs)) if xs else 2.0
     h = (max(ys) - min(ys)) if ys else 2.0
-    # pads en coordonnées centrées sur le milieu de l'encombrement
+    # pads in coordinates centered on the middle of the encombrement
     cx = (max(xs) + min(xs)) / 2 if xs else 0.0
     cy = (max(ys) + min(ys)) / 2 if ys else 0.0
     for p in pads:
@@ -117,7 +117,7 @@ def load_kicad_mod(path):
 
 
 def load_kicad_sym_pins(path, symbol_name=None):
-    """Charge un .kicad_sym -> {numéro de broche: nom} pour le symbole demandé."""
+    """Charge a .kicad_sym -> {number of pin: nom} for the symbole requested."""
     with open(path, encoding="utf-8") as f:
         tree = parse_sexpr(f.read())
     for sym in _find_all(tree, "symbol"):
@@ -135,8 +135,8 @@ def load_kicad_sym_pins(path, symbol_name=None):
 
 
 def kicad_footprint(lib_dir, name):
-    """Charge `<name>.kicad_mod` dans `lib_dir`, un de ses `*.pretty`, ou en
-    récursif sous `lib_dir` (racine d'un clone kicad-footprints)."""
+    """Charge `<name>.kicad_mod` in `lib_dir`, a of its `*.pretty`, or in
+    recursive under `lib_dir` (root of a clone kicad-footprints)."""
     candidates = [
         os.path.join(lib_dir, name + ".kicad_mod"),
         os.path.join(lib_dir, name, "footprint.kicad_mod"),
@@ -151,12 +151,12 @@ def kicad_footprint(lib_dir, name):
     for candidate in candidates:
         if os.path.exists(candidate):
             return load_kicad_mod(candidate)
-    raise FileNotFoundError(f"empreinte KiCad introuvable: {name} sous {lib_dir}")
+    raise FileNotFoundError(f"footprint KiCad introuvable: {name} under {lib_dir}")
 
 
 def footprint_for_component(lib_dir, kicad_fp_name, pin_net_names):
-    """Convertit une empreinte KiCad en footprint board, avec nets résolus par
-    numéro de broche : pin_net_names = {"1": net_objet_ou_nom, ...}."""
+    """Convertit a footprint KiCad in footprint board, with nets solved by
+    number of pin : pin_net_names = {"1": net_objet_ou_nom, ...}."""
     fp = kicad_footprint(lib_dir, kicad_fp_name)
     for pad in fp["pads"]:
         pad["net"] = pin_net_names.get(pad["number"])
@@ -164,9 +164,9 @@ def footprint_for_component(lib_dir, kicad_fp_name, pin_net_names):
 
 
 def footprint_from_component(comp, lib_root):
-    """Construit la footprint board d'un Component depuis son attribut
-    `footprint` ("Lib:Nom" ou "Nom"), en mappant chaque pad sur la broche
-    d'IO de même numéro (pad["net"] = PinRef)."""
+    """Construit the footprint board of a Component from its attribute
+    `footprint` ("Lib:Nom" or "Nom"), in mappant each pad on the pin
+    of IO of same number (pad["net"] = PinRef)."""
     lib, sep, fp_name = (comp.footprint or "").partition(":")
     if not sep:
         lib, fp_name = "", lib
@@ -180,18 +180,18 @@ def footprint_from_component(comp, lib_root):
 
 
 _PIN_TYPE_MAP = {
-    "input": "entree", "output": "sortie", "bidirectional": "passive",
+    "input": "entree", "output": "output", "bidirectional": "passive",
     "tri_state": "passive", "passive": "passive", "free": "passive",
-    "power_in": "power", "power_out": "power", "open_collector": "sortie",
-    "open_emitter": "sortie", "unspecified": "passive",
+    "power_in": "power", "power_out": "power", "open_collector": "output",
+    "open_emitter": "output", "unspecified": "passive",
 }
 
 
 class KicadLib:
-    """Librairie KiCad (symboles .kicad_sym + empreintes .pretty) :
+    """Library KiCad (symboles .kicad_sym + footprints .pretty) :
 
         lib = kcadlib("kicad-symbols/Device.kicad_sym", footprints_root="kicad-footprints")
-        R1 = lib.get("Resistor", value="10k")   # crée le composant : broches + footprint
+        R1 = lib.get("Resistor", value="10k")   # Creates the component : pins + footprint
     """
 
     def __init__(self, symbols_path, footprints_root=None):
@@ -211,12 +211,12 @@ class KicadLib:
         for sym in _find_all(self._tree, "symbol"):
             if len(sym) > 1 and str(sym[1]).strip('"') == name:
                 return sym
-        raise KeyError(f"symbole introuvable: {name} dans {self.symbols_path}")
+        raise KeyError(f"symbole introuvable: {name} in {self.symbols_path}")
 
     def get(self, name, **comp_kwargs):
-        """Crée une instance de composant depuis le symbole : broches (IO avec
-        numéro), préfixe (propriété Reference), et footprint (propriété Footprint,
-        ex. "Resistor_SMD:R_0603_1608Metric") automatiquement rattachée."""
+        """Creates a instance of component from the symbole : pins (IO with
+        number), prefix (property Reference), and footprint (property Footprint,
+        ex. "Resistor_SMD:R_0603_1608Metric") automatically attached."""
         from ..core.component import Component
         from ..core.io import IO, IOType
         sym = self._symbol_node(name)
@@ -246,6 +246,6 @@ class KicadLib:
 
 
 def kcadlib(symbols_path, footprints_root=None):
-    """Ouvre une librairie de symboles KiCad ; `lib.get("Nom")` crée le composant
-    complet (broches + footprint) dans le schéma courant."""
+    """Ouvre a library of symboles KiCad ; `lib.get("Nom")` Creates the component
+    complet (pins + footprint) in the schematic current."""
     return KicadLib(symbols_path, footprints_root=footprints_root)

@@ -6,7 +6,7 @@ def plane_region(plane):
 
 
 def region_of(plane, board):
-    """Région effective d'un plan : sa région ou la carte entière."""
+    """Region effective of a plan : its region or the board whole."""
     region = plane.get("region")
     if region is None:
         return (0.0, 0.0, float(board["width_mm"]), float(board["height_mm"]))
@@ -14,9 +14,9 @@ def region_of(plane, board):
 
 
 def plane_region_polygon(plane, board):
-    """Polygone de la région du plan : région explicite (rect), ou contour de la
-    carte (`board.outline`) si `region=None` et forme complexe, ou bbox sinon.
-    Utilisé pour le DRC `plane_outline`, le rendu et l'export Gerber."""
+    """Polygon of the region of plan : region explicit (rect), or outline of the
+    board (`board.outline`) if `region=None` and shape complexe, or bbox otherwise.
+    Used for the DRC `plane_outline`, the rendu and the export Gerber."""
     from .geometry import outline_polygon
     if plane.get("polygon"):
         return [(float(px), float(py)) for px, py in plane["polygon"]]
@@ -37,8 +37,8 @@ def in_region(region, x, y):
 
 
 def plane_contains(plane, board, x, y):
-    """Test d'appartenance à la région d'un plan : polygone explicite si
-    présent, sinon rectangle de région, sinon carte entière."""
+    """Test of appartenance to the region of a plan : polygon explicit if
+    present, otherwise rectangle of region, otherwise board whole."""
     poly = plane.get("polygon")
     if poly:
         from .geometry import point_in_polygon
@@ -47,10 +47,10 @@ def plane_contains(plane, board, x, y):
 
 
 def auto_planes(state, schematic, layer="bottom"):
-    """Crée les plans d'alimentation à partir d'un Schematic pcbc.
+    """Creates the plans of power supply to leave of a Schematic pcbc.
 
-    Suit les rails déclarés par `set_power(voltage, plan=...)` : chaque
-    (plan, net) d'alimentation/masse devient un plan cuivre sur `layer`.
+    Suit the rails declared by `set_power(voltage, plan=...)` : each
+    (plan, net) of power supply/ground devient a plan copper on `layer`.
     """
     created = []
     for plan_name, net_names in power_plans(schematic).items():
@@ -61,9 +61,9 @@ def auto_planes(state, schematic, layer="bottom"):
 
 
 def _split_power_regions(state, layer, power, gap=1.0):
-    """Un plan par rail d'alim sur `layer`. Carte rectangulaire : régions côte à
-    côte (gap entre elles). Forme complexe (board.outline) : région=None, chaque
-    plan épouse le contour (une bande verticale traverserait la découpe)."""
+    """A plan by rail of alim on `layer`. Board rectangulaire : regions side to
+    side (gap between they). Shape complexe (board.outline) : region=None, each
+    plan follows the outline (a bande verticale traverserait the Cutout)."""
     board = state.data["board"]
     if board.get("outline"):
         for net in sorted(power):
@@ -78,19 +78,19 @@ def _split_power_regions(state, layer, power, gap=1.0):
 
 
 def apply_plane_strategy(state, schematic=None, stackup="4L"):
-    """Stratégie de plans selon le stackup (bonnes pratiques layer/stackup :
-    chaque couche de signal est adjacente à un plan de référence ; stackup
-    symétrique en cuivre) :
+    """Strategy of plans according to the stackup (good pratiques layer/stackup :
+    each layer of signal is adjacente to a plan of reference ; stackup
+    symmetric in copper) :
 
-    - "2L" : bottom = plan GND pleine carte ; top = signaux + régions d'alim.
-    - "4L" : L1/L4 = signaux ; L2 = plan GND pleine carte ; L3 = régions d'alim.
-    - "6L" : L1/L3/L6 = signaux (L3 orthogonal à L1) ; L2 et L5 = plans GND
-      pleine carte ; L4 = régions d'alim.
-    - "8L" : L1/L3/L6/L8 = signaux ; L2 et L7 = plans GND pleine carte ;
-      L4 et L5 = régions d'alim (rails répartis sur les deux couches, stackup
-      symétrique).
-    Les rails viennent des `set_power(plan=...)` du schéma (ou des nets déjà
-    déclarés comme plans). Retourne la liste des plans créés.
+    - "2L" : bottom = plan GND pleine board ; top = signaux + regions of alim.
+    - "4L" : L1/L4 = signaux ; L2 = plan GND pleine board ; L3 = regions of alim.
+    - "6L" : L1/L3/L6 = signaux (L3 orthogonal to L1) ; L2 and L5 = plans GND
+      pleine board ; L4 = regions of alim.
+    - "8L" : L1/L3/L6/L8 = signaux ; L2 and L7 = plans GND pleine board ;
+      L4 and L5 = regions of alim (rails distributed on the deux layers, stackup
+      symmetric).
+    The rails viennent of `set_power(plan=...)` of schematic (or nets already
+    declared like plans). Returns the list of plans created.
     """
     board = state.data["board"]
     rails = {}
@@ -102,7 +102,7 @@ def apply_plane_strategy(state, schematic=None, stackup="4L"):
     else:
         for pname, plane in list(state.data["planes"].items()):
             rails.setdefault(pname, plane["net"])
-    gnd_net = rails.pop("main", None) or next((n for p, n in rails.items() if "gnd" in n.lower()), None)
+    gnd_net = rails.pop("hand", None) or next((n for p, n in rails.items() if "gnd" in n.lower()), None)
     power = [n for p, n in rails.items() if n != gnd_net]
     if stackup == "2L":
         board["layers"] = 2
