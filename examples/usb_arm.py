@@ -314,7 +314,7 @@ for _c, (_x, _y) in zip(_rest, _spots):
 ng.net_options(vbus, voltage_v=5.0)
 ng.net_options(v3v3, voltage_v=3.3)
 ng.net_options(gnd, voltage_v=0.0)
-ng.route_all(grid_mm=0.2)
+ng.route_all(grid_mm=0.05)
 violations = [v for v in ng.check() if v.severity == "error"]
 for v in violations[:10]:
     print("DRC:", v.rule, v.message[:100])

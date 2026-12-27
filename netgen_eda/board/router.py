@@ -245,6 +245,18 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
     via_grid = {}
     for (px, py, pr, pn) in other_vias:
         via_grid.setdefault((int(px // CELL), int(py // CELL)), []).append((px, py, pr, pn))
+    # segments des autres nets (bbox) pour le test de trajet
+    from .drc import _seg_rect_dist as _srd
+    seg_grid = {}
+    for nm, e in state.data["routing"]["nets"].items():
+        for sg in e.get("segments", []):
+            x1, y1 = sg["from"]; x2, y2 = sg["to"]
+            w = float(sg.get("width_mm", trace_w)) / 2
+            x0, x1b = min(x1, x2) - w, max(x1, x2) + w
+            y0, y1b = min(y1, y2) - w, max(y1, y2) + w
+            for gx in range(int(x0 // CELL), int(x1b // CELL) + 1):
+                for gy in range(int(y0 // CELL), int(y1b // CELL) + 1):
+                    seg_grid.setdefault((gx, gy), []).append((x0, y0, x1b, y1b, nm))
 
     from .drc import _seg_rect_dist
     trace_w = float(rules.get("trace_width_mm", 0.2))
@@ -263,6 +275,15 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                     w = h = 2 * pr
                     d = _seg_rect_dist(pad["x"], pad["y"], vx, vy, px - w/2, py - h/2, w, h)
                     if d < need:
+                        return False
+        # trajet vs segments étrangers (bbox) : distance centre-a-bbox >= clearance + demi-largeurs
+        for gx in range(cx - span, cx + span + 1):
+            for gy in range(cy - span, cy + span + 1):
+                for (x0, y0, x1b, y1b, snm) in seg_grid.get((gx, gy), ()):
+                    if snm == net:
+                        continue
+                    d = _seg_rect_dist(pad["x"], pad["y"], vx, vy, (x0+x1b)/2, (y0+y1b)/2, (x1b-x0)/2, (y1b-y0)/2)
+                    if d < clearance:
                         return False
         return True
 

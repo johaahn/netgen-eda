@@ -323,7 +323,7 @@ else:
 print("Placement:", LAYOUT)
 
 # ---------- Routage ----------
-ng.route_all(grid_mm=0.1)
+ng.route_all(grid_mm=0.05)
 _viol = [v for v in ng.check() if v.severity == "error"]
 for v in _viol[:10]:
     print("DRC:", v.rule, v.message[:100])
