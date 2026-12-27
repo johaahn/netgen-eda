@@ -39,6 +39,7 @@ from orangecrab_upstream_layout import (ORANGECRAB_BOARD, ORANGECRAB_FPS,
                                         ORANGECRAB_SUBNETS, ORANGECRAB_ZONES)
 
 from netgen_eda.board import BoardState, run_drc
+from pcbc import design, placement, routing
 
 # Limites de fabrication RÉELLES du .kicad_pcb amont (bloc setup), pas les défauts
 # de classe IPC : trace_clearance/trace_min 0.0889 mm (3,5 mil), via_min_drill
@@ -50,45 +51,60 @@ DESIGN_RULES = {"clearance_mm": 0.0889, "trace_width_mm": 0.0889,
 BOARD_GRID = 0.025  # grille fixe opérateur (25 um) ; offsets de pads snappés au ceil à la pose
 
 
-def scenario_kicad_drc():
-    """Scénario 1 : placement + routage KiCad amont -> DRC netgen seule.
+_state = None
 
-    Retourne (state, violations). Les pads des 6 couches amont sont posés en
-    L1..L6 ; la règle propre à netgen `trace_width_grid` (largeur 2N+1 x grille)
-    est levée car les largeurs amont (0.089..0.25 mm) ne sont pas des multiples
-    impairs de la grille. Aucun routage netgen : la connectivité est assurée
-    par les segments/vias amont + les zones cuivre amont (ORANGECRAB_ZONES).
-    """
-    state = BoardState()
-    state.set_board(ORANGECRAB_BOARD["width_mm"], ORANGECRAB_BOARD["height_mm"],
-                    layers=ORANGECRAB_BOARD["layers"], ipc_class="2",
-                    grid_mm=BOARD_GRID, design_rules=DESIGN_RULES)
-    state.data["board"]["component_clearance_mm"] = 0.0  # courtyards KiCad : clearance 0
+
+@design
+def orange_design():
+    """Étape définition : état de carte 6 couches avec les règles fab amont."""
+    global _state
+    _state = BoardState()
+    _state.set_board(ORANGECRAB_BOARD["width_mm"], ORANGECRAB_BOARD["height_mm"],
+                     layers=ORANGECRAB_BOARD["layers"], ipc_class="2",
+                     grid_mm=BOARD_GRID, design_rules=DESIGN_RULES)
+    _state.data["board"]["component_clearance_mm"] = 0.0  # courtyards KiCad : clearance 0
+
+
+@placement
+def orange_placement():
+    """Étape placement : pads des 6 couches amont posés en L1..L6."""
     for ref, (x, y, rot, layer) in ORANGECRAB_POS.items():
-        state.place(ref, x, y, rot=rot,
-                    layer="L1" if layer == "top" else "L6",
-                    footprint=ORANGECRAB_FPS[ref], on_edge=(ref == "J3"))
+        _state.place(ref, x, y, rot=rot,
+                     layer="L1" if layer == "top" else "L6",
+                     footprint=ORANGECRAB_FPS[ref], on_edge=(ref == "J3"))
     # U3 décalé de 2 cellules (0.05 mm) vers la gauche : le snap CEIL des offsets
     # de pads à la pose rapproche certains pads U3 des pistes USB_DM/USB_DP et
     # de la masse (clearance 0.060/0.073 < 0.0889 mm) ; ce léger décalage, sur
     # la grille opérateur, rétablit la clearance fab réelle de la carte amont.
-    u3 = state.data["placement"]["U3"]
+    u3 = _state.data["placement"]["U3"]
     u3["x"] = round((u3["x"] - 2 * BOARD_GRID) / BOARD_GRID) * BOARD_GRID
+
+
+@routing
+def orange_routing():
+    """Étape routage : segments/vias/zones KiCad amont importés -> DRC netgen seule.
+
+    La règle propre à netgen `trace_width_grid` (largeur 2N+1 x grille) est levée
+    car les largeurs amont (0.089..0.25 mm) ne sont pas des multiples impairs de
+    la grille. Aucun routage netgen : la connectivité est assurée par les
+    segments/vias amont + les zones cuivre amont (ORANGECRAB_ZONES).
+    Retourne (state, violations, (n_seg, n_via)).
+    """
     n_seg = n_via = 0
     for net, route in ORANGECRAB_ROUTES.items():
         if not route["segments"] and not route["vias"]:
             continue
-        state.route_net(net, segments=route["segments"], vias=route["vias"],
-                        width_mm=0.15)
+        _state.route_net(net, segments=route["segments"], vias=route["vias"],
+                         width_mm=0.15)
         n_seg += len(route["segments"])
         n_via += len(route["vias"])
     # Zones cuivre amont (polygones extraits du .kicad_pcb) : les vias de
     # stitching de R16/U1/U6/U5 atterrissent sur ces remplissages de zone,
     # pas sur des segments importés.
     for i, zone in enumerate(ORANGECRAB_ZONES):
-        state.add_plane(f"zone{i}", zone["net"], layer=zone["layer"],
-                       region={"polygon": zone["polygon"]})
-    state.waive("trace_width_grid")
+        _state.add_plane(f"zone{i}", zone["net"], layer=zone["layer"],
+                         region={"polygon": zone["polygon"]})
+    _state.waive("trace_width_grid")
     # Deux dérogations documentées, propres à l'import amont :
     # - plane_overlap : les CONTOURS de zones de nets différents peuvent être
     #   plus proches que la clearance (0.04/0.05 mm ici) ; KiCad ne contrôle que
@@ -97,10 +113,19 @@ def scenario_kicad_drc():
     #   "Net-(U1-Pad6)", sans aucun segment/via dans le .kicad_pcb — sa
     #   connexion est assurée par le remplissage de zone P3.3V (hors
     #   sous-ensemble modélisé).
-    state.waive("plane_overlap")
-    state.waive("net_connectivity", net="P3.3V")
-    violations = run_drc(state, expected_nets=ORANGECRAB_SUBNETS)
-    return state, violations, (n_seg, n_via)
+    _state.waive("plane_overlap")
+    _state.waive("net_connectivity", net="P3.3V")
+    violations = run_drc(_state, expected_nets=ORANGECRAB_SUBNETS)
+    return _state, violations, (n_seg, n_via)
+
+
+def scenario_kicad_drc():
+    """Scénario 1 : placement + routage KiCad amont -> DRC netgen seule.
+
+    Retourne (state, violations, (n_seg, n_via))."""
+    orange_design()
+    orange_placement()
+    return orange_routing()
 
 
 def main():

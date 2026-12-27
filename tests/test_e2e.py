@@ -1798,3 +1798,48 @@ class TestOrangeCrabE2E(unittest.TestCase):
         # ceil des pads sur USB_DM/USB_DP/GND est corrigé -> 0 erreur DRC
         self.assertNotIn("net_clearance", rules)
         self.assertEqual(errors, [])
+
+
+class TestHierarchicalMultiFileE2E(unittest.TestCase):
+    """Design hiérarchique multi-fichiers (examples/hier/) : l'objet PowerStage
+    (power_stage.py) importe le sous-design RC (rc_stage.py), le design parent
+    (hierarchical_demo.py) est découpé en étages @design/@placement/@routing."""
+
+    def test_hierarchical_multifile_pcbc_runner(self):
+        import shutil
+        import subprocess
+        repo = os.path.join(os.path.dirname(__file__), "..")
+        src = os.path.join(repo, "examples", "hier")
+        with tempfile.TemporaryDirectory() as d:
+            work = os.path.join(d, "hier")
+            shutil.copytree(src, work)
+            env = dict(os.environ, PYTHONPATH=repo)
+            r = subprocess.run(
+                [sys.executable, "-m", "pcbc", os.path.join(work, "hierarchical_demo.py")],
+                cwd=d, env=env, capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:] + r.stdout[-2000:])
+            for stage in ("@design", "@placement", "@routing"):
+                self.assertIn(stage, r.stdout)
+            self.assertIn("DRC: 0 erreur(s)", r.stdout)
+            self.assertNotIn("FAILED", r.stdout)
+            with open(os.path.join(d, "hier.net"), encoding="utf-8") as fh:
+                netlist = fh.read()
+            for ref in ("R1", "C1", "C2", "J1"):
+                self.assertIn(ref, netlist)
+
+    def test_hierarchical_multifile_standalone(self):
+        import shutil
+        import subprocess
+        repo = os.path.join(os.path.dirname(__file__), "..")
+        src = os.path.join(repo, "examples", "hier")
+        with tempfile.TemporaryDirectory() as d:
+            work = os.path.join(d, "hier")
+            shutil.copytree(src, work)
+            env = dict(os.environ, PYTHONPATH=repo)
+            r = subprocess.run(
+                [sys.executable, os.path.join(work, "hierarchical_demo.py")],
+                cwd=d, env=env, capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+            self.assertIn("OK: demo hiérarchique multi-fichiers sans erreur", r.stdout)

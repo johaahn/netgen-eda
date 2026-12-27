@@ -8,6 +8,10 @@ import traceback
 
 from . import STAGE_ORDER
 
+PLACEMENT_RULES = ("board_outline", "cutout_clearance", "component_clearance",
+                   "keep_out", "npth_clearance", "max_component_distance",
+                   "pad_grid_alignment")
+
 
 def _cache_path(design_path):
     return design_path + ".pcbc.json"
@@ -49,10 +53,41 @@ def _hash(fn):
 
 
 def _ser_violation(v):
+    if isinstance(v, str):
+        return {"message": v, "severity": "error"}
     return {k: getattr(v, k, None) for k in ("rule", "severity", "type", "ref", "message")}
 
 
+def _current_schematic():
+    import netgen_eda as ng
+    try:
+        return ng.current_schematic()
+    except Exception:
+        return None
+
+
+def _current_state():
+    import netgen_eda as ng
+    try:
+        return ng.current_board().state
+    except Exception:
+        return None
+
+
+def _state_from_return(ret):
+    from netgen_eda.board import BoardState
+    if isinstance(ret, BoardState):
+        return ret, None
+    if isinstance(ret, tuple) and ret and isinstance(ret[0], BoardState):
+        violations = ret[1] if len(ret) > 1 and isinstance(ret[1], list) else None
+        return ret[0], violations
+    return None, None
+
+
 def _collect_design(sch):
+    if sch is None:
+        return {"components": [], "nets": [], "bom": [], "errors": [], "warnings": [],
+                "netlist": None}
     errors, warnings = sch.check()
     try:
         netlist = sch.netlist()
@@ -68,16 +103,21 @@ def _collect_design(sch):
     }
 
 
-def _collect_board(board, stage):
+def _collect_state(state, stage, violations=None, expected_nets=None):
+    from netgen_eda.board import run_drc
+    if state is None:
+        return {"violations": [], "errors": []}
+    if violations is None:
+        violations = run_drc(state, expected_nets=expected_nets)
     if stage == "placement":
-        violations = board.check_placement()
+        errors = [v for v in violations
+                  if getattr(v, "severity", None) == "error"
+                  and getattr(v, "rule", None) in PLACEMENT_RULES]
     else:
-        violations = board.check()
-    errors = [v for v in violations if getattr(v, "severity", None) == "error"]
+        errors = [v for v in violations if getattr(v, "severity", None) == "error"]
     return {
         "violations": [_ser_violation(v) for v in violations],
         "errors": [getattr(v, "message", str(v)) for v in errors],
-        "stats": board.stats(),
     }
 
 
@@ -89,7 +129,7 @@ def run_design(path, only_stage=None, force=False):
     cache = _load_cache(cache_path)
     mod = _load_module(path)
     results = []
-    board = None
+    state = None
     for stage, fn in _stage_functions(mod):
         h = _hash(fn)
         prev = cache["stages"].get(stage)
@@ -103,7 +143,7 @@ def run_design(path, only_stage=None, force=False):
             and prev.get("board_path")
             and os.path.exists(prev["board_path"])
         ):
-            board = ng.board(prev["board_path"])
+            ng.board(prev["board_path"])
             results.append({
                 "stage": stage, "fn": fn.__name__, "hash": h,
                 "changed": changed, "cached": True, "ok": True,
@@ -113,15 +153,20 @@ def run_design(path, only_stage=None, force=False):
                 break
             continue
         try:
-            fn()
+            ret = fn()
+            sch = _current_schematic()
+            state, ret_violations = _state_from_return(ret)
+            if state is None:
+                state = _current_state()
             if stage == "design":
-                info = _collect_design(ng.current_schematic())
+                info = _collect_design(sch)
                 ok = not info["errors"]
             else:
-                board = ng.current_board()
-                board.save()
-                info = _collect_board(board, stage)
+                expected = [n.name for n in sch.nets] if sch is not None else None
+                info = _collect_state(state, stage, ret_violations, expected)
                 ok = not info["errors"]
+                if state is not None and state.path:
+                    state.save()
         except Exception:
             results.append({
                 "stage": stage, "fn": fn.__name__, "hash": h,
@@ -139,7 +184,7 @@ def run_design(path, only_stage=None, force=False):
             "hash": h,
             "ok": ok,
             "info": info,
-            "board_path": board.state.path if board is not None else None,
+            "board_path": state.path if state is not None else None,
         }
         if only_stage == stage:
             break
