@@ -1,9 +1,9 @@
-"""Filtre RC BNC : schéma -> netlist -> carte (contexte courant) -> routage -> DRC
--> Gerber, en un seul script. Les nets/composants manipulés sont les objets de la
-netlist (PinRef/Net/Component), pas des strings.
+"""Filter RC BNC : schematic -> netlist -> board (contexte current) -> routing -> DRC
+-> Gerber, in a seul script. Nets/components manipulés sont the objects of the
+netlist (PinRef/Net/Component), not of strings.
 
-Lancer depuis examples/ :  PYTHONPATH=.. python rc_filter_bnc_board.py
-Ou par étages :  PYTHONPATH=.. python -m pcbc rc_filter_bnc_board.py
+Run from examples/ :  PYTHONPATH=.. python rc_filter_bnc_board.py
+Or by stages :  PYTHONPATH=.. python -m pcbc rc_filter_bnc_board.py
 """
 
 from pcbc import board, new_schematic, write_netlist
@@ -25,22 +25,22 @@ def bnc_design():
     R1 = Resistor0603_10k(value="10k")
     C1 = Capacitor0603_100n(value="100n")
 
-    gnd = sch.net("GND")                 # rail de masse = objet Net
-    J1.signal = R1.pin1                  # connexions par broches (objets PinRef)
+    gnd = sch.net("GND")                 # rail of ground = object Net
+    J1.signal = R1.pin1                  # connections by pins (objects PinRef)
     R1.pin2 = J2.signal
     C1.pin1 = R1.pin2
     C1.pin2 = gnd
     J1.shield = gnd
     J2.shield = gnd
 
-    write_netlist("rc_filter_bnc.net")   # netlist générée avant toute la carte
+    write_netlist("rc_filter_bnc.net")   # netlist generated before all the board
 
 
 @placement
 def bnc_placement():
     board("rc_filter_bnc_board.json", width_mm=50, height_mm=30)
 
-    # empreintes géométriques : les pads référencent les broches (PinRef) du schéma
+    # footprints geometric : pads référencent the pins (PinRef) of schematic
     bnc_in_fp = {"w_mm": 8, "h_mm": 8, "pads": [
         {"net": J1.signal, "x": 0, "y": -3, "size_mm": 1.6},
         {"net": J1.shield, "x": 0, "y": 3, "size_mm": 1.6},
@@ -58,17 +58,17 @@ def bnc_placement():
         {"net": C1.pin2, "x": 0.95, "y": 0, "size_mm": 0.8},
     ]}
 
-    # options par net, passés comme objets
+    # options by net, passés like objects
     ng.net_options(J1.signal, width_mm=0.3, length_group="BUS")
     ng.net_options(R1.pin2,   width_mm=0.3, length_group="BUS")
     ng.net_options(gnd, plane="AGND", layer="bottom")
 
-    # connecteurs fixés (objets Component), le reste en placement automatique
+    # connectors fixed (objects Component), the remains in placement automatique
     ng.preplace(J1, 5, 15, footprint=bnc_in_fp)
     ng.preplace(J2, 45, 15, footprint=bnc_out_fp)
     ng.auto_place(footprints={R1: r_fp, C1: c_fp})
 
-    # vias de descente des pads GND vers le plan AGND (calculés depuis le placement)
+    # vias of descente of pads GND towards the plan AGND (COMPUTED from placement)
     from pcbc.board.drc import _pad_positions
     gnd_vias = [
         {"x": pad["x"], "y": pad["y"], "drill_mm": 0.3, "pad_mm": 0.6}
@@ -81,7 +81,7 @@ def bnc_placement():
 @routing
 def bnc_routing():
     ng.route_all(grid_mm=0.5)
-    # length matching du groupe BUS : allonge le net le plus court (trombone)
+    # length matching of group BUS : allonge the net the shortest (trombone)
     from pcbc.board import add_trombone, net_length_mm
     state = ng.current_board().state
     bus = state.data["rules"]["length_groups"][0]
@@ -98,7 +98,7 @@ def bnc_routing():
         ng.checkpoint("routed_v1")
         ng.gerber("gerber/")
         ng.save()
-        print("OK: netlist + gerber générés")
+        print("OK: netlist + gerber generated")
 
 
 def main():

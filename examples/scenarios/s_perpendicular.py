@@ -1,4 +1,4 @@
-"""Scénario : net perpendiculaire entre les pads."""
+"""Scenario : net perpendiculaire between pads."""
 import os
 import sys
 
@@ -20,7 +20,7 @@ def s_perpendicular():
 
 
 def main():
-    scenario("net perpendiculaire entre", s_perpendicular)
+    scenario("net perpendiculaire between", s_perpendicular)
 
 
 if __name__ == "__main__":

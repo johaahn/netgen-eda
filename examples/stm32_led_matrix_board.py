@@ -1,16 +1,16 @@
-"""Matrice LED 8x8 (WS2812B) pilotée par STM32 : composants génériques depuis la
-librairie KiCad via kcadlib (quand dispo), schéma -> netlist -> carte (placement auto,
-plans, routage auto) -> DRC -> Gerber.
+"""Matrice LED 8x8 (WS2812B) pilotée by STM32 : components generic from the
+library KiCad via kcadlib (when dispo), schematic -> netlist -> board (placement auto,
+plans, routing auto) -> DRC -> Gerber.
 
-Librairies KiCad : clone partiel (sparse) suffisant, ex. :
+Librarys KiCad : clone partiel (sparse) suffisant, ex. :
     git clone --depth 1 --filter=blob:none --sparse https://github.com/KiCad/kicad-symbols.git
     cd kicad-symbols && git sparse-checkout set Device.kicad_sym
     git clone --depth 1 --filter=blob:none --sparse https://github.com/KiCad/kicad-footprints.git
     cd kicad-footprints && git sparse-checkout set Resistor_SMD.pretty Capacitor_SMD.pretty
     export KICAD_SYMBOLS_DIR=$PWD/../kicad-symbols KICAD_FOOTPRINTS_DIR=$PWD/../kicad-footprints
-Sans les libs : fallback userlib + empreintes de secours depuis les broches.
+Without the libs : fallback userlib + footprints of secours from the pins.
 
-Lancer depuis examples/ :  PYTHONPATH=.. python stm32_led_matrix_board.py
+Run from examples/ :  PYTHONPATH=.. python stm32_led_matrix_board.py
 """
 
 import os
@@ -30,7 +30,7 @@ KICAD_FP = os.environ.get("KICAD_FOOTPRINTS_DIR", "kicad-footprints")
 
 
 def get_passive(kind, **kw):
-    """Composant passif depuis kcadlib (Device.kicad_sym) si dispo, sinon userlib."""
+    """Component passif from kcadlib (Device.kicad_sym) if dispo, otherwise userlib."""
     sym = os.path.join(KICAD_SYMBOLS, "Device.kicad_sym")
     if os.path.isfile(sym):
         from pcbc.board import kcadlib
@@ -42,7 +42,7 @@ def get_passive(kind, **kw):
     return Capacitor0603(**kw)
 
 
-# ---------- 1. Schéma + netlist ----------
+# ---------- 1. Schematic + netlist ----------
 sch = new_schematic("stm32_led_matrix_8x8")
 
 J1 = USBC()
@@ -103,29 +103,29 @@ for led in LEDS:
 
 write_netlist("stm32_led_matrix_8x8.net")
 
-# ---------- 2. Carte du contexte courant ----------
+# ---------- 2. Board of the context current ----------
 ng.board("stm32_led_matrix_board.json", width_mm=160, height_mm=130, auto_planes_from_schematic=False)
 
-ng.preplace(J1, x=6, y=60, angle=90)   # empreinte auto depuis la librairie KiCad
+ng.preplace(J1, x=6, y=60, angle=90)   # footprint auto from the library KiCad
 ng.plane_strategy("4L")   # L1/L4 = signaux, L2 = GND, L3 = rails d'alim (VBUS, V3V3)
 
-# matrice 8x8 en grille (hint de placement) ; capas juste à côté de leur LED
+# matrice 8x8 in grille (hint of placement) ; capas juste to Side of leur LED
 hints = {}
 for i, led in enumerate(LEDS):
     row, col = i // 8, i % 8
-    # serpentin : rangées impaires tournées à 180° pour rapprocher DOUT -> DIN
+    # serpentin : rows impaires turns to 180° for rapprocher DOUT -> DIN
     x, y = 15 + (col if row % 2 == 0 else 7 - col) * 15, 15 + row * 15
     hints[led] = (x, y, 180 if row % 2 == 1 else 0)
     cap = LED_CAPS.get(id(led))
     if cap is not None:
         hints[cap] = (x + 7, y)
-# le reste (MCU, LDO, FT232, TVS, Rcc + leurs capas) sur la bande droite
+# the remains (MCU, LDO, FT232, TVS, Rcc + leurs capas) on the bande droite
 others = [c for c in sch.components if c not in hints]
 for k, c in enumerate(others):
     hints[c] = (135, 8 + k * 9)
 ng.auto_place(iterations=300, init_positions=hints)
 
-# vias de descente des pads d'alim vers les plans
+# vias of descente of pads d'alim towards the plans
 from pcbc.board.drc import _pad_positions
 state = ng.current_board().state
 for net in {p["net"] for p in state.data["planes"].values()}:
@@ -133,7 +133,7 @@ for net in {p["net"] for p in state.data["planes"].values()}:
                             for ref, e in state.data["placement"].items()
                             for p in _pad_positions(ref, e) if p["net"] == net])
 
-# ---------- 3. Routage (chaîne LED d'abord) + vérif + Gerber ----------
+# ---------- 3. Routing (Chain LED d'abord) + check + Gerber ----------
 for led in LEDS[:-1]:
     ng.route(led.DOUT, grid_mm=0.5)
 ng.route(LEDS[0].DIN, grid_mm=0.5)
@@ -141,7 +141,7 @@ import time as _t
 from pcbc.board.router import ROUTE_STATS
 _t0 = _t.time()
 ng.route_all(grid_mm=0.5, time_budget_ms=500)
-print("route_all: %.1fs, appels A*: %d, echecs: %d, ms A* total: %.1fs" % (
+print("route_all: %.1fs, calls A*: %d, echecs: %d, ms A* total: %.1fs" % (
     _t.time() - _t0, ROUTE_STATS["calls"], ROUTE_STATS["failures"], ROUTE_STATS["ms_total"] / 1000))
 for _n, _ms in sorted(ROUTE_STATS["per_net_ms"].items(), key=lambda kv: -kv[1])[:8]:
     print("  %8.1f ms  %s" % (_ms, _n))
@@ -150,9 +150,9 @@ violations = ng.check()
 errors = [v for v in violations if v.severity == "error"]
 for v in violations[:10]:
     print("DRC:", v.severity, v.rule, v.net, v.message[:80])
-print(f"DRC: {len(errors)} erreur(s), {len(violations) - len(errors)} warning(s)")
+print(f"DRC: {len(errors)} error(s), {len(violations) - len(errors)} warning(s)")
 if not errors:
     ng.checkpoint("routed_v1")
     ng.gerber("gerber_led_matrix/")
     ng.save()
-    print("OK: netlist + gerber générés")
+    print("OK: netlist + gerber generated")

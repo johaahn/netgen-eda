@@ -1,4 +1,4 @@
-"""Tests unitaires DRC net_clearance pad <-> piste d'un autre net."""
+"""Tests unitaires DRC net_clearance pad <-> trace d'a other net."""
 import os
 import sys
 import unittest
@@ -29,16 +29,16 @@ def _mk(path):
 class TestPadSegClearance(unittest.TestCase):
     def test_pad_proche_piste_autre_net_echoue(self):
         ng = _mk("/tmp/t_drc1.json")
-        # piste de B à 0.05 mm du centre du pad A -> gap négatif < 0.2 requis
+        # trace of B to 0.05 mm of center of pad A -> gap negative < 0.2 requis
         ng.state.route_net("B", segments=[{"from": [5, 15.05], "to": [25, 15.05],
                                           "layer": "top", "width_mm": 0.2}], vias=[])
         v = [x for x in run_drc(ng.state) if x.rule == "net_clearance" and x.severity == "error"]
-        self.assertTrue(v, "pad A à 0.05 mm de la piste B doit violer net_clearance")
-        self.assertIn("pad de R1", v[0].message)
+        self.assertTrue(v, "pad A to 0.05 mm of the trace B doit violer net_clearance")
+        self.assertIn("pad of R1", v[0].message)
 
     def test_pad_loin_piste_autre_net_passe(self):
         ng = _mk("/tmp/t_drc2.json")
-        # piste de B à 1.0 mm du pad A : gap = 1.0 - 0.2 (pad) - 0.1 (piste) = 0.7 > 0.2
+        # trace of B to 1.0 mm of pad A : gap = 1.0 - 0.2 (pad) - 0.1 (trace) = 0.7 > 0.2
         ng.state.route_net("B", segments=[{"from": [5, 16.0], "to": [25, 16.0],
                                           "layer": "top", "width_mm": 0.2}], vias=[])
         v = [x for x in run_drc(ng.state) if x.rule == "net_clearance" and x.severity == "error"]
@@ -46,7 +46,7 @@ class TestPadSegClearance(unittest.TestCase):
 
     def test_piste_meme_net_passe(self):
         ng = _mk("/tmp/t_drc3.json")
-        # piste du même net A passant sur le pad : pas de net_clearance
+        # trace of same net A passant on the pad : not of net_clearance
         ng.state.route_net("A", segments=[{"from": [5, 15.0], "to": [25, 15.0],
                                           "layer": "top", "width_mm": 0.2}], vias=[])
         v = [x for x in run_drc(ng.state) if x.rule == "net_clearance" and x.severity == "error"]

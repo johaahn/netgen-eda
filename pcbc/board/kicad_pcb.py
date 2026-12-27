@@ -1,9 +1,9 @@
-"""Export .kicad_pcb (KiCad 8) depuis BoardState — la carte s'ouvre directement
-dans KiCad (éditable, DRC KiCad, re-export Gerber).
+"""Export .kicad_pcb (KiCad 8) from BoardState — the board s'ouvre directement
+in KiCad (éditable, DRC KiCad, re-export Gerber).
 
-Mapping : placement -> (footprint ... (pad ... (net N))), routage ->
-(segment ...)/(via ...), plans -> (zone ... (polygon ...)), contour/cutouts/NPTH
--> gr_line/gr_arc/gr_poly/gr_circle sur Edge.Cuts. Déterministe.
+Mapping : placement -> (footprint ... (pad ... (net N))), routing ->
+(segment ...)/(via ...), plans -> (zone ... (polygon ...)), outline/cutouts/NPTH
+-> gr_line/gr_arc/gr_poly/gr_circle on Edge.Cuts. Deterministic.
 """
 
 import math
@@ -14,7 +14,7 @@ from .geometry import arc_points, cutout_polygons, npth_absolute_points, outline
 
 _PCB_VERSION = "20241229"
 
-# couche pcbc -> (nom KiCad, id)
+# layer pcbc -> (nom KiCad, id)
 def _kicad_layer(state, name):
     order = layer_order(state)
     if name == "top" or name == order[0]:
@@ -36,7 +36,7 @@ def _f(v):
 
 
 def _net_table(state):
-    """Nets utilisés : pads des composants + nets routés. Retourne (liste_noms, dict nom->id)."""
+    """Nets used : pads components + nets routed. Returns (liste_noms, dict nom->id)."""
     nets = []
     for entry in state.data["placement"].values():
         for pad in (entry.get("footprint") or {}).get("pads", []):
@@ -198,7 +198,7 @@ def _edge_blocks(state):
 
 
 def write_kicad_pcb(state, path):
-    """Écrit un .kicad_pcb KiCad 8 complet depuis l'état de la carte. Déterministe."""
+    """Written a .kicad_pcb KiCad 8 complet from l'state of the board. Deterministic."""
     nets, net_ids = _net_table(state)
     seg_lines, via_lines = _routing_blocks(state, net_ids)
     parts = [

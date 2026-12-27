@@ -1,14 +1,14 @@
-"""Validation de compatibilité des librairies écrites par ng.lib(...) avec les
-outils KiCad existants sur la toile. Chaque backend est testé s'il est disponible,
-sinon le test est skippé proprement :
+"""Validation of compatibility of librarys écrites by ng.lib(...) with the
+outils KiCad existants on the toile. Each backend is tested s'il is disponible,
+otherwise the test is skipped proprement :
 
 1. kicad-library-tools (officiel KiCad, GitLab) : modules kicad_sym / kicad_mod,
-   chemin indiqué par la variable d'environnement KICAD_LIBRARY_TOOLS ;
+   path indiqué by the variable d'environment KICAD_LIBRARY_TOOLS ;
 2. KiCadFiles (PyPI `kicadfiles`, github.com/Steffen-W/KiCadFiles) :
-   KicadSymbolLib.from_file(...) / Footprint.from_file(...) avec round-trip ;
+   KicadSymbolLib.from_file(...) / Footprint.from_file(...) with round-trip ;
 3. kiutils (PyPI `kiutils`) : SymbolLib().from_file(...) / Footprint().from_file(...).
 
-Voir aussi tests/validate_with_kicad.sh pour kicad-cli (vrai KiCad headless).
+Voir also tests/validate_with_kicad.sh for kicad-cli (true KiCad headless).
 """
 
 import os
@@ -41,22 +41,22 @@ class TestKicadCompat(unittest.TestCase):
         """kicad-library-tools (gitlab.com/kicad/libraries/kicad-library-tools)."""
         root = os.environ.get("KICAD_LIBRARY_TOOLS")
         if not root or not os.path.isdir(root):
-            self.skipTest("KICAD_LIBRARY_TOOLS non renseigné (clone de kicad-library-tools requis)")
+            self.skipTest("KICAD_LIBRARY_TOOLS no informed (clone of kicad-library-tools requis)")
         for sub in ("", "python"):
             p = os.path.join(root, sub)
             if os.path.exists(os.path.join(p, "kicad_sym.py")):
                 sys.path.insert(0, p)
                 break
         else:
-            self.skipTest("kicad_sym.py introuvable dans KICAD_LIBRARY_TOOLS")
+            self.skipTest("kicad_sym.py introuvable in KICAD_LIBRARY_TOOLS")
         try:
             import kicad_sym  # noqa: F401
             import kicad_mod  # noqa: F401
         except ImportError:
-            self.skipTest("modules kicad_sym/kicad_mod non importables")
+            self.skipTest("modules kicad_sym/kicad_mod no importables")
         with tempfile.TemporaryDirectory() as d:
             sym_path, files = build_sample_lib(d)
-            # parse via le module officiel (API duck-typée selon version du dépôt)
+            # parse via the module officiel (API duck-typée according to version of deposit)
             lib_obj = None
             for attr in ("KicadSymbolLib", "SymbolLib", "Lib"):
                 cls = getattr(kicad_sym, attr, None)
@@ -65,7 +65,7 @@ class TestKicadCompat(unittest.TestCase):
                     break
             if lib_obj is None and hasattr(kicad_sym, "parse"):
                 lib_obj = kicad_sym.parse(open(sym_path, encoding="utf-8").read())
-            self.assertIsNotNone(lib_obj, "aucune API de parse trouvée dans kicad_sym")
+            self.assertIsNotNone(lib_obj, "no API of parse trouvée in kicad_sym")
             mod_path = os.path.join(d, "mylib.pretty", "MyConn.kicad_mod")
             fp_obj = None
             for attr in ("Footprint", "KicadFootprint"):
@@ -89,7 +89,7 @@ class TestKicadCompat(unittest.TestCase):
             names = [getattr(s, "name", "") for s in getattr(sym, "symbols", [])]
             self.assertIn("Resistor0603", names)
             self.assertIn("MyConn", names)
-            # round-trip : save_to_file puis relecture
+            # round-trip : save_to_file then relecture
             out = os.path.join(d, "out.kicad_sym")
             sym.save_to_file(out)
             sym2 = KicadSymbolLib.from_file(out)
@@ -117,7 +117,7 @@ if __name__ == "__main__":
 
 
 class TestKicadPcbCompat(unittest.TestCase):
-    """Validation exhaustive du .kicad_pcb avec les librairies du web."""
+    """Validation exhaustive of .kicad_pcb with the librarys of web."""
 
     def _pcb(self, d):
         from pcbc.board import BoardState, write_kicad_pcb

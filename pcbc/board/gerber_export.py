@@ -3,7 +3,7 @@ import os
 
 from .drc import _pad_positions, run_drc
 
-_SCALE = 10 ** 6  # format 4.6 en mm -> coordonnées en 1e-6 mm
+_SCALE = 10 ** 6  # format 4.6 in mm -> coordinates in 1e-6 mm
 
 
 def _coord(v):
@@ -37,8 +37,8 @@ def _gerber_header(apertures, layer_name, function):
 
 
 def _plane_draws(state, apertures, layer):
-    """Dessine les plans de `layer` : région en polarité dark, anti-pads
-    (zones de clearance) en polarité clear -> vrais trous dans le cuivre."""
+    """Dessine the plans of `layer` : region in polarity dark, anti-pads
+    (zones of clearance) in polarity clear -> vrais holes in the copper."""
     from .drc import layer_index, layer_order, sync_plane_antipads
     from .planes import plane_region_polygon
     sync_plane_antipads(state)
@@ -68,7 +68,7 @@ def _plane_draws(state, apertures, layer):
 
 
 def _inner_copper_gerber(state, layer, cu_name):
-    """Couche cuivre interne (plan) : ex. L2 -> In1.Cu.gbr."""
+    """Layer copper interne (plan) : ex. L2 -> In1.Cu.gbr."""
     apertures = {}
     body = _plane_draws(state, apertures, layer)
     header = _gerber_header(apertures, layer, f"Copper,{cu_name},Inner")
@@ -76,11 +76,11 @@ def _inner_copper_gerber(state, layer, cu_name):
 
 
 def _stair_corner_triangles(segs):
-    """Triangles de chanfrein 45° aux coins à 90° des chemins en escalier (même net,
-    même couche, même largeur) : lissent le rendu gerber des pistes en diagonale.
-    Retourne une liste de triangles [(ax, ay), (bx, by), (cx, cy)]."""
+    """Triangles of chanfrein 45° aux corners to 90° of paths in escalier (same net,
+    same layer, same width) : lissent the rendu gerber of traces in diagonale.
+    Returns a list of triangles [(ax, ay), (bx, by), (cx, cy)]."""
     import math
-    # chaîne les segments par extrémités communes (points arrondis à 1e-6)
+    # Chain the segments by endpoints communes (points arrondis to 1e-6)
     def key(p):
         return (round(p[0], 6), round(p[1], 6))
     adj = {}
@@ -92,7 +92,7 @@ def _stair_corner_triangles(segs):
     for i0, seg in enumerate(segs):
         if used[i0]:
             continue
-        # marche la chaîne depuis seg
+        # marche the Chain from seg
         chain = [seg]
         used[i0] = True
         cur = key(seg["to"])
@@ -108,7 +108,7 @@ def _stair_corner_triangles(segs):
             used[j] = True
             chain.append(segs[j])
             cur = key(segs[j]["to"]) if key(segs[j]["from"]) == cur else key(segs[j]["from"])
-        # coins à 90° le long de la chaîne
+        # corners to 90° the long of the Chain
         for a, b in zip(chain, chain[1:]):
             # point commun aux deux segments
             common = None
@@ -121,13 +121,13 @@ def _stair_corner_triangles(segs):
             d2 = (b["to"][0] - b["from"][0], b["to"][1] - b["from"][1])
             l1 = math.hypot(*d1) or 1.0
             l2 = math.hypot(*d2) or 1.0
-            u1 = (d1[0] / l1, d1[1] / l1)   # direction entrante (vers le coin)
+            u1 = (d1[0] / l1, d1[1] / l1)   # direction entrante (towards the corner)
             u2 = (d2[0] / l2, d2[1] / l2)   # direction sortante
             if abs(u1[0] * u2[0] + u1[1] * u2[1]) > 1e-9:
-                continue  # pas un coin à 90° (colinéaire ou demi-tour)
+                continue  # not a corner to 90° (collinear or demi-tour)
             w = float(a.get("width_mm", 0.2))
             h = w / 2.0
-            # triangle au coin : sommet + 2 points à w/2 le long des 2 directions entrantes
+            # triangle au corner : vertex + 2 points to w/2 the long of 2 directions entrantes
             p1 = (common[0] - u1[0] * h, common[1] - u1[1] * h)
             p2 = (common[0] + u2[0] * h, common[1] + u2[1] * h)
             tris.append([common, p1, p2])
@@ -135,7 +135,7 @@ def _stair_corner_triangles(segs):
 
 
 def _layer_gerber(state, layer):
-    """Contenu Gerber d'une couche cuivre ('top' -> F.Cu, 'bottom' -> B.Cu)."""
+    """Contenu Gerber d'a layer copper ('top' -> F.Cu, 'bottom' -> B.Cu)."""
     apertures = {}
     body = []
     for ref, entry in sorted(state.data["placement"].items()):
@@ -161,7 +161,7 @@ def _layer_gerber(state, layer):
                 f"X{_coord(seg['from'][0])}Y{_coord(seg['from'][1])}D02*"
                 f"X{_coord(seg['to'][0])}Y{_coord(seg['to'][1])}D01*"
             )
-        # triangles de lissage des escaliers (rendu gerber en diagonale lisse)
+        # triangles of lissage of escaliers (rendu gerber in diagonale lisse)
         for tri in _stair_corner_triangles(segs_layer):
             body.append("G36*")
             body.append(f"X{_coord(tri[0][0])}Y{_coord(tri[0][1])}D02*")
@@ -217,7 +217,7 @@ def _outline_gerber(state):
             body.append(f"X{_coord(px)}Y{_coord(py)}D01*")
         body.append(f"X{_coord(cut[0][0])}Y{_coord(cut[0][1])}D01*")
 
-    # trous NPTH dessinés aussi sur Edge.Cuts (flashs / régions)
+    # holes NPTH drawn also on Edge.Cuts (flashs / regions)
     for hole in npth_shapes(board):
         shape = hole.get("shape", {})
         stype = shape.get("type", "circle")
@@ -252,8 +252,8 @@ def _fmt_mm(v):
 
 
 def _drill_file(state):
-    """Fichier de perçage Excellon (métrique) : vias métallisés (PTH) puis
-    trous non métallisés (NPTH, ronds ou oblongs en G85)."""
+    """File of drill Excellon (metric) : vias metallized (PTH) then
+    holes no metallized (NPTH, ronds or oblongs in G85)."""
     plated = sorted({float(v.get("drill_mm", 0.3))
                      for entry in state.data["routing"]["nets"].values()
                      for v in entry.get("vias", [])} |
@@ -275,7 +275,7 @@ def _drill_file(state):
                                math.cos(a) * d, math.sin(a) * d))
         else:
             d = float(shape.get("diameter_mm", 0.0)) if shape.get("type") == "circle" else None
-            if d is None:  # polygon : perçage approché par le centre de la bbox
+            if d is None:  # polygon : drill approached by the center of the bbox
                 from .geometry import npth_bbox
                 bx0, by0, bx1, by1 = npth_bbox(hole)
                 d = max(bx1 - bx0, by1 - by0)
@@ -283,7 +283,7 @@ def _drill_file(state):
     npth_tools = sorted({d for d, _x, _y in npth_circles} | {w for w, *_ in npth_slots})
     lines = [
         "M48",
-        "; pcbc drill file (Excellon, métrique)",
+        "; pcbc drill file (Excellon, metric)",
         "FMAT,2",
         "METRIC,TZ",
     ]
@@ -324,18 +324,18 @@ def _drill_file(state):
 
 
 def write_gerber(state, outdir, check=True):
-    """Exporte les Gerber (F.Cu, B.Cu, Edge.Cuts) + le perçage Excellon (drill.drl,
-    vias PTH + trous NPTH) depuis l'état de la carte.
+    """Exporte the Gerber (F.Cu, B.Cu, Edge.Cuts) + the drill Excellon (drill.drl,
+    vias PTH + holes NPTH) from l'state of the board.
 
-    Déterministe : même état -> fichiers identiques. Si `check`, refuse
-    d'exporter quand le DRC a des violations (géométrie + continuité).
-    Retourne la liste des fichiers écrits.
+    Deterministic : same state -> files identiques. If `check`, refuse
+    d'export when the DRC a of violations (geometry + continuity).
+    Returns the list of files written.
     """
     if check:
         violations = [v for v in run_drc(state) if v.severity == "error"]
         if violations:
             msgs = "; ".join(f"{v.rule}: {v.message}" for v in violations[:10])
-            raise ValueError(f"DRC non clean ({len(violations)} violations) : {msgs}")
+            raise ValueError(f"DRC no clean ({len(violations)} violations) : {msgs}")
     os.makedirs(outdir, exist_ok=True)
     files = {
         "F.Cu.gbr": _layer_gerber(state, "top"),

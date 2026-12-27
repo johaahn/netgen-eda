@@ -90,7 +90,7 @@ class TestDRC(unittest.TestCase):
         with self.assertRaises(DRCError):
             current_schematic().check() and (_ for _ in ()).throw(DRCError())
         errors, _ = current_schematic().check()
-        self.assertTrue(any("non connectée" in e for e in errors))
+        self.assertTrue(any("no connected" in e for e in errors))
 
     def test_nc_pin_exempt(self):
         reset()
@@ -109,7 +109,7 @@ class TestDRC(unittest.TestCase):
         a, b = _Out(), _Out()
         a.O = b.O
         errors, _ = current_schematic().check()
-        self.assertTrue(any("conflit de sorties" in e for e in errors))
+        self.assertTrue(any("conflit of outputs" in e for e in errors))
 
     def test_voltage_conflict(self):
         reset()
@@ -118,7 +118,7 @@ class TestDRC(unittest.TestCase):
         s2.P.set_power(3.3)
         s1.P = s2.P
         errors, _ = current_schematic().check()
-        self.assertTrue(any("tensions incompatibles" in e for e in errors))
+        self.assertTrue(any("voltages incompatibles" in e for e in errors))
 
     def test_zero_ohm_mounted_is_wire(self):
         reset()
@@ -141,7 +141,7 @@ class TestDRC(unittest.TestCase):
         rb.pin2 = s2.P
         errors, warnings = current_schematic().check()
         self.assertFalse(any("plans" in w for w in warnings))
-        self.assertFalse(any("non connectée" in e for e in errors if "R" in e))
+        self.assertFalse(any("no connected" in e for e in errors if "R" in e))
 
     def test_vrating_error(self):
         reset()
@@ -166,7 +166,7 @@ class TestDRC(unittest.TestCase):
         ld = Load()
         ld.V = s.P
         errors, _ = current_schematic().check()
-        self.assertTrue(any("limite" in e for e in errors))
+        self.assertTrue(any("limit" in e for e in errors))
 
 
 class TestNetlist(unittest.TestCase):

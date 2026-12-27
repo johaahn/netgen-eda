@@ -1,8 +1,8 @@
-"""Placement et empreintes extraits du 4in1-mini.kicad_pcb amont
-(OpenDrone-hw/OpenESC-20x20, licence CERN-OHL-S-2.0 :
+"""Placement and footprints extraits of 4in1-mini.kicad_pcb amont
+(OpenDrone-hw/OpenESC-20x20, license CERN-OHL-S-2.0 :
 https://github.com/OpenDrone-hw/OpenESC-20x20).
-6 couches cuivre (F.Cu, In1-In4, B.Cu), carte ~20x20 mm.
-Coordonnees normalisees (origine = bbox empreintes + 1 mm, Y inverse).
+6 layers copper (F.Cu, In1-In4, B.Cu), board ~20x20 mm.
+Coordonnees normalisees (origin = bbox footprints + 1 mm, Y inverse).
 """
 
 ESC_FPS = {

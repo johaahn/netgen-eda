@@ -1,6 +1,6 @@
-"""Test de bout en bout : schéma (ex. RC filter) -> BoardState -> routage A*
--> DRC -> export Gerber -> re-parse des Gerber -> vérification de la continuité
-lue depuis les fichiers (indépendamment du JSON d'état)."""
+"""Test of end to end : schematic (ex. RC filter) -> BoardState -> routing A*
+-> DRC -> export Gerber -> re-parse of Gerber -> check of the continuity
+lue from the files (indépendamment of JSON d'state)."""
 
 import os
 import re
@@ -14,9 +14,9 @@ from pcbc.board import BoardState, connect_net, run_drc, write_gerber
 
 
 def parse_gerber(path):
-    """Mini-parseur RS-274X : retourne (apertures, flashes, draws) en mm.
+    """Mini-parseur RS-274X : returns (apertures, flashes, draws) in mm.
 
-    apertures: {num: diamètre}; flashes: [(x, y, diam)]; draws: [(x1,y1,x2,y2,w)].
+    apertures: {num: diameter}; flashes: [(x, y, diam)]; draws: [(x1,y1,x2,y2,w)].
     """
     apertures = {}
     flashes = []
@@ -69,7 +69,7 @@ class UnionFind:
 
 
 def gerber_connectivity(top, bottom, via_coords):
-    """Union-find sur le cuivre relu des Gerber (2 couches + vias)."""
+    """Union-find on the copper relu of Gerber (2 layers + vias)."""
     uf = UnionFind()
     endpoints = []  # (node, x, y, layer, half_width)
     for layer, (aps, flashes, draws) in (("top", top), ("bottom", bottom)):
@@ -89,7 +89,7 @@ def gerber_connectivity(top, bottom, via_coords):
             for node, ex, ey, el, hw in endpoints:
                 if el == layer and (ex - x) ** 2 + (ey - y) ** 2 <= (d / 2 + hw + 1e-9) ** 2:
                     uf.union((layer, "f", fi), node)
-    # vias : flash même coordonnées sur les deux couches -> union inter-couches
+    # vias : flash same coordinates on the deux layers -> union inter-layers
     top_flashes = {(round(x, 6), round(y, 6)): i for i, (x, y, d) in enumerate(top[1])}
     for i, (x, y, d) in enumerate(bottom[1]):
         key = (round(x, 6), round(y, 6))
@@ -99,11 +99,11 @@ def gerber_connectivity(top, bottom, via_coords):
 
 
 def build_rc_board():
-    """BoardState du filtre RC (examples/rc_filter_bnc) : J1 - R1 - J2, C1 -> GND."""
+    """BoardState of filter RC (examples/rc_filter_bnc) : J1 - R1 - J2, C1 -> GND."""
     state = BoardState()
     state.set_board(40, 30, layers=2, ipc_class="2")
     bnc = {"w_mm": 6, "h_mm": 6, "pads": [
-        {"net": None, "x": 0, "y": -2, "size_mm": 1.5},   # signal (renseigné après)
+        {"net": None, "x": 0, "y": -2, "size_mm": 1.5},   # signal (informed after)
         {"net": "GND", "x": 0, "y": 2, "size_mm": 1.5},    # shield
     ]}
     state.fix_component("J1", 5, 15, layer="top")
@@ -136,7 +136,7 @@ class TestEndToEnd(unittest.TestCase):
         state = build_rc_board()
         nets = ["SIG_IN", "SIG_OUT", "GND"]
         for net in nets:
-            self.assertTrue(connect_net(state, net, grid_mm=0.5), f"routage impossible: {net}")
+            self.assertTrue(connect_net(state, net, grid_mm=0.5), f"routing impossible: {net}")
 
         violations = run_drc(state, expected_nets=nets)
         self.assertEqual(violations, [], f"DRC: {violations}")
@@ -153,15 +153,15 @@ class TestEndToEnd(unittest.TestCase):
             self.assertIn("METRIC,TZ", drill)
             self.assertIn("M30", drill)
 
-            # 1 pad = 1 flash aux bonnes coordonnées sur F.Cu
+            # 1 pad = 1 flash aux good coordinates on F.Cu
             flashes_xy = {(round(x, 4), round(y, 4)) for x, y, _ in top[1]}
             for ref, entry in state.data["placement"].items():
                 from pcbc.board.drc import _pad_positions
                 for pad in _pad_positions(ref, entry):
                     self.assertIn((round(pad["x"], 4), round(pad["y"], 4)), flashes_xy,
-                                  f"pad de {ref} ({pad['net']}) absent du Gerber")
+                                  f"pad of {ref} ({pad['net']}) absent of Gerber")
 
-            # continuité relue depuis les Gerber : pads de chaque net connectés
+            # continuity relue from the Gerber : pads of each net connected
             via_coords = {(round(v["x"], 6), round(v["y"], 6))
                           for e in state.data["routing"]["nets"].values() for v in e["vias"]}
             uf, top_p, bottom_p = gerber_connectivity(top, bottom, via_coords)
@@ -176,10 +176,10 @@ class TestEndToEnd(unittest.TestCase):
                         for i, (x, y, d) in enumerate(top_p[1]):
                             if abs(x - pad["x"]) < 1e-4 and abs(y - pad["y"]) < 1e-4:
                                 hit = ("top", "f", i)
-                        self.assertIsNotNone(hit, f"pad {net} de {ref} non flashé")
+                        self.assertIsNotNone(hit, f"pad {net} of {ref} no flashed")
                         pad_nodes.append(uf.find(hit))
                 self.assertEqual(len(set(pad_nodes)), 1,
-                                 f"net {net} non connecté dans le Gerber exporté")
+                                 f"net {net} unconnected in the Gerber exported")
 
 
 if __name__ == "__main__":
@@ -197,7 +197,7 @@ class TestExampleScript(unittest.TestCase):
                 cwd=d, env=env, capture_output=True, text=True, timeout=120,
             )
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
-            self.assertIn("OK: tous les scénarios e2e passent", r.stdout)
+            self.assertIn("OK: all e2e scenarios pass", r.stdout)
 
     def test_simple_routing_demo_e2e(self):
         import subprocess
@@ -209,7 +209,7 @@ class TestExampleScript(unittest.TestCase):
                 cwd=d, env=env, capture_output=True, text=True, timeout=120,
             )
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
-            self.assertIn("OK: demo e2e sans erreur", r.stdout)
+            self.assertIn("OK: demo e2e without error", r.stdout)
 
     def test_rc_filter_bnc_board_script(self):
         import subprocess
@@ -221,7 +221,7 @@ class TestExampleScript(unittest.TestCase):
                 cwd=d, env=env, capture_output=True, text=True, timeout=120,
             )
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
-            self.assertIn("OK: netlist + gerber générés", r.stdout)
+            self.assertIn("OK: netlist + gerber generated", r.stdout)
             for f in ("rc_filter_bnc.net", "gerber/F.Cu.gbr", "gerber/B.Cu.gbr",
                       "gerber/Edge.Cuts.gbr", "rc_filter_bnc_board.json"):
                 self.assertTrue(os.path.exists(os.path.join(d, f)), f)
@@ -250,10 +250,10 @@ class TestAutoPlace(unittest.TestCase):
         fps = {"R1": {"w_mm": 2, "h_mm": 1}, "C1": {"w_mm": 2, "h_mm": 1}}
         placed = auto_place(state, sch, footprints=fps, iterations=600)
         self.assertEqual(set(placed), {"R1", "C1"})
-        # R1 entre J1 et J2 (chaîne SIG_IN -> SIG_OUT)
+        # R1 between J1 and J2 (Chain SIG_IN -> SIG_OUT)
         self.assertGreater(placed["R1"][0], 5)
         self.assertLess(placed["R1"][0], 45)
-        # pas de recouvrement / clearance OK, déterministe
+        # not of overlap / clearance OK, Deterministic
         self.assertEqual(run_drc(state), [])
         placed2 = auto_place(BoardState(), sch, footprints=fps, iterations=600)
         state2 = BoardState()
@@ -280,14 +280,14 @@ class TestAutoPlace(unittest.TestCase):
         from pcbc.board.placement import auto_place
         from pcbc.board.geometry import outline_polygon, point_in_polygon, polygon_centroid
         sch = self._rc_schematic()
-        # carte en L : 60x60 moins le carré haut-droite 30x30
+        # board in L : 60x60 less the square haut-droite 30x30
         L = [[0, 0], [60, 0], [60, 30], [30, 30], [30, 60], [0, 60]]
         cut = [[25, 25], [35, 25], [35, 35], [25, 35]]
         state = BoardState()
         state.set_board(60, 60, ipc_class="2", outline=L)
         state.add_cutout(cut)
         poly = outline_polygon(state.data["board"])
-        # le barycentre de départ est le centroïde du polygone, pas le centre de la boîte
+        # the barycentre of start is the centroid of polygon, not the center of the box
         cx, cy = polygon_centroid(poly)
         self.assertAlmostEqual(cx, 25.0)
         self.assertAlmostEqual(cy, 25.0)
@@ -299,10 +299,10 @@ class TestAutoPlace(unittest.TestCase):
         for ref, (x, y, rot) in placed.items():
             self.assertTrue(point_in_polygon(x, y, poly), ref)
             self.assertFalse(point_in_polygon(x, y, cut), ref)
-        # rotation arbitraire du composant fixé conservée
+        # rotation arbitraire of component fixed preserved
         self.assertEqual(state.data["placement"]["J2"]["rot"], 33)
         self.assertEqual(run_drc(state), [])
-        # déterministe
+        # Deterministic
         state2 = BoardState()
         state2.set_board(60, 60, ipc_class="2", outline=L)
         state2.add_cutout(cut)
@@ -329,10 +329,10 @@ class TestAutoPlace(unittest.TestCase):
         for ref, (x, y, rot) in placed.items():
             self.assertGreaterEqual(rot, 0.0)
             self.assertLess(rot, 360.0)
-            self.assertAlmostEqual(rot % 15, 0.0)  # pas de 15° de l'affinage
-        # placement sans recouvrement malgré les rotations quelconques
+            self.assertAlmostEqual(rot % 15, 0.0)  # not of 15° of l'affinage
+        # placement without overlap despite the rotations quelconques
         self.assertEqual(run_drc(state), [])
-        # déterministe
+        # Deterministic
         state2 = BoardState()
         state2.set_board(30, 20, ipc_class="2")
         placed2 = auto_place(state2, sch, footprints=fps, iterations=600)
@@ -340,11 +340,11 @@ class TestAutoPlace(unittest.TestCase):
 
 
 class TestRingE2E(unittest.TestCase):
-    """Carte en anneau (contour circulaire + trou central) : connecteur de bord
-    (preplace_edge), placement auto contraint au contour, routage A* restant dans
-    l'anneau, stats affichées par check(), garde DRC des plans rectangulaires."""
+    """Board in anneau (outline circulaire + hole central) : connector of edge
+    (preplace_edge), placement auto contraint au outline, routing A* remaining in
+    l'anneau, stats displayed by check(), garde DRC of plans rectangulaires."""
 
-    C, R_OUT, R_IN = 40.0, 38.0, 24.0  # bande de 14 mm sur carte 80x80
+    C, R_OUT, R_IN = 40.0, 38.0, 24.0  # bande of 14 mm on board 80x80
 
     def _ring(self):
         import math
@@ -356,7 +356,7 @@ class TestRingE2E(unittest.TestCase):
         return ring, hole
 
     def _schematic(self):
-        # schéma compact : J1 (connecteur de bord) -> R1 -> C1, 3 nets courts
+        # schematic compact : J1 (connector of edge) -> R1 -> C1, 3 nets courts
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
         from pcbc import new_schematic
         from userlib.connectors import BNC
@@ -385,8 +385,8 @@ class TestRingE2E(unittest.TestCase):
         state = BoardState()
         state.set_board(80, 80, layers=2, outline=ring)
         state.add_cutout(hole)
-        # connecteur en bord de carte (anneau, t=0 -> droite) ; offset_mm négatif
-        # pour rentrer le boîtier dans l'anneau (pads restants dans la zone routable)
+        # connector in edge of board (anneau, t=0 -> droite) ; offset_mm negative
+        # for rentrer the package in l'anneau (pads restants in the zone routable)
         state.preplace_edge("J1", t=0.0, offset_mm=-4.0, footprint=self._fp("SIG_IN", "GND", 8, 8))
         e = state.data["placement"]["J1"]
         self.assertTrue(e["on_edge"])
@@ -395,44 +395,44 @@ class TestRingE2E(unittest.TestCase):
                                                    "C1": self._fp("SIG", "GND", 2, 1.6)},
                             iterations=300)
         self.assertEqual(set(placed), {"R1", "C1"})
-        # placement : aucun composant hors anneau, pas de recouvrement
+        # placement : no component hors anneau, not of overlap
         viol = run_drc(state)
         self.assertEqual([v for v in viol if v.rule in ("board_outline", "cutout_clearance",
                                                         "component_clearance")], [])
-        # routage des 3 nets (grille fine 0.25 pour tenir le clearance dans la bande)
-        # masse d'abord : ses pistes peuvent fermer des couloirs dans la bande étroite
+        # routing of 3 nets (grille fine 0.25 for tenir the clearance in the bande)
+        # ground d'abord : its traces peuvent fermer of corridors in the bande étroite
         for net in ("GND", "SIG_IN", "SIG"):
             self.assertTrue(connect_net(state, net, grid_mm=0.25, time_budget_ms=30000), net)
-        # garanties fortes : connectivité + aucun composant/piste hors anneau
+        # garanties fortes : connectivity + no component/trace hors anneau
         viol = run_drc(state, expected_nets=["SIG_IN", "SIG", "GND"])
         self.assertEqual([v for v in viol if v.rule in (
             "board_outline", "cutout_clearance", "component_clearance",
             "net_connectivity", "net_routed")], [], f"DRC: {viol}")
-        # toutes les extrémités de pistes / vias sont DANS l'anneau (routeur contour-aware)
+        # all the endpoints of traces / vias sont IN l'anneau (router outline-aware)
         for entry in state.data["routing"]["nets"].values():
             for seg in entry.get("segments", []):
                 for p in (seg["from"], seg["to"]):
                     self.assertTrue(inside_board(state, p[0], p[1]), (p, seg))
             for v in entry.get("vias", []):
                 self.assertTrue(inside_board(state, v["x"], v["y"]))
-        # stats : surface d'anneau < bbox, densité cohérente
+        # stats : area d'anneau < bbox, density consistent
         s = placement_stats(state, sch)
         self.assertEqual(s["n_components"], 3)
         self.assertLess(s["board_area_mm2"], 80 * 80)
         self.assertAlmostEqual(s["density_pct"],
                                100.0 * s["footprint_area_mm2"] / s["board_area_mm2"])
         self.assertGreater(s["n_nets_routed"], 0)
-        # export Gerber (check=False : les seuls écarts restants seraient des
-        # artefacts de clearance à la grille, pas des erreurs de contour)
+        # export Gerber (check=False : the seuls gaps restants seraient of
+        # artefacts of clearance to the grid, not errors of outline)
         with tempfile.TemporaryDirectory() as d:
             files = write_gerber(state, d, check=False)
             names = {os.path.basename(f) for f in files}
             self.assertIn("Edge.Cuts.gbr", names)
 
     def test_plan_sur_anneau_epouse_le_contour(self):
-        # un plan pleine carte (region=None) sur un anneau épouse le contour :
-        # pas de violation plane_outline ; une région rectangulaire explicite
-        # qui dépasse est toujours signalée
+        # a plan pleine board (region=None) on a anneau follows the outline :
+        # not of violation plane_outline ; a region rectangulaire explicit
+        # which exceeds is always reported
         from pcbc.board.planes import plane_region_polygon
         from pcbc.board.geometry import outline_polygon
         ring, hole = self._ring()
@@ -444,7 +444,7 @@ class TestRingE2E(unittest.TestCase):
         self.assertEqual([v for v in viol if v.rule == "plane_outline"], [])
         poly = plane_region_polygon(state.data["planes"]["GND"], state.data["board"])
         self.assertEqual(len(poly), len(outline_polygon(state.data["board"])))
-        # région explicite hors contour -> signalée
+        # region explicit hors outline -> reported
         state.add_plane("PWR", "PWR", layer="bottom",
                         region={"x0": 0, "y0": 0, "x1": 80, "y1": 80})
         viol = run_drc(state)
@@ -466,16 +466,16 @@ class TestRingE2E(unittest.TestCase):
                 p.check()
             out = buf.getvalue()
             self.assertIn("stats:", out)
-            self.assertIn("densité footprint", out)
+            self.assertIn("density footprint", out)
 
 
 class TestPowerAwarePlacementAndManualReroute(unittest.TestCase):
-    """Placement regroupant les composants de même rail d'alim, puis boucle
-    analyse DRC -> retouche manuelle chirurgicale -> re-routage automatique."""
+    """Placement regroupant components of same rail d'alim, then boucle
+    analyse DRC -> retouche manuelle chirurgicale -> re-routing automatique."""
 
     def test_manual_reroute_loop(self):
-        # boucle : route_all -> DRC -> retouche manuelle (route_net explicite /
-        # remove_segment) -> route_all ne reroute que ce qui manque -> DRC clean
+        # boucle : route_all -> DRC -> retouche manuelle (route_net explicit /
+        # remove_segment) -> route_all not reroute that this which manque -> DRC clean
         from pcbc.board.project import project
         from pcbc.board.drc import summarize_violations
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
@@ -501,34 +501,34 @@ class TestPowerAwarePlacementAndManualReroute(unittest.TestCase):
                      "pads": [{"net": "SIG_IN", "x": -1.5, "y": 0, "size_mm": 1.0},
                               {"net": "SIG_OUT", "x": 1.5, "y": 0, "size_mm": 1.0}]})
             p.route_all(grid_mm=0.2)
-            # analyse DRC groupée (pour LLM/humain)
+            # analyse DRC groupée (for LLM/humain)
             report = summarize_violations(p.check())
             self.assertIsInstance(report, list)
-            # retouche chirurgicale manuelle de SIG_IN (segments explicites)
+            # retouche chirurgicale manuelle of SIG_IN (segments explicites)
             p.state.remove_net("SIG_IN")
-            # retouche manuelle chirurgicale en bottom (vias aux pads) : aucun conflit
-            # de couche avec le GND/SIG_OUT auto en top
+            # retouche manuelle chirurgicale in bottom (vias aux pads) : no conflit
+            # of layer with the GND/SIG_OUT auto in top
             p.route_net("SIG_IN",
                         segments=[{"from": [1.5, 20], "to": [28.5, 20], "layer": "bottom",
                                    "width_mm": 0.3}],
                         vias=[{"x": 1.5, "y": 20, "drill_mm": 0.3, "pad_mm": 0.6},
                               {"x": 28.5, "y": 20, "drill_mm": 0.3, "pad_mm": 0.6}])
-            # re-routage auto : ne touche pas à SIG_IN (déjà connecté), finit le reste
+            # re-routing auto : not touche not to SIG_IN (already connected), finit the remains
             p.route_all(grid_mm=0.2)
             violations = p.check()
             errors = [v for v in violations if v.severity == "error"]
             self.assertEqual(errors, [], f"DRC: {errors}")
-            # SIG_IN n'a pas été rerouté automatiquement (le segment manuel seul)
+            # SIG_IN n'a not been rerouté automatiquement (the segment manuel seul)
             self.assertEqual(len(p.state.data["routing"]["nets"]["SIG_IN"]["segments"]), 1)
-            # drc_report existe et groupe par règle
+            # drc_report existe and group by RULE
             rep = p.drc_report()
             self.assertIsInstance(rep, list)
 
 
 class TestHighCurrentViaE2E(unittest.TestCase):
-    """Pad PWR en top (J1) et pad PWR en bottom (J2, layer="bottom") : le net traverse
-    la carte par des vias. 40 A ne tiennent pas dans un seul via -> la règle DRC
-    via_ampacity (IPC-2221) exige N vias en parallèle."""
+    """Pad PWR in top (J1) and pad PWR in bottom (J2, layer="bottom") : the net traverse
+    the board by of vias. 40 A not tiennent not in a seul via -> the rule DRC
+    via_ampacity (IPC-2221) exige N vias in parallel."""
 
     def test_top_bottom_pads_40a_vias(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
@@ -552,25 +552,25 @@ class TestHighCurrentViaE2E(unittest.TestCase):
             fp = {"w_mm": 6, "h_mm": 20,
                   "pads": [{"net": "PWR40", "x": 0, "y": 0, "size_mm": 2.0},
                            {"net": "GND", "x": 0, "y": -17, "size_mm": 2.0}]}
-            p.preplace(J1, 10, 25, footprint=fp)                    # pad PWR40 en top
-            p.preplace(J2, 50, 25, layer="bottom", footprint=fp)     # pad PWR40 en bottom
+            p.preplace(J1, 10, 25, footprint=fp)                    # pad PWR40 in top
+            p.preplace(J2, 50, 25, layer="bottom", footprint=fp)     # pad PWR40 in bottom
             t_mm = 0.07
             w_req = width_for_current_amps(40.0, internal=False, t_mm=t_mm)
             p.net_options("PWR40", current_a=40.0, width_mm=w_req)
             g = p.state.data["board"].get("grid_mm") or 0.05
             w = snap_width_2n1(w_req, g, w_req)
-            # routage manuel top -> via -> bottom (J2 est en bottom)
+            # routing manuel top -> via -> bottom (J2 is in bottom)
             p.route_net("PWR40",
                         segments=[{"from": [10, 25], "to": [30, 25], "layer": "top", "width_mm": w},
                                   {"from": [30, 25], "to": [50, 25], "layer": "bottom", "width_mm": w}],
                         vias=[{"x": 30, "y": 25, "drill_mm": 0.3, "pad_mm": 0.6}])
-            # 1 seul via de 0.3 mm : insuffisant pour 40 A -> via_ampacity en erreur
+            # 1 seul via of 0.3 mm : insuffisant for 40 A -> via_ampacity in error
             errs = [v for v in p.check() if v.severity == "error" and v.net == "PWR40"]
             self.assertTrue(any(v.rule == "via_ampacity" for v in errs),
                             f"via_ampacity attendu, DRC: {errs}")
             self.assertFalse(any(v.rule == "trace_ampacity" for v in errs),
                              f"trace assez large ({w} mm >= {w_req:.3f} mm), DRC: {errs}")
-            # ajout des vias en parallèle nécessaires (IPC-2221)
+            # ajout of vias in parallel necessary (IPC-2221)
             n = vias_needed_for_current(40.0, 0.3, t_mm=t_mm)
             self.assertGreater(n, 1)
             self.assertGreaterEqual(n * via_current_capacity_a(0.3, t_mm=t_mm), 40.0)
@@ -579,7 +579,7 @@ class TestHighCurrentViaE2E(unittest.TestCase):
                                           "drill_mm": 0.3, "pad_mm": 0.6})
             errs2 = [v for v in p.check() if v.severity == "error" and v.net == "PWR40"
                      and v.rule in ("via_ampacity", "trace_ampacity")]
-            self.assertEqual(errs2, [], f"DRC après {n} vias: {errs2}")
+            self.assertEqual(errs2, [], f"DRC after {n} vias: {errs2}")
 
 
 class TestNearRule(unittest.TestCase):
@@ -599,7 +599,7 @@ class TestNearRule(unittest.TestCase):
         state.place("R2", 50, 20, footprint={"w_mm": 2, "h_mm": 1})
         viol = run_drc(state)
         self.assertTrue(any(v.rule == "max_component_distance" for v in viol))
-        # auto_place avec la règle near : R2 rejoint R1
+        # auto_place with the rule near : R2 rejoins R1
         state2 = BoardState()
         state2.set_board(60, 40, ipc_class="2")
         state2.add_near("R1", "R2", max_mm=8.0)
@@ -614,7 +614,7 @@ class TestNearRule(unittest.TestCase):
 
 class TestPlacementGate(unittest.TestCase):
     def test_route_all_refuse_si_placement_en_erreur(self):
-        # garde-fou : pas de routage auto si le placement a des erreurs
+        # garde-fou : not of routing auto if placement a errors
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
         from pcbc import new_schematic
         from pcbc.board.project import project
@@ -630,7 +630,7 @@ class TestPlacementGate(unittest.TestCase):
                 {"net": "SIG", "x": -1.5, "y": 0, "size_mm": 1.0},
                 {"net": "GND", "x": 1.5, "y": 0, "size_mm": 1.0}]}
             p.preplace("J1", 10, 10, footprint=dict(fp, w_mm=8, h_mm=8))
-            p.preplace("R1", 12, 10, footprint=fp)  # recouvre J1 -> erreur de placement
+            p.preplace("R1", 12, 10, footprint=fp)  # recouvre J1 -> error of placement
             bad = p.check_placement()
             self.assertTrue(any(v.rule == "component_clearance" for v in bad))
             with self.assertRaises(ValueError):
@@ -639,9 +639,9 @@ class TestPlacementGate(unittest.TestCase):
 
 class TestGridPitchRule(unittest.TestCase):
     def test_grid_never_changes_size(self):
-        # RÈGLE : la grille ne change JAMAIS de taille — connect_net utilise la grille
-        # passée telle quelle (aucun clamp, aucun essai grid/2). Une grille incompatible
-        # des pas = no-go (échec), jamais de raffinement automatique.
+        # RULE : the grid not change NEVER of size — connect_net utilise the grid
+        # passée telle quelle (no clamp, no essai grid/2). A grille incompatible
+        # of not = no-go (FAILURE), never of raffinement automatique.
         state = BoardState()
         state.set_board(30, 20, layers=2, ipc_class="2")
         fp = {"w_mm": 4, "h_mm": 2, "pads": [
@@ -652,12 +652,12 @@ class TestGridPitchRule(unittest.TestCase):
         import contextlib, io
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            ok = connect_net(state, "SIG", grid_mm=0.5)  # 0.5 divise le pitch 1.0 -> OK
+            ok = connect_net(state, "SIG", grid_mm=0.5)  # 0.5 divise the pitch 1.0 -> OK
         self.assertTrue(ok)
         self.assertNotIn("affin", buf.getvalue())
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            ok = connect_net(state, "SIG", grid_mm=1.5)  # incompatible : échoue, pas de clamp
+            ok = connect_net(state, "SIG", grid_mm=1.5)  # incompatible : fails, not of clamp
         self.assertNotIn("affin", buf.getvalue())
 
 
@@ -677,15 +677,15 @@ class TestNetlistObjects(unittest.TestCase):
         R1.pin2 = gnd
         J1.shield = gnd
         proj = BoardProject(sch, path=None) if False else None
-        # via contexte courant
+        # via contexte current
         brd.board(":memory:", width_mm=40, height_mm=20) if False else None
         p = BoardProject(sch)
-        # net_options accepte un PinRef (net anonyme -> nommé d'après la broche)
+        # net_options accepte a PinRef (net anonyme -> named d'after the pin)
         p.net_options(J1.signal, width_mm=0.4, length_group="BUS")
         self.assertIn("J1.signal", p.state.data["rules"]["net_options"])
         p.net_options(gnd, plane="AGND")
         self.assertEqual(p.state.data["planes"]["AGND"]["net"], "GND")
-        # preplace accepte un Component ; pads avec PinRef
+        # preplace accepte a Component ; pads with PinRef
         fp = {"w_mm": 8, "h_mm": 8, "pads": [
             {"net": J1.signal, "x": 0, "y": -3, "size_mm": 1.6},
             {"net": J1.shield, "x": 0, "y": 3, "size_mm": 1.6},
@@ -693,7 +693,7 @@ class TestNetlistObjects(unittest.TestCase):
         p.preplace(J1, 5, 10, footprint=fp)
         pads = p.state.data["placement"]["J1"]["footprint"]["pads"]
         self.assertEqual({p["net"] for p in pads}, {"J1.signal", "GND"})
-        # expected_nets résolu depuis les objets
+        # expected_nets solved from the objects
         self.assertEqual(set(p.expected_nets), {"J1.signal", "GND"})
 
 
@@ -711,7 +711,7 @@ class TestTopLevelFusion(unittest.TestCase):
         J1.signal = R1.pin1
         R1.pin2 = gnd
         J1.shield = gnd
-        ng.board(width_mm=40, height_mm=20)  # contexte courant, sans variable
+        ng.board(width_mm=40, height_mm=20)  # contexte current, without variable
         ng.net_options(J1.signal, width_mm=0.3)
         ng.preplace(J1, 5, 10, footprint={"w_mm": 8, "h_mm": 8, "pads": [
             {"net": J1.signal, "x": 0, "y": -3, "size_mm": 1.6},
@@ -745,7 +745,7 @@ class TestFootprintFromLibrary(unittest.TestCase):
                 f.write(SAMPLE_KICAD_MOD)
             set_kicad_lib_root(d)
             ng.board(width_mm=40, height_mm=20)
-            ng.preplace(R1, x=5, y=15, angle=75)  # pas de footprint indiqué
+            ng.preplace(R1, x=5, y=15, angle=75)  # not of footprint indiqué
             entry = ng.current_board().state.data["placement"]["R1"]
             self.assertEqual(entry["rot"], 75)
             self.assertAlmostEqual(entry["footprint"]["w_mm"], 3.2, places=2)
@@ -792,8 +792,8 @@ class TestKicadLibGet(unittest.TestCase):
 
 
 def build_exotic_board():
-    """Petit exemple de routage sur carte exotique : contour en L avec un arc,
-    une découpe interne et des NPTH (rond, slot, polygone)."""
+    """Petit example of routing on board exotique : outline in L with a arc,
+    a internal cutout and of NPTH (rond, slot, polygon)."""
     state = BoardState()
     state.set_board(50, 50, layers=2, ipc_class="2",
                     outline=[[10, 0], [50, 0], [50, 30], [30, 30], [30, 50], [0, 50], [0, 10],
@@ -812,8 +812,8 @@ def build_exotic_board():
 
 
 class TestExoticE2E(unittest.TestCase):
-    """E2E CAD complet : petit exemple de routage -> DRC -> livrables finaux
-    (Gerber + drill Excellon + IPC-2581) vérifiés en re-parsant les fichiers."""
+    """E2E CAD complet : petit example of routing -> DRC -> livrables finaux
+    (Gerber + drill Excellon + IPC-2581) checked in re-parsant the files."""
 
     def test_exotic_board_full_pipeline(self):
         import xml.etree.ElementTree as ET
@@ -828,15 +828,15 @@ class TestExoticE2E(unittest.TestCase):
             files = write_gerber(state, d, check=True)
             self.assertEqual(len(files), 4)
 
-            # --- Edge.Cuts : contour polygonal + arc G02 + découpe + flash NPTH ---
+            # --- Edge.Cuts : outline polygonal + arc G02 + Cutout + flash NPTH ---
             edge = open(os.path.join(d, "Edge.Cuts.gbr"), encoding="utf-8").read()
-            self.assertIn("X30000000Y30000000", edge)   # sommet du L
-            self.assertIn("G02*", edge)                  # arc CW du coin arrondi
-            self.assertIn("X38000000Y42000000", edge)   # découpe interne
-            self.assertIn("D03*", edge)                  # flash du trou rond
-            self.assertIn("G36*", edge)                  # région du slot/polygone
+            self.assertIn("X30000000Y30000000", edge)   # vertex of L
+            self.assertIn("G02*", edge)                  # arc CW of corner arrondi
+            self.assertIn("X38000000Y42000000", edge)   # internal cutout
+            self.assertIn("D03*", edge)                  # flash of hole rond
+            self.assertIn("G36*", edge)                  # region of slot/polygon
 
-            # --- drill.drl : PTH (vias) + NPTH, slot en G85 ---
+            # --- drill.drl : PTH (vias) + NPTH, slot in G85 ---
             drill = open(os.path.join(d, "drill.drl"), encoding="utf-8").read()
             n_vias = sum(len(e.get("vias", [])) for e in state.data["routing"]["nets"].values())
             if n_vias:
@@ -846,7 +846,7 @@ class TestExoticE2E(unittest.TestCase):
             self.assertIn("G85", drill)                  # slot oblong
             self.assertIn("M30", drill)
 
-            # --- IPC-2581 : re-parse XML du livrable final ---
+            # --- IPC-2581 : re-parse XML of livrable final ---
             xml_path = os.path.join(d, "board.xml")
             write_ipc2581(state, xml_path)
             root = ET.parse(xml_path).getroot()
@@ -857,15 +857,15 @@ class TestExoticE2E(unittest.TestCase):
             self.assertIsNotNone(profile.find(".//Arc"))
             tools = root.findall(".//DrillTool")
             non_plated = [t for t in tools if t.get("plated") == "No"]
-            self.assertEqual(len(non_plated), 3)  # NPTH rond 3.2 + slot 3.0 + polygone (bbox 4.0)
+            self.assertEqual(len(non_plated), 3)  # NPTH rond 3.2 + slot 3.0 + polygon (bbox 4.0)
             n_vias = sum(len(e.get("vias", [])) for e in state.data["routing"]["nets"].values())
             plated = [t for t in tools if t.get("plated") == "Yes"]
-            self.assertEqual(len(plated) > 0, n_vias > 0)  # PTH seulement s'il y a des vias
+            self.assertEqual(len(plated) > 0, n_vias > 0)  # PTH seulement s'il y a of vias
             holes = root.findall(".//Drill/Hole")
             self.assertEqual(len(holes), 3 + n_vias)
             self.assertTrue(any(h.get("slot") == "Yes" for h in holes))
 
-            # --- continuité relue depuis les Gerber (comme le pipeline RC) ---
+            # --- continuity relue from the Gerber (like the pipeline RC) ---
             top = parse_gerber(os.path.join(d, "F.Cu.gbr"))
             bottom = parse_gerber(os.path.join(d, "B.Cu.gbr"))
             via_coords = {(round(v["x"], 6), round(v["y"], 6))
@@ -880,13 +880,13 @@ class TestExoticE2E(unittest.TestCase):
                             continue
                         hit = next((("top", "f", i) for i, (x, y, _d) in enumerate(top_p[1])
                                     if abs(x - pad["x"]) < 1e-4 and abs(y - pad["y"]) < 1e-4), None)
-                        self.assertIsNotNone(hit, f"pad {net} de {ref} non flashé")
+                        self.assertIsNotNone(hit, f"pad {net} of {ref} no flashed")
                         pad_nodes.append(uf.find(hit))
-                self.assertEqual(len(set(pad_nodes)), 1, f"net {net} non connecté dans le Gerber")
+                self.assertEqual(len(set(pad_nodes)), 1, f"net {net} unconnected in the Gerber")
 
     def test_exotic_board_script(self):
-        """L'exemple examples/exotic_board.py tourne de bout en bout et produit
-        tous les livrables (netlist, JSON, Gerber, drill, IPC-2581, SVG)."""
+        """L'example examples/exotic_board.py tourne of end to end and product
+        all the livrables (netlist, JSON, Gerber, drill, IPC-2581, SVG)."""
         import subprocess
         repo = os.path.join(os.path.dirname(__file__), "..")
         with tempfile.TemporaryDirectory() as d:
@@ -909,8 +909,8 @@ if __name__ == "__main__":
 
 
 class TestPlanesE2E(unittest.TestCase):
-    """E2E des scénarios exigés §9 (plans MCU/ADC et isolation USB) : routage ->
-    DRC clean -> Gerber + drill.drl -> re-parse des livrables."""
+    """E2E of scenarios exigés §9 (plans MCU/ADC and isolation USB) : routing ->
+    DRC clean -> Gerber + drill.drl -> re-parse of livrables."""
 
     def _mcu_board(self):
         state = BoardState()
@@ -937,7 +937,7 @@ class TestPlanesE2E(unittest.TestCase):
     def test_mcu_planes_full_pipeline(self):
         state = self._mcu_board()
         self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
-        state.waive("plane_via_clearance")  # via GND sous plan VDD : anti-pad géré par le DRC
+        state.waive("plane_via_clearance")  # via GND under plan VDD : anti-pad géré by the DRC
         violations = run_drc(state, expected_nets=["SIG", "VDD", "VDDA", "GND"])
         self.assertEqual(violations, [], f"DRC: {violations}")
         with tempfile.TemporaryDirectory() as d:
@@ -945,12 +945,12 @@ class TestPlanesE2E(unittest.TestCase):
             self.assertEqual(len(files), 4)
             top = open(os.path.join(d, "F.Cu.gbr"), encoding="utf-8").read()
             bottom = open(os.path.join(d, "B.Cu.gbr"), encoding="utf-8").read()
-            self.assertIn("G36*", top)     # plans VDD/VDDA en régions sur F.Cu
-            self.assertIn("G36*", bottom)  # plan AGND sur B.Cu
+            self.assertIn("G36*", top)     # plans VDD/VDDA in regions on F.Cu
+            self.assertIn("G36*", bottom)  # plan AGND on B.Cu
             drill = open(os.path.join(d, "drill.drl"), encoding="utf-8").read()
-            self.assertIn(";TYPE=PLATED", drill)   # via GND métallisé
+            self.assertIn(";TYPE=PLATED", drill)   # via GND metallized
             self.assertIn("C0.300", drill)
-            # continuité du net SIG relue depuis le cuivre exporté
+            # continuity of net SIG relue from the copper exported
             tp = parse_gerber(os.path.join(d, "F.Cu.gbr"))
             bp = parse_gerber(os.path.join(d, "B.Cu.gbr"))
             vias = {(round(v["x"], 6), round(v["y"], 6)) for v in state.data["routing"]["nets"]["GND"]["vias"]}
@@ -965,7 +965,7 @@ class TestPlanesE2E(unittest.TestCase):
                                 if abs(x - pad["x"]) < 1e-4 and abs(y - pad["y"]) < 1e-4), None)
                     self.assertIsNotNone(hit)
                     nodes.append(uf.find(hit))
-            self.assertEqual(len(set(nodes)), 1, "SIG non connecté dans le Gerber")
+            self.assertEqual(len(set(nodes)), 1, "SIG unconnected in the Gerber")
 
     def test_usb_isolation_full_pipeline(self):
         state = BoardState()
@@ -985,7 +985,7 @@ class TestPlanesE2E(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             write_gerber(state, d, check=False)
             bottom = open(os.path.join(d, "B.Cu.gbr"), encoding="utf-8").read()
-            # les deux plans de masse (partitions isolées) sont tracés en régions
+            # the deux plans of ground (partitions isolated) sont drawn in regions
             self.assertGreaterEqual(bottom.count("G36*"), 2)
             self.assertIn("X28000000", bottom)
             self.assertIn("X32000000", bottom)
@@ -996,9 +996,9 @@ if __name__ == "__main__":
 
 
 class TestFeaturesE2E(unittest.TestCase):
-    """E2E des options avancées §11 et §19 : length matching, impédance, paire
-    différentielle, keep-out de routage, stackup 4L, types de via — du routage
-    aux livrables Gerber/drill re-parsés."""
+    """E2E of options advanced §11 and §19 : length matching, impedance, pair
+    differential, keep-out of routing, stackup 4L, types of via — routing
+    aux livrables Gerber/drill re-parsed."""
 
     def _check_net_connected_in_gerber(self, state, d, net):
         tp = parse_gerber(os.path.join(d, "F.Cu.gbr"))
@@ -1017,9 +1017,9 @@ class TestFeaturesE2E(unittest.TestCase):
                 if hit is None:
                     hit = next((("bottom", "f", i) for i, (x, y, _d) in enumerate(bp[1])
                                 if abs(x - pad["x"]) < 1e-4 and abs(y - pad["y"]) < 1e-4), None)
-                self.assertIsNotNone(hit, f"pad {net} de {ref} non flashé")
+                self.assertIsNotNone(hit, f"pad {net} of {ref} no flashed")
                 nodes.append(uf.find(hit))
-        self.assertEqual(len(set(nodes)), 1, f"net {net} non connecté dans le Gerber")
+        self.assertEqual(len(set(nodes)), 1, f"net {net} unconnected in the Gerber")
 
     def test_diff_pair_length_impedance_pipeline(self):
         from pcbc.board.router import route_diff_pair
@@ -1080,7 +1080,7 @@ class TestFeaturesE2E(unittest.TestCase):
             {"net": "GND", "x": 2, "y": 0, "size_mm": 1.0},
         ]}
         state.place("R1", 10, 15, layer="top", footprint=fp)
-        # via borgne L1->L2 (autorisé) + via through pour GND
+        # via borgne L1->L2 (allowed) + via through for GND
         state.route_net("SIG", segments=[{"from": [8, 15], "to": [8, 16.4], "layer": "top"}, {"from": [8, 16.4], "to": [20, 16.4], "layer": "top"}, {"from": [20, 16.4], "to": [20, 15], "layer": "top"}],
                         vias=[{"x": 20, "y": 15, "drill_mm": 0.3, "pad_mm": 0.6,
                                "type": "blind", "from_layer": "L1", "to_layer": "L2"}])
@@ -1093,7 +1093,7 @@ class TestFeaturesE2E(unittest.TestCase):
             self.assertIn("In1.Cu.gbr", names)  # L2 = plan GND
             self.assertIn("In2.Cu.gbr", names)  # L3 = plan VDD
             in1 = open(os.path.join(d, "In1.Cu.gbr"), encoding="utf-8").read()
-            self.assertIn("G36*", in1)  # plan GND en région sur couche interne
+            self.assertIn("G36*", in1)  # plan GND in region on layer interne
             drill = open(os.path.join(d, "drill.drl"), encoding="utf-8").read()
             self.assertIn("C0.400", drill)  # via through GND
             self.assertIn("C0.300", drill)  # via borgne SIG
@@ -1104,7 +1104,7 @@ if __name__ == "__main__":
 
 
 class TestFootprintDSLE2E(unittest.TestCase):
-    """E2E : footprints créés au niveau langage -> routage -> livrables re-parsés."""
+    """E2E : footprints created at the level of langage -> routing -> livrables re-parsed."""
 
     def test_footprint_dsl_full_pipeline(self):
         from pcbc.board import footprint, write_gerber
@@ -1131,8 +1131,8 @@ class TestFootprintDSLE2E(unittest.TestCase):
 
 
 class TestLibWriteE2E(unittest.TestCase):
-    """E2E : librairie créée en Python -> .kicad_sym/.kicad_mod -> relue via
-    kcadlib -> composant placé/routé -> Gerber re-parsé."""
+    """E2E : library created in Python -> .kicad_sym/.kicad_mod -> relue via
+    kcadlib -> component placed/routed -> Gerber re-parsed."""
 
     def test_python_lib_to_kicad_and_back_pipeline(self):
         from pcbc.board import lib, footprint, kcadlib, write_gerber
@@ -1149,7 +1149,7 @@ class TestLibWriteE2E(unittest.TestCase):
             self.assertEqual(len(files), 2)
             self.assertTrue(os.path.exists(os.path.join(pretty, "Resistor0603.kicad_mod")))
 
-            # relecture façon KiCad/pcbc
+            # relecture way KiCad/pcbc
             set_kicad_lib_root(d)
             lib2 = kcadlib(sym_path, footprints_root=d)
             R1 = lib2.get("Resistor0603", value="10k")
@@ -1179,8 +1179,8 @@ if __name__ == "__main__":
 
 
 class TestObjectAttributesE2E(unittest.TestCase):
-    """E2E : attributs posés sur les OBJETS (net.current_a, comp.max_current_a)
-    -> synchronisés dans l'état -> vérifiés par le DRC via check()."""
+    """E2E : attributes placed on the OBJECTS (net.current_a, comp.max_current_a)
+    -> synchronisés in l'state -> checked by the DRC via check()."""
 
     def test_net_and_component_current_attrs(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
@@ -1198,9 +1198,9 @@ class TestObjectAttributesE2E(unittest.TestCase):
         R2.pin1 = sig
         R2.pin2 = gnd
 
-        # attributs sur les objets, pas de strings côté carte
+        # attributes on the objects, not of strings Side board
         sig.current_a = 5.0
-        R1.max_current_a = 2.0  # somme des courants des nets des broches > 2 A -> violation
+        R1.max_current_a = 2.0  # sum of currents nets of pins > 2 A -> violation
 
         p = BoardProject(sch)
         p.state.set_board(40, 20, layers=2, ipc_class="2")
@@ -1211,14 +1211,14 @@ class TestObjectAttributesE2E(unittest.TestCase):
         p.place("R2", 30, 10, footprint=fp)
         w_req = width_for_current_amps(5.0)
         p.route_net("SIG", segments=[{"from": [8, 10], "to": [28, 10], "layer": "top",
-                                      "width_mm": w_req / 2}])  # trop étroit pour 5 A
-        v = p.check()  # check() synchronise les attributs objets -> état -> DRC
+                                      "width_mm": w_req / 2}])  # too étroit for 5 A
+        v = p.check()  # check() synchronise the attributes objects -> state -> DRC
         rules = {x.rule for x in v}
         self.assertIn("trace_ampacity", rules)       # net.current_a = 5 A
         self.assertIn("component_current", rules)      # R1.max_current_a = 2 A
-        # l'attribut est bien sur l'objet
+        # l'attribute is bien on l'object
         self.assertEqual(sig.current_a, 5.0)
-        # net_options(net_obj, current_a=...) pose aussi l'attribut
+        # net_options(net_obj, current_a=...) pose also l'attribute
         gnd2 = sch.net("GND2")
         p.net_options(gnd2, current_a=1.0)
         self.assertEqual(gnd2.current_a, 1.0)
@@ -1259,7 +1259,7 @@ if __name__ == "__main__":
 
 
 class TestObjectResolutionE2E(unittest.TestCase):
-    """E2E : toutes les méthodes 'règles' acceptent les objets Net/Component/PinRef."""
+    """E2E : all the methods 'rules' acceptent the objects Net/Component/PinRef."""
 
     def test_rules_accept_objects(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
@@ -1275,14 +1275,14 @@ class TestObjectResolutionE2E(unittest.TestCase):
         p = BoardProject(sch)
         p.state.set_board(40, 20, layers=2, ipc_class="2")
         p.add_net_class("POWER", clearance_mm=0.5, trace_width_mm=0.5)
-        p.assign_net_class(sig, "POWER")                      # objet Net
+        p.assign_net_class(sig, "POWER")                      # object Net
         self.assertEqual(p.state.data["rules"]["net_class_of"]["SIG"], "POWER")
-        p.add_length_group("BUS", [sig, gnd], tolerance_mm=0.5)  # objets Net
+        p.add_length_group("BUS", [sig, gnd], tolerance_mm=0.5)  # objects Net
         names = [g["nets"] for g in p.state.data["rules"]["length_groups"]]
         self.assertIn(["SIG", "GND"], names)
-        p.add_impedance_rule("Z90", 90.0, sig)                # objet -> pattern
+        p.add_impedance_rule("Z90", 90.0, sig)                # object -> pattern
         p.add_custom_rule("clr", "clearance", 0.4, net_a=sig, net_b="*")
-        p.waive("board_outline", net=sig)                     # objet
+        p.waive("board_outline", net=sig)                     # object
         self.assertTrue(any(w.get("net") == "SIG" for w in p.state.data["drc"]["waivers"]))
         p.route_net(sig, segments=[{"from": [0, 5], "to": [5, 5], "layer": "top"}])
         p.remove_net(R1.pin1)                                 # PinRef -> net SIG
@@ -1294,7 +1294,7 @@ if __name__ == "__main__":
 
 
 class TestVoltageAttrE2E(unittest.TestCase):
-    """E2E : net.voltage_v (objet) + pression ambiante globale -> DRC isolation."""
+    """E2E : net.voltage_v (object) + pression ambiante globale -> DRC isolation."""
 
     def test_net_voltage_attr_and_pressure(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
@@ -1308,7 +1308,7 @@ class TestVoltageAttrE2E(unittest.TestCase):
         lv = sch.net("LV")
         R1.pin1 = hv
         R1.pin2 = lv
-        hv.voltage_v = 230.0     # attribut objet
+        hv.voltage_v = 230.0     # attribute object
         lv.voltage_v = 5.0
         p = BoardProject(sch, width_mm=60, height_mm=30, ambient_pressure_hpa=1013.25)
         fp = {"w_mm": 4, "h_mm": 2, "pads": [
@@ -1328,7 +1328,7 @@ if __name__ == "__main__":
 
 
 class TestIPCComplianceE2E(unittest.TestCase):
-    """E2E : conformité IPC 100% — rapport ipc_report sur une carte complète."""
+    """E2E : Compliance IPC 100% — report ipc_report on a board complete."""
 
     def test_ipc_report_e2e(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
@@ -1361,10 +1361,10 @@ class TestIPCComplianceE2E(unittest.TestCase):
                     vias=[{"x": 12, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6},
                           {"x": 32, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6}])
         rep = p.ipc_report()
-        # 12 V vs GND(0) -> isolement requis faible ; pistes à 4 mm -> conforme
+        # 12 V vs GND(0) -> isolement requis faible ; traces to 4 mm -> conforme
         self.assertTrue(rep["compliant"], rep["violations_by_rule"])
         self.assertGreater(len(rep["rules_checked"]), 20)
-        # carte non conforme si pistes trop proches en HT
+        # board no conforme if traces too close in HT
         hv = sch.net("HV")
         hv.voltage_v = 230.0
         p.net_options(hv, voltage_v=230.0)
@@ -1379,8 +1379,8 @@ if __name__ == "__main__":
 
 
 class TestDRCRulesE2E(unittest.TestCase):
-    """Un test e2e par règle DRC qui n'avait pas encore de couverture e2e :
-    la violation est déclenchée volontairement puis assertée via p.check()."""
+    """A test e2e by RULE DRC which n'avait not still of couverture e2e :
+    the violation is déclenchée volontairement then asserted via p.check()."""
 
     def _proj(self, layers=2, ipc="2", w=60, h=30):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
@@ -1406,11 +1406,11 @@ class TestDRCRulesE2E(unittest.TestCase):
 
     def test_e2e_keep_out(self):
         p = self._proj()
-        p.state.add_keep_out(8, 8, 12, 12, reason="antenne")  # R1 (10,10) est dedans
+        p.state.add_keep_out(8, 8, 12, 12, reason="antenne")  # R1 (10,10) is dedans
         self.assertTrue(self._errs(p, "keep_out"))
 
     def test_e2e_min_trace_width(self):
-        p = self._proj(ipc="3")  # min 0.10 mm en classe 3
+        p = self._proj(ipc="3")  # min 0.10 mm in classe 3
         p.route_net("SIG", segments=[{"from": [8, 10], "to": [30, 10], "layer": "top",
                                       "width_mm": 0.05}])
         self.assertTrue(self._errs(p, "min_trace_width"))
@@ -1419,7 +1419,7 @@ class TestDRCRulesE2E(unittest.TestCase):
         p = self._proj()
         p.route_net("SIG", segments=[{"from": [8, 10], "to": [30, 10], "layer": "top", "width_mm": 0.3}])
         p.route_net("GND", segments=[{"from": [12, 10.4], "to": [32, 10.4], "layer": "top", "width_mm": 0.3}])
-        # gap bords = 0.4 - 0.3 = 0.1 < 0.2 requis (classe 2)
+        # gap edges = 0.4 - 0.3 = 0.1 < 0.2 requis (classe 2)
         self.assertTrue(self._errs(p, "net_clearance"))
 
     def test_e2e_same_net_clearance(self):
@@ -1437,7 +1437,7 @@ class TestDRCRulesE2E(unittest.TestCase):
         p.net_options("GND", voltage_v=0.0)
         p.route_net("SIG", segments=[{"from": [8, 10], "to": [30, 10], "layer": "L1", "width_mm": 0.3}])
         p.route_net("GND", segments=[{"from": [8, 10], "to": [30, 10], "layer": "L2", "width_mm": 0.3}])
-        # 3000 V exigent 0.3 mm de prepreg, h = 0.1 mm -> violation entre couches
+        # 3000 V exigent 0.3 mm of prepreg, h = 0.1 mm -> violation between layers
         self.assertTrue(self._errs(p, "dielectric_withstand"))
 
     def test_e2e_min_via_drill(self):
@@ -1452,7 +1452,7 @@ class TestDRCRulesE2E(unittest.TestCase):
 
     def test_e2e_via_type(self):
         p = self._proj(layers=4)
-        # microvia sur plus d'une couche -> refusé
+        # microvia on more d'a layer -> refused
         p.route_net("SIG", vias=[{"x": 20, "y": 15, "drill_mm": 0.3, "pad_mm": 0.6,
                                   "type": "micro", "from_layer": "L1", "to_layer": "L3"}])
         self.assertTrue(self._errs(p, "via_type"))
@@ -1465,7 +1465,7 @@ class TestDRCRulesE2E(unittest.TestCase):
 
     def test_e2e_aspect_ratio(self):
         p = self._proj()
-        # épaisseur 1.6 / perçage 0.19 = 8.4 > 8.0 max (classe 2)
+        # thickness 1.6 / drill 0.19 = 8.4 > 8.0 max (classe 2)
         p.route_net("SIG", vias=[{"x": 20, "y": 10, "drill_mm": 0.19, "pad_mm": 0.6}])
         self.assertTrue(self._errs(p, "aspect_ratio"))
 
@@ -1487,7 +1487,7 @@ class TestDRCRulesE2E(unittest.TestCase):
         p.state.data["board"]["stackup"] = {"er": 4.5, "h_mm": 1.6, "t_mm": 0.035}
         p.add_impedance_rule("Z90", 90.0, "SIG", tolerance_pct=10.0)
         p.route_net("SIG", segments=[{"from": [8, 10], "to": [30, 10], "layer": "top",
-                                      "width_mm": 0.2}])  # ~0.2 mm != largeur 90 ohm
+                                      "width_mm": 0.2}])  # ~0.2 mm != width 90 ohm
         self.assertTrue(self._errs(p, "impedance_mismatch"))
 
     def test_e2e_diff_pair_skew(self):
@@ -1503,14 +1503,14 @@ class TestDRCRulesE2E(unittest.TestCase):
     def test_e2e_diff_pair_width(self):
         p = self._proj()
         p.diff_pair("P", "SIG", "GND", width_mm=0.3)
-        p.net_options("GND", width_mm=0.5)  # largeur différente de celle de la paire
+        p.net_options("GND", width_mm=0.5)  # width different of the one of the pair
         p.route_net("SIG", segments=[{"from": [8, 10], "to": [28, 10], "layer": "top", "width_mm": 0.3}])
         p.route_net("GND", segments=[{"from": [12, 14], "to": [32, 14], "layer": "top", "width_mm": 0.5}])
         self.assertTrue(self._errs(p, "diff_pair_width"))
 
     def test_e2e_silk_on_pad(self):
         p = self._proj()
-        p.state.add_silk_text("X", 7.5, 9.5, size=2.0)  # boîte chevauche le pad SIG (8,10)
+        p.state.add_silk_text("X", 7.5, 9.5, size=2.0)  # box overlaps the pad SIG (8,10)
         v = [x for x in p.check() if x.rule == "silk_on_pad"]
         self.assertTrue(any(x.severity == "warning" for x in v))
         self.assertFalse(any(x.severity == "error" for x in v))
@@ -1518,8 +1518,8 @@ class TestDRCRulesE2E(unittest.TestCase):
     def test_e2e_pad_grid_alignment(self):
         p = self._proj()
         p.state.data["board"]["grid_mm"] = 0.1
-        # pad décalé de 0.05 mm (hors grille 0.1) : à la pose, l'offset est snappé au
-        # CEIL -> -0.5 mm, le pad colle à la grille -> plus de no-go pad_grid_alignment
+        # pad shifted of 0.05 mm (hors grille 0.1) : to the pose, l'offset is snapped au
+        # CEIL -> -0.5 mm, the pad colle to the grid -> more of no-go pad_grid_alignment
         p.place("R2", 30, 10, footprint={"w_mm": 4, "h_mm": 2,
                                         "pads": [{"net": "SIG", "x": -0.55, "y": 0, "size_mm": 0.4}]})
         pad = p.state.data["placement"]["R2"]["footprint"]["pads"][0]
@@ -1530,16 +1530,16 @@ class TestDRCRulesE2E(unittest.TestCase):
     def test_e2e_trace_width_grid(self):
         p = self._proj()
         p.state.data["board"]["grid_mm"] = 0.1
-        # largeur de net posée non multiple impair de la grille -> no-go
+        # width of net placed no multiple impair of the grid -> no-go
         p.state.data["routing"]["nets"]["SIG"] = {"segments": [], "vias": [], "width_mm": 0.15}
         self.assertTrue(self._errs(p, "trace_width_grid"))
 
 
 class TestBusLengthMatchE2E(unittest.TestCase):
-    """E2E : bus de N=8 signaux en longueurs identiques (length group) avec
-    N paires de pads disposées aléatoirement (seed fixe) : 8 pads à gauche,
-    8 à droite, appariement par permutation aléatoire. route_all route le bus
-    (longueurs brutes différentes) puis length-matche par trombones."""
+    """E2E : bus of N=8 signaux in lengths identiques (length group) with
+    N pairs of pads arranged randomly (seed fixe) : 8 pads to gauche,
+    8 to droite, appariement by permutation random. route_all route the bus
+    (lengths brutes different) then length-matche by trombones."""
 
     def test_e2e_bus_8_pairs_random_length_matched(self):
         import random
@@ -1556,22 +1556,22 @@ class TestBusLengthMatchE2E(unittest.TestCase):
             L = Resistor0603_10k(value="10k")
             R = Resistor0603_10k(value="10k")
             d = sch.net("D%d" % i)
-            L.pin1 = d          # pad de gauche sur D{i}
-            R.pin1 = d          # pad de droite (appariement aléatoire) sur D{i}
+            L.pin1 = d          # pad of gauche on D{i}
+            R.pin1 = d          # pad of droite (appariement random) on D{i}
             left.append(L)
             right.append(R)
             nets.append("D%d" % i)
         p = BoardProject(sch, width_mm=80, height_mm=60, layers=2, grid_mm=0.5,
                          auto_planes_from_schematic=False)
         rng = random.Random(42)
-        # positions aléatoires (seed fixe) : 8 slots par colonne (espacés, avec
-        # jitter) mélangés, et appariement gauche/droite par permutation aléatoire
+        # positions random (seed fixe) : 8 slots by column (espacés, with
+        # jitter) mélangés, and appariement gauche/droite by permutation random
         ys_l = [6 + 7 * i for i in range(N)]
         ys_r = [6 + 7 * i for i in range(N)]
         rng.shuffle(ys_l)
         rng.shuffle(ys_r)
         perm = list(range(N))
-        rng.shuffle(perm)  # D{i} relie le pad gauche i au pad droit perm[i]
+        rng.shuffle(perm)  # D{i} connects the pad gauche i au pad droit perm[i]
         for i in range(N):
             p.place(left[i].designator, round((8 + rng.uniform(0, 2)) * 2) / 2, round(ys_l[i] * 2) / 2,
                     footprint={"w_mm": 2, "h_mm": 2,
@@ -1582,21 +1582,21 @@ class TestBusLengthMatchE2E(unittest.TestCase):
                                "pads": [{"net": "D%d" % i, "x": 0, "y": 0, "size_mm": 1.0}]})
         p.add_length_group("BUS", nets, tolerance_mm=0.5)
         p.route_all()
-        # tous les nets routés, longueurs finales dans la tolérance du groupe
+        # all nets routed, lengths finales in the tolerance of group
         lengths = {n: net_length_mm(p.state, n) for n in nets}
         self.assertTrue(all(l > 0 for l in lengths.values()), lengths)
         self.assertLessEqual(max(lengths.values()) - min(lengths.values()), 0.5 + 1e-6,
                              lengths)
-        # DRC : aucune violation length_match (ni connectivité)
+        # DRC : no violation length_match (ni connectivity)
         errs = [v for v in p.check() if v.severity == "error"
                 and v.rule in ("length_match", "net_connectivity", "net_routed")]
         self.assertEqual(errs, [], f"DRC: {errs}")
 
 
 class TestEdgeNearSnapE2E(unittest.TestCase):
-    """E2E : preplace_edge(near=(x, y)) — positionnement approximatif + snap magnétique
-    sur le bord le plus proche, générique (toute forme de contour). offset_mm négatif
-    = écart rentré dans la carte, positif = dépassement hors du contour."""
+    """E2E : preplace_edge(near=(x, y)) — positionnement approximatif + snap magnetic
+    on the edge the more close, generic (all shape of outline). offset_mm negative
+    = gap entered in the board, positif = Overflow hors of outline."""
 
     def _proj(self, w=60, h=40, outline=None):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
@@ -1613,7 +1613,7 @@ class TestEdgeNearSnapE2E(unittest.TestCase):
 
     def test_near_snaps_right_edge_with_gap(self):
         p, J1 = self._proj()
-        # position approximative (55, 10) -> snap sur le bord droit x=60, écart -4 -> x=56
+        # position approximative (55, 10) -> snap on the edge droit x=60, gap -4 -> x=56
         p.preplace_edge(J1, near=(55, 10), offset_mm=-4.0,
                         footprint={"w_mm": 8, "h_mm": 8,
                                    "pads": [{"net": "SIG", "x": -3.5, "y": 0, "size_mm": 1.0},
@@ -1621,13 +1621,13 @@ class TestEdgeNearSnapE2E(unittest.TestCase):
         e = p.state.data["placement"]["J1"]
         self.assertTrue(e["on_edge"])
         self.assertTrue(e["locked"])
-        self.assertAlmostEqual(e["x"], 56.0, places=6)   # 60 - 4, snappé grille 0.5
+        self.assertAlmostEqual(e["x"], 56.0, places=6)   # 60 - 4, snapped grille 0.5
         self.assertAlmostEqual(e["y"], 10.0, places=6)
         self.assertEqual(e["rot"] % 360, 0.0)             # normale sortante = +x -> 0 deg
 
     def test_near_overhang_outside(self):
         p, J1 = self._proj()
-        # dépassement : offset positif -> centre HORS du contour (x=62 > 60)
+        # Overflow : offset positif -> center HORS of outline (x=62 > 60)
         p.preplace_edge(J1, near=(58, 30), offset_mm=2.0,
                         footprint={"w_mm": 8, "h_mm": 8,
                                    "pads": [{"net": "SIG", "x": -3.5, "y": 0, "size_mm": 1.0},
@@ -1635,14 +1635,14 @@ class TestEdgeNearSnapE2E(unittest.TestCase):
         e = p.state.data["placement"]["J1"]
         self.assertAlmostEqual(e["x"], 62.0, places=6)
         self.assertAlmostEqual(e["y"], 30.0, places=6)
-        self.assertTrue(e["on_edge"])  # pas de DRC board_outline malgré le dépassement
+        self.assertTrue(e["on_edge"])  # not of DRC board_outline despite the Overflow
         self.assertEqual([v for v in p.check() if v.rule == "board_outline" and v.ref == "J1"], [])
 
     def test_near_works_on_any_outline_shape(self):
-        # contour en L (pas un rectangle, pas un anneau) : le snap trouve le bord le plus proche
+        # outline in L (not a rectangle, not a anneau) : the snap trouve the edge the more close
         outline = [[0, 0], [40, 0], [40, 20], [20, 20], [20, 40], [0, 40]]
         p, J1 = self._proj(w=40, h=40, outline=outline)
-        # près du segment vertical x=20 (branche basse) -> snap sur x=20, normale +x
+        # near of segment vertical x=20 (branch basse) -> snap on x=20, normale +x
         p.preplace_edge(J1, near=(24, 30), offset_mm=-3.0,
                         footprint={"w_mm": 8, "h_mm": 8,
                                    "pads": [{"net": "SIG", "x": -3.5, "y": 0, "size_mm": 1.0},
@@ -1655,8 +1655,8 @@ class TestEdgeNearSnapE2E(unittest.TestCase):
 
 
 class TestGerberStairSmoothingE2E(unittest.TestCase):
-    """E2E : les escaliers de la grille sont lissés en gerber par des triangles
-    de chanfrein 45° (régions G36) dans la couche cuivre."""
+    """E2E : the escaliers of the grid sont lissés in gerber by of triangles
+    of chanfrein 45° (regions G36) in the layer copper."""
 
     def test_staircase_corners_emitted_as_triangles(self):
         import tempfile
@@ -1678,7 +1678,7 @@ class TestGerberStairSmoothingE2E(unittest.TestCase):
             {"net": "GND", "x": 2, "y": -2.5, "size_mm": 1.0}]}
         p.place("R1", 10, 10, footprint=fp)
         p.place("R2", 30, 10, footprint=fp)
-        # escalier manuel en top : 4 coins à 90°
+        # escalier manuel in top : 4 corners to 90°
         p.route_net("SIG", segments=[
             {"from": [8, 10], "to": [12, 10], "layer": "top", "width_mm": 0.5},
             {"from": [12, 10], "to": [12, 14], "layer": "top", "width_mm": 0.5},
@@ -1693,13 +1693,13 @@ class TestGerberStairSmoothingE2E(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             files = write_gerber(p.state, d, check=True)
             fcu = open(os.path.join(d, "F.Cu.gbr"), encoding="utf-8").read()
-        # 4 coins à 90° -> 4 régions G36 (triangles) en plus des pistes
+        # 4 corners to 90° -> 4 regions G36 (triangles) in more of traces
         self.assertEqual(fcu.count("G36*"), 4, fcu[-800:])
         self.assertEqual(fcu.count("G37*"), 4)
 
 
 class TestMaskSilkE2E(unittest.TestCase):
-    """E2E : options langage masque/sérigraphie -> package fab vérifié."""
+    """E2E : options langage masque/silkscreen -> package fab checked."""
 
     def test_fab_with_silk_and_mask_options(self):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
@@ -1708,7 +1708,7 @@ class TestMaskSilkE2E(unittest.TestCase):
         from userlib.parts import Resistor0603_10k
         sch = new_schematic("silk_e2e")
         R1 = Resistor0603_10k(value="10k")
-        R1.silk_text = "R1 10k"          # sérigraphie au niveau composant
+        R1.silk_text = "R1 10k"          # silkscreen at the level of component
         sig = sch.net("SIG")
         gnd = sch.net("GND")
         R1.pin1 = sig
@@ -1723,7 +1723,7 @@ class TestMaskSilkE2E(unittest.TestCase):
             p.fab(d)   # synchronise comp.silk_text -> board.silk
             silk = open(os.path.join(d, "F.SilkS.gbr"), encoding="utf-8").read()
             self.assertIn("G04 DEMO*", silk)
-            self.assertIn("G04 R1 10k*", silk)   # comp.silk_text synchronisé
+            self.assertIn("G04 R1 10k*", silk)   # comp.silk_text synchronized
             mask = open(os.path.join(d, "F.Mask.gbr"), encoding="utf-8").read()
             self.assertIn("C,1.300000", mask)    # pad 1.0 + 2*0.15
             self.assertIn("G36*", mask)           # mask_opening
@@ -1736,7 +1736,7 @@ if __name__ == "__main__":
 
 
 class TestSvgLogoE2E(unittest.TestCase):
-    """E2E : logo SVG (style Inkscape) -> package fab avec F.SilkS en régions."""
+    """E2E : logo SVG (style Inkscape) -> package fab with F.SilkS in regions."""
 
     def test_fab_with_svg_logo(self):
         from pcbc import new_schematic
@@ -1751,16 +1751,16 @@ class TestSvgLogoE2E(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p.fab(d)
             silk = open(os.path.join(d, "F.SilkS.gbr"), encoding="utf-8").read()
-            self.assertIn("G36*", silk)   # logo rendu en régions remplies
+            self.assertIn("G36*", silk)   # logo rendu in regions remplies
             self.assertIn("G37*", silk)
             self.assertTrue(os.path.exists(os.path.join(d, "bom.csv")))
             self.assertTrue(os.path.exists(os.path.join(d, "F.Mask.gbr")))
 
 
 class TestOrangeCrabE2E(unittest.TestCase):
-    """Scénario 1 OrangeCrab (sous-ensemble, orangecrab-fpga/orangecrab-hardware
-    r0.2.1, CERN OHL v1.2) : placement + routage extraits tels quels du
-    .kicad_pcb amont (6 couches) -> DRC pcbc seule, aucun routage pcbc."""
+    """Scenario 1 OrangeCrab (under-set, orangecrab-FPGA/orangecrab-hardware
+    r0.2.1, CERN OHL v1.2) : placement + routing extraits tels quels of
+    .kicad_pcb amont (6 layers) -> DRC pcbc seule, no routing pcbc."""
 
     def test_kicad_placement_routing_pcbc_drc_only(self):
         import sys as _sys
@@ -1768,42 +1768,42 @@ class TestOrangeCrabE2E(unittest.TestCase):
         from orangecrab import scenario_kicad_drc
         from orangecrab_upstream_layout import ORANGECRAB_SUBNETS
         state, violations, (n_seg, n_via) = scenario_kicad_drc()
-        # le routage amont a bien été importé
+        # routing amont a bien been importé
         self.assertGreater(n_seg, 500)
         self.assertGreater(n_via, 100)
         errors = [v for v in violations if v.severity == "error"]
         rules = {v.rule for v in errors}
-        # tous les nets du sous-ensemble sont routés (pas de net_routed)
+        # all nets of under-set sont routed (not of net_routed)
         self.assertNotIn("net_routed", rules)
-        # pads alignés sur la grille opérateur 0.025 mm (offsets snappés au CEIL
-        # à la pose, rotations snappées 90 deg) -> pad_grid_alignment clean
+        # pads aligned on the grid operator 0.025 mm (offsets snapped au CEIL
+        # to the pose, rotations snapped 90 deg) -> pad_grid_alignment clean
         self.assertNotIn("pad_grid_alignment", rules)
-        # tailles de pad snappées au ceil+impair à la pose (grille explicite) :
-        # aucune erreur pad_size_grid (2N+1 x grille garanti par construction)
+        # sizes of pad snapped au ceil+impair to the pose (grille explicit) :
+        # no error pad_size_grid (2N+1 x grille garanti by construction)
         self.assertNotIn("pad_size_grid", rules)
-        # placement propre : contour, recouvrements, keep-out, NPTH
+        # placement propre : outline, overlaps, keep-out, NPTH
         self.assertNotIn("board_outline", rules)
         self.assertNotIn("component_clearance", rules)
-        # connectivité : résolue par les zones cuivre amont importées avec leurs
-        # polygones (ORANGECRAB_ZONES : GND/VSYS/P3.3V/PUSB_VBUS) — les vias de
-        # stitching y atterrissent. Seul le pad P3.3V de U1 (net amont
-        # "Net-(U1-Pad6)" sans cuivre propre) est dérogé, documenté.
+        # connectivity : résolue by the zones copper amont importées with leurs
+        # polygons (ORANGECRAB_ZONES : GND/VSYS/P3.3V/PUSB_VBUS) — the vias of
+        # stitching y atterrissent. Seul the pad P3.3V of U1 (net amont
+        # "Net-(U1-Pad6)" without copper propre) is waived, documented.
         self.assertNotIn("net_connectivity", rules)
-        # limites fab réelles de la carte amont posées dans design_rules
-        # (trace_min 0.0889, via 0.15/0.23) -> plus d'erreur de largeur/via
+        # limits fab real of the board amont placed in design_rules
+        # (trace_min 0.0889, via 0.15/0.23) -> more d'error of width/via
         self.assertNotIn("min_trace_width", rules)
         self.assertNotIn("min_via_drill", rules)
         self.assertNotIn("annular_ring", rules)
-        # U3 décalé de 2 cellules (0.05 mm) à la pose : le near-miss du snap
-        # ceil des pads sur USB_DM/USB_DP/GND est corrigé -> 0 erreur DRC
+        # U3 shifted of 2 cellules (0.05 mm) to the pose : the near-miss of snap
+        # ceil of pads on USB_DM/USB_DP/GND is corrigé -> 0 error DRC
         self.assertNotIn("net_clearance", rules)
         self.assertEqual(errors, [])
 
 
 class TestHierarchicalMultiFileE2E(unittest.TestCase):
-    """Design hiérarchique multi-fichiers (examples/hier/) : l'objet PowerStage
-    (power_stage.py) importe le sous-design RC (rc_stage.py), le design parent
-    (hierarchical_demo.py) est découpé en étages @design/@placement/@routing."""
+    """Design hierarchical multi-files (examples/hier/) : l'object PowerStage
+    (power_stage.py) imports the under-design RC (rc_stage.py), the design parent
+    (hierarchical_demo.py) is cut out in stages @design/@placement/@routing."""
 
     def test_hierarchical_multifile_pcbc_runner(self):
         import shutil
@@ -1821,7 +1821,7 @@ class TestHierarchicalMultiFileE2E(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr[-2000:] + r.stdout[-2000:])
             for stage in ("@design", "@placement", "@routing"):
                 self.assertIn(stage, r.stdout)
-            self.assertIn("DRC: 0 erreur(s)", r.stdout)
+            self.assertIn("DRC: 0 error(s)", r.stdout)
             self.assertNotIn("FAILED", r.stdout)
             with open(os.path.join(d, "hier.net"), encoding="utf-8") as fh:
                 netlist = fh.read()
@@ -1842,4 +1842,4 @@ class TestHierarchicalMultiFileE2E(unittest.TestCase):
                 cwd=d, env=env, capture_output=True, text=True, timeout=120,
             )
             self.assertEqual(r.returncode, 0, r.stderr[-2000:])
-            self.assertIn("OK: demo hiérarchique multi-fichiers sans erreur", r.stdout)
+            self.assertIn("OK: demo hierarchical multi-files without error", r.stdout)

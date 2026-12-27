@@ -4,7 +4,7 @@ from enum import Enum
 class IOType(Enum):
     PASSIVE = "passive"
     INPUT = "entree"
-    OUTPUT = "sortie"
+    OUTPUT = "output"
     POWER = "power"
     GROUND = "ground"
     NC = "nc"

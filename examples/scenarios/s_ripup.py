@@ -1,4 +1,4 @@
-"""Scénario : rip-up puis re-route."""
+"""Scenario : rip-up then re-route."""
 import os
 import sys
 
@@ -22,7 +22,7 @@ def s_ripup():
 
 
 def main():
-    scenario("rip-up puis re-route", s_ripup)
+    scenario("rip-up then re-route", s_ripup)
 
 
 if __name__ == "__main__":

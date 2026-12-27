@@ -120,13 +120,13 @@ def _collect_state(state, stage, violations=None, expected_nets=None, sch=None):
                   and getattr(v, "rule", None) in PLACEMENT_RULES]
         placed = len(state.data.get("placement", {}))
         total = len(sch.components) if sch is not None else placed
-        progress = _progress(placed, total, "composants placés")
+        progress = _progress(placed, total, "components placed")
     else:
         errors = [v for v in violations if getattr(v, "severity", None) == "error"]
         nets = state.data.get("routing", {}).get("nets", {})
         routed = sum(1 for n in nets.values() if n.get("segments") or n.get("vias"))
         total = len(sch.nets) if sch is not None else len(nets)
-        progress = _progress(routed, total, "nets routés")
+        progress = _progress(routed, total, "nets routed")
     return {
         "violations": [_ser_violation(v) for v in violations],
         "errors": [getattr(v, "message", str(v)) for v in errors],
@@ -219,7 +219,7 @@ def format_line(r):
     info = r.get("info") or {}
     if r["ok"] and info:
         if r["stage"] == "design":
-            line += "  %d composants, %d nets, DRC: %d erreur(s)" % (
+            line += "  %d components, %d nets, DRC: %d error(s)" % (
                 len(info.get("components", [])),
                 len(info.get("nets", [])),
                 len(info.get("errors", [])),
@@ -227,12 +227,12 @@ def format_line(r):
         else:
             prog = info.get("progress")
             if prog:
-                line += "  %d/%d %s (%d%%), DRC: %d erreur(s)" % (
+                line += "  %d/%d %s (%d%%), DRC: %d error(s)" % (
                     prog["done"], prog["total"], prog["label"], prog["pct"],
                     len(info.get("errors", [])),
                 )
             else:
-                line += "  DRC: %d erreur(s)" % len(info.get("errors", []))
+                line += "  DRC: %d error(s)" % len(info.get("errors", []))
     elif not r["ok"] and r.get("error"):
         line += "\n" + r["error"].rstrip()
     return line

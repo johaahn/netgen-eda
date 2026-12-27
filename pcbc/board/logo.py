@@ -1,16 +1,16 @@
-"""Logo SVG (sous-ensemble Inkscape) -> polygones en mm pour la sérigraphie.
+"""Logo SVG (under-set Inkscape) -> polygons in mm for the silkscreen.
 
-Sous-ensemble supporté : path (M/L/H/V/C/S/Q/T/A/Z), rect, circle, ellipse,
-line, polyline, polygon, groupes avec transform (translate/scale/rotate/
-matrix). Dégradés, filtres, <text>, <image>, <use> : ignorés avec warning.
-L'axe Y du SVG est inversé (SVG y-down -> board y-up).
+Under-set supported : path (M/L/H/V/C/S/Q/T/A/Z), rect, circle, ellipse,
+line, polyline, polygon, groups with transform (translate/scale/rotate/
+matrix). Degraded, filters, <text>, <image>, <use> : ignored with warning.
+L'axe Y of SVG is inverted (SVG y-down -> board y-up).
 """
 
 import math
 import re
 import xml.etree.ElementTree as ET
 
-_TOL_PX = 0.2  # tolérance d'aplatissement des courbes, en unités SVG
+_TOL_PX = 0.2  # tolerance d'aplatissement of courbes, in units SVG
 
 _NUM = r"[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?"
 
@@ -151,7 +151,7 @@ def _arc_to_points(x0, y0, rx, ry, phi, large, sweep, x1, y1, out):
 
 
 def _path_polygons(d, warnings):
-    """Parse un attribut d de path -> liste de polygones (listes de points)."""
+    """Parse a attribute d of path -> list of polygons (lists of points)."""
     tokens = re.findall(r"[MmLlHhVvCcSsQqTtAaZz]|" + _NUM, d)
     polys = []
     cur = []
@@ -216,7 +216,7 @@ def _path_polygons(d, warnings):
         elif c == "S":
             v = _nums(" ".join(tokens[i:i + 4]))
             i += 4
-            # réflexion du point de contrôle précédent (approximation si autre cmd)
+            # réflexion of point of check previous (approximation if other cmd)
             p1 = (2 * x - cur[-1][0], 2 * y - cur[-1][1]) if cur else (x, y)
             p2 = (v[0] + x, v[1] + y) if rel else (v[0], v[1])
             p3 = (v[2] + x, v[3] + y) if rel else (v[2], v[3])
@@ -260,7 +260,7 @@ def _strip(tag):
 
 
 def _unit_scale(width_attr, viewbox):
-    """Facteur user-unit -> mm, déduit de l'attribut width (défaut px 96dpi)."""
+    """Facteur user-unit -> mm, inferred of l'attribute width (default px 96dpi)."""
     if width_attr:
         m = re.match(r"^\s*(" + _NUM + r")\s*([a-z%]*)$", width_attr)
         if m:
@@ -272,10 +272,10 @@ def _unit_scale(width_attr, viewbox):
 
 
 def svg_to_polygons(source, width_mm=None):
-    """Parse un SVG (chemin ou texte XML) -> (polygones en mm, warnings).
+    """Parse a SVG (path or text XML) -> (polygons in mm, warnings).
 
-    Origine en haut à gauche du viewBox, axe Y inversé (board y-up).
-    width_mm : si donné, met à l'échelle pour que la largeur fasse width_mm.
+    Origin in haut to gauche of viewBox, axe Y inverted (board y-up).
+    width_mm : if given, met to l'scale for that the width fasse width_mm.
     """
     warnings = []
     if source.lstrip()[:5] == "<?xml" or "<svg" in source[:500]:
@@ -285,7 +285,7 @@ def svg_to_polygons(source, width_mm=None):
             text = f.read()
     root = ET.fromstring(text)
     if _strip(root.tag) != "svg":
-        raise ValueError("le fichier n'est pas un <svg>")
+        raise ValueError("the file n'is not a <svg>")
     vb = root.get("viewBox")
     if vb:
         v = _nums(vb)
@@ -307,13 +307,13 @@ def svg_to_polygons(source, width_mm=None):
         tm = _mat_mul(m, parse_transform(el.get("transform")))
         if tag in ("defs", "metadata", "style", "script", "title", "desc"):
             if tag in ("script",):
-                warnings.append("élément <script> ignoré")
+                warnings.append("element <script> ignored")
             return
         if tag in ("linearGradient", "radialGradient", "filter", "mask", "clipPath",
                    "pattern", "marker", "symbol"):
             return
         if tag in ("text", "tspan", "image", "use"):
-            warnings.append(f"élément <{tag}> ignoré (non vectoriel simple)")
+            warnings.append(f"element <{tag}> ignored (no vectoriel simple)")
             return
         pts = None
         if tag == "path":
@@ -355,7 +355,7 @@ def svg_to_polygons(source, width_mm=None):
                 if len(poly) < 2:
                     continue
                 out = [_apply(tm, px, py) for px, py in poly]
-                # origine en bas à gauche du viewBox, axe Y inversé (board y-up), échelle mm
+                # origin in bas to gauche of viewBox, axe Y inverted (board y-up), scale mm
                 mm = [((px - vx) * scale, (vy + vh - py) * scale) for px, py in out]
                 if len(mm) >= 3:
                     polys.append(mm)
@@ -369,7 +369,7 @@ def svg_to_polygons(source, width_mm=None):
 
 
 def place_logo(polys, x, y, rot=0.0):
-    """Positionne les polygones du logo (origine bas-gauche) en (x, y) avec rotation."""
+    """Positionne the polygons of logo (origin bas-gauche) in (x, y) with rotation."""
     a = math.radians(rot)
     ca, sa = math.cos(a), math.sin(a)
     out = []

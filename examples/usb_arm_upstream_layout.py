@@ -1,8 +1,8 @@
-"""Placement et empreintes extraits du tomu.kicad_pcb amont
-(im-tomu/tomu-hardware, KiCad 4) : carte 13.0 x 9.4 mm, 2 couches.
-Licence amont : CC-BY-SA 4.0 ou TAPR OHL 1.0
+"""Placement and footprints extraits of tomu.kicad_pcb amont
+(im-tomu/tomu-hardware, KiCad 4) : board 13.0 x 9.4 mm, 2 layers.
+License amont : CC-BY-ITS 4.0 or TAPR OHL 1.0
 (https://github.com/im-tomu/tomu-hardware).
-Coordonnees normalisees a l'origine du contour, axe Y inverse, rot niee.
+Coordonnees normalisees a l'origin of outline, axe Y inverse, rot niee.
 """
 
 TOMU_FPS = {

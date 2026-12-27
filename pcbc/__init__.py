@@ -44,7 +44,7 @@ def display_power():
     return current_schematic().display_power()
 
 
-# --- DSL carte au niveau racine (contexte courant, comme display()/netlist()) ---
+# --- DSL board at the level of root (contexte current, like display()/netlist()) ---
 from .board.project import board as _board, current_board as _current_board
 from .board.footprint import Footprint, footprint
 from .board.landpattern import land_pattern, land_pattern_2pin, land_pattern_ic
@@ -55,7 +55,7 @@ from .board.fab import fab_package, write_pnp_csv
 
 
 def board(path="board_state.json", **board_kwargs):
-    """Crée/recharge la carte du schéma courant (dernier créé)."""
+    """Creates/recharge the board of schematic current (dernier created)."""
     return _board(path, **board_kwargs)
 
 
@@ -63,7 +63,7 @@ current_board = _current_board
 
 
 def __getattr__(name):
-    # délégation vers la carte courante : preplace(...), auto_place(...), route_all(),
+    # Delegation towards the board courante : preplace(...), auto_place(...), route_all(),
     # check(), gerber(...), net_options(...), save(), checkpoint(...)...
     return getattr(_current_board(), name)
 

@@ -1,4 +1,4 @@
-"""Scénario : lien direct.  PYTHONPATH=../.. python -m pcbc s_direct.py"""
+"""Scenario : direct link.  PYTHONPATH=../.. python -m pcbc s_direct.py"""
 import os
 import sys
 
@@ -19,7 +19,7 @@ def s_direct():
 
 
 def main():
-    scenario("lien direct", s_direct)
+    scenario("direct link", s_direct)
 
 
 if __name__ == "__main__":

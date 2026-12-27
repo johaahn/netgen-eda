@@ -1,9 +1,9 @@
-"""Lancement de GerbView (KiCad) sur un dossier de Gerber — sans taper la commande.
+"""Lancement of GerbView (KiCad) on a folder of Gerber — without taper the commande.
 
-    ng.view("out/exotic")            # ouvre gerbview avec F.Cu, B.Cu, In*.Cu, Edge.Cuts, drill.drl
-    cmd = gerbview_command("out/exotic")   # argv prêt (testable sans lancer)
+    ng.view("out/exotic")            # ouvre gerbview with F.Cu, B.Cu, In*.Cu, Edge.Cuts, drill.drl
+    cmd = gerbview_command("out/exotic")   # argv prêt (testable without run)
 
-Sans gerbview installé, `view()` renvoie None et un message (fallback: render_svg).
+Without gerbview installed, `view()` renvoie None and a message (fallback: render_svg).
 """
 
 import glob
@@ -15,7 +15,7 @@ _GERBER_ORDER = ["F.Cu.gbr", "B.Cu.gbr", "Edge.Cuts.gbr", "drill.drl"]
 
 
 def gerber_files(outdir):
-    """Fichiers Gerber/Excellon du dossier, dans l'ordre d'affichage conseillé."""
+    """Files Gerber/Excellon of folder, in l'ordre d'affichage advised."""
     files = []
     for name in _GERBER_ORDER:
         p = os.path.join(outdir, name)
@@ -27,16 +27,16 @@ def gerber_files(outdir):
 
 
 def gerbview_command(outdir="."):
-    """Commande gerbview (argv) pour visualiser le dossier de Gerber."""
+    """Commande gerbview (argv) for visualiser the folder of Gerber."""
     files = gerber_files(outdir)
     if not files:
-        raise FileNotFoundError(f"aucun fichier Gerber dans {outdir!r} (exporter d'abord avec gerber(...))")
+        raise FileNotFoundError(f"no file Gerber in {outdir!r} (export d'abord with gerber(...))")
     return ["gerbview"] + files
 
 
 def view(outdir=".", wait=False):
-    """Ouvre GerbView sur le dossier de Gerber. Retourne la commande lancée,
-    ou None si gerbview n'est pas installé (message dans ce cas)."""
+    """Ouvre GerbView on the folder of Gerber. Returns the commande lancée,
+    or None if gerbview n'is not installed (message in this cas)."""
     cmd = gerbview_command(outdir)
     exe = shutil.which("gerbview") or shutil.which("kicad-gerbview")
     if exe is None:

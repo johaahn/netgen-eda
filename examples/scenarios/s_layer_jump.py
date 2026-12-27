@@ -1,4 +1,4 @@
-"""Scénario : saut de couche 4L (via)."""
+"""Scenario : layer jump 4L (via)."""
 import os
 import sys
 
@@ -17,13 +17,13 @@ def s_layer_jump():
                                    {"from": [20, 0], "to": [20, 20], "layer": "L4", "width_mm": 0.2}])
     assert connect_net(st, "SIG", grid_mm=0.5)
     vias = st.data["routing"]["nets"]["SIG"].get("vias", [])
-    assert vias, "aucun via posé"
+    assert vias, "no via placed"
     clean(st)
     return st
 
 
 def main():
-    scenario("saut de couche 4L", s_layer_jump)
+    scenario("layer jump 4L", s_layer_jump)
 
 
 if __name__ == "__main__":

@@ -1,168 +1,168 @@
-# PCBC — Spécification d'architecture
+# PCBC — Specification d'architecture
 
-Génération programmatique de schémas électroniques et de netlists en Python.
+Génération programmatique of schematics électroniques and of netlists in Python.
 
-## 1. Objectifs
+## 1. Objectives
 
-- Décrire chaque composant par un **objet Python** organisé en **chaînes d'héritage**.
-- Chaque composant possède une **liste d'IO** (nom + type : `passive`, `entrée`, `sortie`, plus `alimentation`/`masse`).
-- Des **fonctions de classe** (ex. `decouplage_alimentation(**nets_alim)`) ajoutent automatiquement
-  les composants associés (condensateurs de découplage, etc.) connectés aux nets passés en keyword.
-- Les **fils sont des objets `Net`** pouvant relier plusieurs composants (2..n broches).
-- À l'exécution du script, on génère une **netlist**, affichable à l'écran ou écrivable dans un fichier.
-- **Séparation stricte** en trois couches : cœur, librairie de composants, mapping + script utilisateur.
+- Décrire each component by a **object Python** organisé in **chains d'héritage**.
+- Each component has a **list d'IO** (nom + type : `passive`, `input`, `output`, more `power supply`/`ground`).
+- Of **functions of classe** (ex. `decouplage_alimentation(**nets_alim)`) ajoutent automatiquement
+  components associated (capacitors of decoupling, etc.) connected aux nets passés in keyword.
+- The **fils sont of objects `Net`** pouvant relier several components (2..n pins).
+- TO l'execution of script, on generates a **netlist**, affichable to l'screen or écrivable in a file.
+- **Split stricte** in trois layers : core, library of components, mapping + script user.
 
-## 2. Chaîne d'héritage des composants
+## 2. Chain d'héritage components
 
-Exemple pour une résistance :
+Example for a resistance :
 
 ```
-Component                          (classe abstraite de base)
-└── PassiveComponent               (composant passif à 2 broches)
-    └── Resistor                   (résistance générique, valeur en attribut)
-        └── Resistor0603           (mapping empreinte : footprint 0603)
-            └── Resistor0603_1k_1p  (référence fabricant : MPN, valeur 1 kΩ, 1 %)
+Component                          (classe abstraite of base)
+└── PassiveComponent               (component passif to 2 pins)
+    └── Resistor                   (resistance generic, value in attribute)
+        └── Resistor0603           (mapping footprint : footprint 0603)
+            └── Resistor0603_1k_1p  (reference fabricant : MPN, value 1 kΩ, 1 %)
 ```
 
-Règles :
+Rules :
 
-- Chaque niveau n'ajoute que ce qui le caractérise (valeur par défaut, empreinte, MPN...).
-- La référence fabricant (dernier niveau) est instanciable ; les niveaux intermédiaires peuvent
+- Each level n'ajoute that this which the characterizes (value by default, footprint, MPN...).
+- The reference fabricant (dernier level) is instanciable ; the niveaux intermédiaires peuvent
   rester abstraits.
-- Le **designator** (R1, C12...) n'est pas dans la chaîne : il est attribué à l'instanciation
-  par le `Schematic` (compteur par préfixe de classe).
+- The **designator** (R1, C12...) n'is not in the Chain : il is attributed to l'instanciation
+  by the `Schematic` (compteur by prefix of classe).
 
-## 3. Modèle de données (cœur)
+## 3. Model of data (core)
 
 ### 3.1 `IOType` (énumération)
 
-| Valeur      | Rôle                                             |
+| Value      | Role                                             |
 |-------------|--------------------------------------------------|
-| `PASSIVE`   | Broche passive (R, C, L...)                     |
-| `INPUT`     | Entrée                                           |
-| `OUTPUT`    | Sortie                                           |
-| `POWER`     | Entrée d'alimentation                            |
-| `GROUND`    | Masse                                            |
-| `NC`        | Non connectée                                    |
+| `PASSIVE`   | Pin passive (R, C, L...)                     |
+| `INPUT`     | Input                                           |
+| `OUTPUT`    | Output                                           |
+| `POWER`     | Input d'power supply                            |
+| `GROUND`    | Ground                                            |
+| `NC`        | No connected                                    |
 
 ### 3.2 `IO`
 
-- `name: str` — nom de la broche (ex. `pin1`, `signal`, `VCC`, `GPIO1`).
+- `name: str` — nom of the pin (ex. `pin1`, `signal`, `VCC`, `GPIO1`).
 - `type: IOType`
-- `number: str | None` — numéro de pad physique (optionnel, renseigné par le mapping).
-- `set_power(voltage, plan="main", current_limit=None)` — déclare la broche comme **source
-  d'alimentation** : type `POWER`, `voltage` en volts (ex. `5.0`, `0.0` pour la masse),
-  `plan` = nom du plan d'alimentation (voir DRC §9), `current_limit` = courant max de la
-  source en mA (ex. 500 pour USB 2.0, 3000 pour USB-C PD). Exemple :
+- `number: str | None` — number of pad physique (optionnel, informed by the mapping).
+- `set_power(voltage, plan="main", current_limit=None)` — declares the pin like **source
+  d'power supply** : type `POWER`, `voltage` in volts (ex. `5.0`, `0.0` for ground),
+  `plan` = nom of plan d'power supply (voir DRC §9), `current_limit` = max current of the
+  source in mA (ex. 500 for USB 2.0, 3000 for USB-C PD). Example :
   `J3.pin1.set_power(5.0, plan="usb", current_limit=3000)`, `J3.pin2.set_power(0.0)`.
-  La tension du net connecté est déduite de ces broches.
+  The voltage of net connected is inferred of ces pins.
 
 ### 3.3 `Net`
 
-Un fil = un objet `Net` nommé, reliant plusieurs broches.
+A fil = a object `Net` named, connecting several pins.
 
 - `name: str` (ex. `VDD_3V3`, `SPI1_MOSI`)
 - `pins: list[tuple[Component, IO]]`
-- `connect(component, io)` — ajoute une broche au net (lève une erreur si le type d'IO
-  est incompatible, ex. deux `OUTPUT` sur le même net).
-- Un `Net` peut être **global** (partagé entre plusieurs feuilles) ou local au `Schematic`.
+- `connect(component, io)` — ajoute a pin au net (raises an error if the type d'IO
+  is incompatible, ex. deux `OUTPUT` on the same net).
+- A `Net` peut to be **global** (partagé between several leafs) or local au `Schematic`.
 
 ### 3.4 `Component`
 
-- `ios: list[IO]` — déclarés au niveau de la classe, exposés comme **attributs de broches**
-  (ex. `R1.pin1`, `U1.VDD`) : la broche se manipule directement, sans passer par son nom en chaîne.
-- `value: str | None`, `tol: str | None` (tolérance, ex. `"1%"`, `"10%"`),
-  `vrating: str | None` (tension admissible, ex. `"50V"`, typiquement pour les condensateurs),
+- `ios: list[IO]` — declared at the level of of the classe, exposed like **attributes of pins**
+  (ex. `R1.pin1`, `U1.VDD`) : the pin itself manipule directement, without passer by its nom in Chain.
+- `value: str | None`, `tol: str | None` (tolerance, ex. `"1%"`, `"10%"`),
+  `vrating: str | None` (voltage admissible, ex. `"50V"`, typiquement for the capacitors),
   `footprint: str | None`
-- `mpns: list[str]` — **références fabricants** (une ou plusieurs, ex.
-  `["ERA3AHD103V", "RC0603FR-0710KL"]`) ; utilisées par la BOM (§3.6.2).
-- `mounted: bool = True` — `mounted=False` déclare un composant **non monté (NC / DNP)** :
-  il reste dans la netlist (marqué `NC`) mais est **exclu de tous les contrôles DRC** (§9).
-- `current_ma: float | None` — consommation **typique** (mA) tirée sur son alim `VCC`.
-- `current_ma_max: float | None` — consommation **pire cas** (mA), utilisée par le DRC (§9)
-  et l'analyse de puissance (§3.6).
-- `designator: str` — attribué par le `Schematic` (ex. `R1`).
+- `mpns: list[str]` — **references fabricants** (a or several, ex.
+  `["ERA3AHD103V", "RC0603FR-0710KL"]`) ; utilisées by the BOM (§3.6.2).
+- `mounted: bool = True` — `mounted=False` declares a component **no mounted (NC / DNP)** :
+  il remains in the netlist (marked `NC`) goal is **exclu of all the contrôles DRC** (§9).
+- `current_ma: float | None` — consommation **typique** (mA) tirée on its alim `VCC`.
+- `current_ma_max: float | None` — consommation **pire cas** (mA), used by the DRC (§9)
+  and l'analyse of puissance (§3.6).
+- `designator: str` — attributed by the `Schematic` (ex. `R1`).
 
-### 3.4.1 Connexion par assignation de broche (syntaxe légère)
+### 3.4.1 Connection by assignation of pin (syntaxe légère)
 
 ```python
-R1.pin1 = C1.pin2        # les deux broches rejoignent le même Net (créé ou fusionné auto)
-C1.pin2 = "GND"          # broche connectée au net nommé "GND" (créé si absent)
+R1.pin1 = C1.pin2        # the deux pins rejoignent the same Net (created or fusionné auto)
+C1.pin2 = "GND"          # pin connected au net named "GND" (created if absent)
 ```
 
-- Assigner une **broche** à une autre broche : les deux sont placées sur le même `Net` ;
-  si l'une des deux était déjà sur un net, les deux nets sont **fusionnés** (union transitive).
-- Assigner une **chaîne** : la broche rejoint le net portant ce nom ; deux broches assignées
-  à la même chaîne partagent le même net.
-- Le contrôle de types s'applique à la fusion : fusionner deux nets contenant chacun une
-  broche `OUTPUT` est une erreur.
+- Assigner a **pin** to a other pin : the deux sont placed on the same `Net` ;
+  if l'a of deux était already on a net, the deux nets sont **merged** (union transitive).
+- Assigner a **Chain** : the pin rejoins the net portant this nom ; deux pins assigned
+  to the same Chain partagent the same net.
+- The check of types s'applique to the merge : merge deux nets contenant each a
+  pin `OUTPUT` is an error.
 
-### 3.5 Fonctions de classe d'ajout de composants
+### 3.5 Functions of classe d'ajout of components
 
-Exemple : `decoupling_alimentation` déclarée sur les classes de circuits intégrés
+Example : `decoupling_alimentation` declared on the classes of circuits intégrés
 (ex. `MCU`, `Regulator`) :
 
 ```python
 MCU.decoupling_alimentation(u1)
-# crée C1, C2... et fait :  C1.pin1 = u1.VCC ; C1.pin2 = u1.VSS
+# Creates C1, C2... and fait :  C1.pin1 = u1.VCC ; C1.pin2 = u1.VSS
 ```
 
-Principe : la fonction de classe instancie les composants de découplage et les connecte
-**entre les broches d'alimentation de l'instance** (`VCC`/`VSS`) par assignation de broches.
-L'alimentation elle-même arrive par une broche `set_power(...)` (ex. `u1.VCC = J3.pin1`
-avec `J3.pin1.set_power(3.3)`).
+Principe : the function of classe instancie components of decoupling and the connecte
+**between the pins d'power supply of l'instance** (`VCC`/`VSS`) by assignation of pins.
+L'power supply elle-same arrive by a pin `set_power(...)` (ex. `u1.VCC = J3.pin1`
+with `J3.pin1.set_power(3.3)`).
 
-### 3.6 `Schematic` — contexte courant
+### 3.6 `Schematic` — contexte current
 
-Le schéma n'est **pas un objet que l'on passe partout** : il reste dans le **contexte courant**.
+The schematic n'is **not a object that l'on passe partout** : il remains in the **contexte current**.
 
-- `new_schematic(name)` — crée un schéma et l'active comme contexte courant
-  (un schéma anonyme par défaut existe dès l'import). Les tensions d'alimentation ne se
-  déclarent pas ici mais sur les broches via `IO.set_power(...)` (§3.2).
-- Tout composant instancié s'enregistre **automatiquement** dans le schéma courant à sa
-  création (`Component.__init__` appelle `current_schematic().add(self)`) et reçoit son
-  designator (compteur par préfixe de classe : `R1`, `C1`, `J1`...).
-- `current_schematic()` — accès au schéma actif (utile pour plusieurs schémas :
-  `new_schematic("carte2")` bascule le contexte ; un `with Schematic("...") as sch:`
-  permet aussi un contexte imbriqué).
-- `display(format=None)` — affiche la netlist du schéma courant sur stdout.
-- `write_netlist(path, format=None)` — écrit la netlist du schéma courant dans un fichier.
-- `netlist(format=None) -> str` — génère la netlist du schéma courant (voir §5).
-- `power_analysis() -> dict` — bilan de consommation par plan d'alimentation :
-  pour chaque plan, somme des `current_ma` / `current_ma_max` des composants alimentés,
-  comparée au `current_limit` de la source `set_power` (voir §3.6.1).
-- `display_power()` — affiche ce bilan sur stdout.
-- `bom() -> list[dict]` — **nomenclature (BOM)** : regroupe les composants montés par
-  (classe, value, tol, vrating, footprint, mpns) avec quantité et designators.
-- `display_bom()` — affiche la BOM sur stdout (format CSV) :
+- `new_schematic(name)` — Creates a schematic and l'active like contexte current
+  (a schematic anonyme by default existe as soon as l'import). The voltages d'power supply not itself
+  déclarent not here goal on the pins via `IO.set_power(...)` (§3.2).
+- All component instancié s'saves **automatiquement** in the schematic current to its
+  création (`Component.__init__` calls `current_schematic().add(self)`) and receives its
+  designator (compteur by prefix of classe : `R1`, `C1`, `J1`...).
+- `current_schematic()` — access au schematic actif (utile for several schematics :
+  `new_schematic("carte2")` bascule the contexte ; a `with Schematic("...") as sch:`
+  permet also a contexte imbriqué).
+- `display(format=None)` — prints the netlist of schematic current on stdout.
+- `write_netlist(path, format=None)` — Written the netlist of schematic current in a file.
+- `netlist(format=None) -> str` — generates the netlist of schematic current (voir §5).
+- `power_analysis() -> dict` — bilan of consommation by plan d'power supply :
+  for each plan, somme of `current_ma` / `current_ma_max` components powered,
+  compared au `current_limit` of the source `set_power` (voir §3.6.1).
+- `display_power()` — prints this bilan on stdout.
+- `bom() -> list[dict]` — **nomenclature (BOM)** : regroupe components montés by
+  (classe, value, tol, vrating, footprint, mpns) with quantité and designators.
+- `display_bom()` — prints the BOM on stdout (format CSV) :
   `qty;designators;value;tol;vrating;footprint;mpns`.
-- `write_bom(path)` — écrit la BOM dans un fichier : **`.csv`** (CSV point-virgule) ou
-  **`.xlsx`** (Excel, writer XLSX interne sans dépendance externe), selon l'extension.
+- `write_bom(path)` — Written the BOM in a file : **`.csv`** (CSV semicolon) ou
+  **`.xlsx`** (Excel, writer XLSX interne without dependency externe), according to l'extension.
 - `format` : `"kicad"` (legacy `$PACKAGES/$NETS`, KiCad ≤ 5) ou `"sexpr"` (S-expression
-  `(export ...)`, KiCad ≥ 6). Si `None`, le format est déduit de l'extension :
-  `.kicad_net` → `"sexpr"`, sinon `"kicad"`.
+  `(export ...)`, KiCad ≥ 6). If `None`, the format is inferred of l'extension :
+  `.kicad_net` → `"sexpr"`, otherwise `"kicad"`.
 
-## 4. Architecture : librairie cœur + bibliothèques utilisateur
+## 4. Architecture : library core + Libraries user
 
-La librairie livrée ne contient **que le cœur et les composants génériques**.
-Le mapping (empreintes, références fabricant, connecteurs spécifiques) est une
-**bibliothèque de l'utilisateur**, externe à la librairie. Plusieurs bibliothèques
-utilisateur peuvent coexister et être chargées dans le même schéma.
+The library livrée not contient **that the core and components generic**.
+The mapping (footprints, references fabricant, connectors spécifiques) is a
+**Library of l'user**, externe to the library. Several Libraries
+user peuvent coexister and to be loaded in the same schematic.
 
 ```
-pcbc/                     # LIBRAIRIE LIVRÉE (installable)
+pcbc/                     # LIBRARY LIVRÉE (installable)
 ├── core/
 │   ├── io.py                   #   IOType, IO
 │   ├── net.py                  #   Net
 │   ├── component.py            #   Component (base, IOS, connect, net_of)
 │   ├── schematic.py            #   Schematic (add, net, netlist, display, write_netlist)
-│   └── library.py              #   register_library(path) : charge une bibliothèque utilisateur
-└── components/                 #   composants génériques livrés (hérite du core)
+│   └── library.py              #   register_library(path) : charge a Library user
+└── components/                 #   components generic livrés (hérite of core)
     ├── passives.py             #   PassiveComponent, Resistor, Capacitor, Inductor...
-    └── ics.py                  #   MCU, Regulator... + fonctions de classe (decoupling_alimentation)
+    └── ics.py                  #   MCU, Regulator... + functions of classe (decoupling_alimentation)
 
-Signatures des classes de base passives (les keywords `tol` et `footprint` sont acceptés
-par toutes les classes, surchargeables à l'instanciation ou fixés dans la sous-classe) :
+Signatures of classes of base passives (the keywords `tol` and `footprint` sont accepted
+by all the classes, surchargeables to l'instanciation or fixed in the under-classe) :
 
 ```python
 class Resistor(PassiveComponent):
@@ -171,49 +171,49 @@ class Resistor(PassiveComponent):
 class Capacitor(PassiveComponent):
     def __init__(self, value=None, tol="10%", vrating=None, footprint=None, mounted=True, **kw): ...
 
-# Côté bibliothèque utilisateur : footprint fixé dans la sous-classe, tol/vrating surchargeables
-Resistor0603(value="10k", tol="1%")                       # footprint hérité de Resistor0603
+# Side Library user : footprint fixed in the under-classe, tol/vrating surchargeables
+Resistor0603(value="10k", tol="1%")                       # footprint hérité of Resistor0603
 Capacitor0603(value="100n", vrating="50V", tol="10%")     # idem
-Resistor(value="10k", tol="1%", footprint="R_0805_2012Metric")  # footprint ponctuel, autre boîtier
+Resistor(value="10k", tol="1%", footprint="R_0805_2012Metric")  # footprint ponctuel, other package
 ```
 
-Bibliothèques utilisateur (ex. dans examples/, sur PYTHONPATH ou enregistrées) :
+Libraries user (ex. in examples/, on PYTHONPATH or enregistrées) :
 userlib/
-├── connectors.py               #   BNC, Jack, bornier... (définis par l'utilisateur)
-└── parts.py                    #   Resistor0603_10k, Capacitor0603_100n... (mapping empreinte + MPN)
+├── connectors.py               #   BNC, Jack, bornier... (defined by l'user)
+└── parts.py                    #   Resistor0603_10k, Capacitor0603_100n... (mapping footprint + MPN)
 
 examples/
-└── rc_filter_bnc.py            #   SCRIPT UTILISATEUR : filtre RC à 2 BNC (voir §8)
+└── rc_filter_bnc.py            #   SCRIPT USER : filter RC to 2 BNC (voir §8)
 ```
 
-### 4.1 Chargement de plusieurs bibliothèques utilisateur
+### 4.1 Chargement of several Libraries user
 
 ```python
 from pcbc.core.library import register_library
 
-register_library("userlib")            # bibliothèque par défaut de l'utilisateur
-register_library("userlib_haute_tension")  # une seconde bibliothèque ; en cas de conflit
-                                          # de nom de classe, la dernière enregistrée prime
+register_library("userlib")            # Library by default of l'user
+register_library("userlib_haute_tension")  # a seconde Library ; in cas of conflit
+                                          # of nom of classe, the last saved prime
 ```
 
-Dépendances unidirectionnelles : `components` → `core` ; les bibliothèques utilisateur
-→ `pcbc`. Le script utilisateur importe le core et enregistre ses bibliothèques,
-il ne modifie jamais le code livré.
+Dependencies unidirectionnelles : `components` → `core` ; the Libraries user
+→ `pcbc`. The script user imports the core and saves its Libraries,
+il not modifie never the code livré.
 
-## 5. Formats de netlist (KiCad, legacy + S-expression)
+## 5. Formats of netlist (KiCad, legacy + S-expression)
 
-Deux formats sont supportés, choisie via `format=` ou l'extension du fichier
-(`.kicad_net` → `"sexpr"`, sinon `"kicad"`).
+Deux formats sont supportés, choisie via `format=` or l'extension of file
+(`.kicad_net` → `"sexpr"`, otherwise `"kicad"`).
 
 ### 5.1 `"kicad"` — format legacy (KiCad ≤ 5, `.net`)
 
 ```
 $PACKAGES
-'<lib>:<composant>' ! '<empreinte ou MPN>' ; <designator>
+'<lib>:<component>' ! '<footprint or MPN>' ; <designator>
 ...
 
 $NETS
-'/<nom du net>' ; <designator>.<numéro de broche>  <designator>.<numéro de broche> ...
+'/<nom of net>' ; <designator>.<number of pin>  <designator>.<number of pin> ...
 ...
 $END
 ```
@@ -240,18 +240,18 @@ $END
 )
 ```
 
-### 5.3 Règles communes de mapping
+### 5.3 Rules communes of mapping
 
-- composant → `(comp (ref ...))` / ligne `$PACKAGES` : classe dans `lib:part` / `libsource`,
-  empreinte (ou MPN) dans `footprint` / entre `!` ; `value`, `tol`, `vrating` en attributs.
-  Un composant non monté (`mounted=False`) est marqué `# NC` (legacy) ou
+- component → `(comp (ref ...))` / row `$PACKAGES` : classe in `lib:part` / `libsource`,
+  footprint (or MPN) in `footprint` / between `!` ; `value`, `tol`, `vrating` in attributes.
+  A component no mounted (`mounted=False`) is marked `# NC` (legacy) ou
   `(property "DNP" "yes")` (sexpr).
-- net → `(net (code ...) (name "/NOM"))` / `'​/NOM'` ; broches en `<designator>.<number>`
-  (`(node (ref ...) (pin ...))`), numéro de pad de l'IO, sinon nom de la broche.
-- nets anonymes (pin-à-pin sans nom) : `/N$1`, `/N$2`... dans les deux formats.
-- nets orphelins (une seule broche) : listés normalement.
+- net → `(net (code ...) (name "/NOM"))` / `'​/NOM'` ; pins in `<designator>.<number>`
+  (`(node (ref ...) (pin ...))`), number of pad of l'IO, otherwise nom of the pin.
+- nets anonymes (pin-to-pin without nom) : `/N$1`, `/N$2`... in the deux formats.
+- nets orphelins (a seule pin) : listés normalement.
 
-Exemple legacy (filtre RC, §7) :
+Example legacy (filter RC, §7) :
 
 ```
 $PACKAGES
@@ -267,7 +267,7 @@ $NETS
 $END
 ```
 
-Exemple sexpr équivalent (extrait) :
+Example sexpr equivalent (extrait) :
 
 ```
 (export (version "D")
@@ -283,7 +283,7 @@ Exemple sexpr équivalent (extrait) :
 )
 ```
 
-## 6. Exemple de script utilisateur
+## 6. Example of script user
 
 ```python
 from pcbc import display, new_schematic, write_netlist
@@ -306,21 +306,21 @@ r1 = Resistor0603_1k()
 r1.pin1 = "SW"
 r1.pin2 = "LED"
 
-display()                       # affiche la netlist du schéma courant
-write_netlist("alim_3v3.net")  # écrit la netlist dans un fichier
+display()                       # prints the netlist of schematic current
+write_netlist("alim_3v3.net")  # Written the netlist in a file
 ```
 
-## 7. Exemple : filtre RC à 2 connecteurs BNC
+## 7. Example : filter RC to 2 connectors BNC
 
-Schéma : `BNC entrée (J1) → R1 → nœud OUT → C1 → GND`, `BNC sortie (J2)` sur le nœud OUT,
-les blindages des deux BNC sur GND.
+Schematic : `BNC input (J1) → R1 → node OUT → C1 → GND`, `BNC output (J2)` on the node OUT,
+the blindages of deux BNC on GND.
 
-Bibliothèque utilisateur (`examples/userlib/`) :
+Library user (`examples/userlib/`) :
 
-- `connectors.py` : classe `BNC(Component)` avec les IO `signal` et `shield`.
-  Le type de `signal` dépend du rôle : `OUTPUT` pour une entrée, `INPUT` pour une sortie.
-- `parts.py` : `Resistor0603_10k` et `Capacitor0603_100n`, héritant respectivement de
-  `Resistor0603` / `Capacitor0603` (empreinte 0603) avec MPN fabricant.
+- `connectors.py` : classe `BNC(Component)` with the IO `signal` and `shield`.
+  The type of `signal` depends of Role : `OUTPUT` for a input, `INPUT` for a output.
+- `parts.py` : `Resistor0603_10k` and `Capacitor0603_100n`, héritant respectivement of
+  `Resistor0603` / `Capacitor0603` (footprint 0603) with MPN fabricant.
 
 Script (`examples/rc_filter_bnc.py`) :
 
@@ -347,10 +347,10 @@ display()
 write_netlist("rc_filter_bnc.net")
 ```
 
-`C1.pin1 = R1.pin2` rejoint automatiquement le net déjà formé par `R1.pin2 = J2.signal`
-(fusion transitive des nets). Netlist générée : format KiCad, voir §5.
+`C1.pin1 = R1.pin2` rejoins automatiquement the net already formé by `R1.pin2 = J2.signal`
+(merge transitive nets). Netlist generated : format KiCad, voir §5.
 
-Netlist générée :
+Netlist generated :
 
 ```
 $PACKAGES
@@ -366,19 +366,19 @@ $NETS
 $END
 ```
 
-## 8. Exemple : filtre actif passe-bande à ADA4004-2
+## 8. Example : filter actif passe-bande to ADA4004-2
 
-Deux étages successifs sur le double AOP ADA4004-2 (SOIC-8) : **passe-haut** (U1A en suiveur :
-C1 série, R1 vers GND) puis **passe-bas** (U1B en suiveur : R2 série, C2 vers GND).
+Deux stages successifs on the double AOP ADA4004-2 (SOIC-8) : **passe-haut** (U1A in suiveur :
+C1 serial, R1 towards GND) then **passe-bas** (U1B in suiveur : R2 serial, C2 towards GND).
 Bandes : fc haut ≈ 1/(2π·R1·C1) = 159 Hz, fc bas ≈ 1/(2π·R2·C2) = 10,6 kHz.
 
-- `userlib/ics.py` : `ADA4004_2(Component)` avec les broches `IN1P/IN1M/OUT1`, `IN2P/IN2M/OUT2`,
-  `VCC`, `VSS`, et la fonction de classe `decoupling_alimentation(u1)` qui pose un
-  100 nF/50 V (0603, ±10 %) et un 10 µF/25 V (0805, ±20 %) entre `u1.VCC` et `u1.VSS`.
-- `userlib/connectors.py` : `Alim2P`, connecteur d'alim 2 broches (`pin1`, `pin2`).
-- Alimentation déclarée sur le connecteur : `J3.pin1.set_power(5.0, plan="main")`,
-  `J3.pin2.set_power(0.0)` (GND), puis `U1.VCC = J3.pin1`, `U1.VSS = J3.pin2`.
-- Tolérances et tensions admissibles passées à l'instanciation :
+- `userlib/ics.py` : `ADA4004_2(Component)` with the pins `IN1P/IN1M/OUT1`, `IN2P/IN2M/OUT2`,
+  `VCC`, `VSS`, and the function of classe `decoupling_alimentation(u1)` which pose a
+  100 nF/50 V (0603, ±10 %) and a 10 µF/25 V (0805, ±20 %) between `u1.VCC` and `u1.VSS`.
+- `userlib/connectors.py` : `Alim2P`, connector d'alim 2 pins (`pin1`, `pin2`).
+- Power supply declared on the connector : `J3.pin1.set_power(5.0, plan="main")`,
+  `J3.pin2.set_power(0.0)` (GND), then `U1.VCC = J3.pin1`, `U1.VSS = J3.pin2`.
+- Tolérances and voltages admissibles passées to l'instanciation :
   `Resistor0603(value="10k", tol="1%")`, `Capacitor0603(value="100n", tol="10%", vrating="50V")`.
 
 Script (`examples/filtre_actif_ada4004.py`) :
@@ -427,98 +427,98 @@ display()
 write_netlist("filtre_actif_ada4004.net")
 ```
 
-## 9. Vérifications de cohérence (DRC)
+## 9. Checks of consistency (DRC)
 
-Un contrôle est exécuté **automatiquement** avant chaque `display()` / `write_netlist()`
-(désactivable via `display(check=False)`). Il lève une `DRCError` sur les erreurs
-et imprime des avertissements.
+A check is exécuté **automatiquement** before each `display()` / `write_netlist()`
+(deactivatable via `display(check=False)`). Il raises a `DRCError` on the errors
+and imprime of warnings.
 
-La tension d'un net est déduite des broches `set_power(...)` qui y sont connectées.
+The voltage d'a net is inferred of pins `set_power(...)` which y sont connected.
 
-| Contrôle | Niveau | Règle |
+| Check | Level | RULE |
 |---|---|---|
-| Conflit de sorties | **erreur** | deux broches `OUTPUT` sur le même `Net` |
-| Tensions incompatibles | **erreur** | deux broches `set_power` de tensions différentes sur le même `Net` |
-| Plans d'alim isolés | **avertissement** | un `Net` relie des broches power de `plan` différents (ex. `main` et `aux`) ; les nets reliés par un **0 Ω monté** sont fusionnés pour ce contrôle (0 Ω = fil, §9.1) |
-| Tension admissible | **erreur** | un condensateur dont `vrating` < différence de potentiel entre ses deux nets (quand les deux tensions sont connues) |
-| Broche non connectée | **erreur** | toute IO sans net est une erreur, **sauf si l'IO est déclarée `NC`** (non connectée explicitement, ex. pin fabricant « no connect » ou option de montage validée) |
-| Net orphelin | avertissement | net nommé à une seule broche |
-| Composant non monté | info | tout composant `mounted=False` est listé `NC` et **exclu du DRC** |
-| Dépassement de courant | **erreur** | somme des `current_ma_max` des composants d'un plan > `current_limit` de la source `set_power` de ce plan |
+| Conflit of outputs | **error** | deux pins `OUTPUT` on the same `Net` |
+| Voltages incompatibles | **error** | deux pins `set_power` of voltages different on the same `Net` |
+| Plans d'alim isolés | **warning** | a `Net` connects of pins power of `plan` different (ex. `main` and `aux`) ; nets connected by a **0 Ω mounted** sont merged for this check (0 Ω = fil, §9.1) |
+| Voltage admissible | **error** | a capacitor whose `vrating` < difference of potentiel between its deux nets (when the deux voltages sont connues) |
+| Pin no connected | **error** | all IO without net is an error, **except if l'IO is declared `NC`** (no connected explicitly, ex. pin fabricant « no connect » or option of circuit validated) |
+| Net orphelin | warning | net named to a seule pin |
+| Component no mounted | info | all component `mounted=False` is listé `NC` and **exclu of DRC** |
+| Overflow of current | **error** | somme of `current_ma_max` components d'a plan > `current_limit` of the source `set_power` of this plan |
 
-Exemple de sortie :
+Example of output :
 
 ```
-DRCError: conflit de sorties sur le net OUT : U1.OUT1 et U2.OUT1
-DRCError: tensions incompatibles sur le net VCC : 5.0V (J3.pin1) et 3.3V (J4.pin1)
-Avertissement: plans 'main' et 'aux' reliés (fil nu, ou 0Ω montée RB entre VCC et VCC_AUX)
-DRCError: C3 (vrating=16V) entre VCC (5.0V) et VEE (-12.0V) : 17.0V > 16V
-Avertissement: J2.shield non connectée
+DRCError: conflit of outputs on the net OUT : U1.OUT1 and U2.OUT1
+DRCError: voltages incompatibles on the net VCC : 5.0V (J3.pin1) and 3.3V (J4.pin1)
+Warning: plans 'main' and 'aux' connected (fil nu, or 0Ω rise RB between VCC and VCC_AUX)
+DRCError: C3 (vrating=16V) between VCC (5.0V) and VEE (-12.0V) : 17.0V > 16V
+Warning: J2.shield no connected
 ```
 
-### 9.1 Pont 0 Ω entre plans d'alimentation, composant NC
+### 9.1 Pont 0 Ω between plans d'power supply, component NC
 
-**Règle DRC : une résistance 0 Ω montée est traitée comme un fil.** Pour le DRC, ses deux
-nets sont fusionnés : si les broches power de part et d'autre sont sur des `plan`
-différents, l'avertissement « plans reliés » est émis ; idem pour le contrôle des tensions.
+**RULE DRC : a resistance 0 Ω rise is traitée like a fil.** For the DRC, its deux
+nets sont merged : if the pins power of part and d'other sont on of `plan`
+different, l'warning « plans connected » is émis ; idem for the check of voltages.
 
 ```python
 RB = Resistor0603(value="0", tol="0%")
 RB.pin1 = J3.pin1   # plan "main", 5.0V
 RB.pin2 = J4.pin1   # plan "aux", 5.0V
-# DRC: avertissement, car RB (0 Ω montée) = fil → les plans 'main' et 'aux' sont reliés
+# DRC: warning, because RB (0 Ω rise) = fil → the plans 'main' and 'aux' sont connected
 ```
 
-**Exception : le composant non monté (NC).** Avec `mounted=False`, le 0 Ω est une
-**alternative non peuplée** (ex. option d'alimentation) : il est ignoré par le DRC,
-les nets restent distincts pour les contrôles, et la netlist le marque `NC` :
+**Exception : the component no mounted (NC).** With `mounted=False`, the 0 Ω is a
+**alternative no peuplée** (ex. option d'power supply) : il is ignored by the DRC,
+nets remain distincts for the contrôles, and the netlist the marque `NC` :
 
 ```python
 RB = Resistor0603(value="0", tol="0%", mounted=False)
 RB.pin1 = J3.pin1   # plan "main"
 RB.pin2 = J4.pin1   # plan "aux"
-# DRC: aucun avertissement (RB non montée) ; netlist: RB ... NC
+# DRC: no warning (RB no rise) ; netlist: RB ... NC
 ```
 
-La netlist garde dans les deux cas le composant explicite entre les deux nets, avec le
-marqueur `NC` quand il n'est pas monté :
+The netlist garde in the deux cas the component explicit between the deux nets, with the
+marker `NC` when il n'is not mounted :
 
 ```
 RB    Resistor0603   value=0   tol=0%   footprint=R_0603_1608Metric   NC
 ```
 
-## 10. Exemple : STM32L0 pilotant 64 LEDs RGB individuelles 8×8 (USB-C, UART, conso)
+## 10. Example : STM32L0 pilotant 64 LEDs RGB individuelles 8×8 (USB-C, UART, conso)
 
-Architecture : **USB-C** (VBUS 5 V, limite 3000 mA PD) → **LDO 3,3 V**
-(limite 200 mA) → **STM32L053** (découplé par `decoupling_alimentation`) ;
-un seul plan d'alim (plan par défaut) ;
-les **64 LEDs RGB WS2812B** (grille 8×8) sont alimentées en 5 V et **chaînées en
-serpentine** (DIN→DOUT) sur une seule GPIO (`PA0`) — pas de multiplexage HUB75 ;
-pilotage externe en **UART via l'USB-C** : pont USB-UART **FTDI FT232** sur D+/D-,
-UART croisé vers USART2, **protection ESD** (TVS USBLC6-2SC6 sur D+/D-). Alternative
-native : le STM32L0 possède un périphérique USB device (CDC).
+Architecture : **USB-C** (VBUS 5 V, limit 3000 mA PD) → **LDO 3,3 V**
+(limit 200 mA) → **STM32L053** (découplé by `decoupling_alimentation`) ;
+a seul plan d'alim (plan by default) ;
+the **64 LEDs RGB WS2812B** (grille 8×8) sont powered in 5 V and **chained in
+serpentine** (DIN→DOUT) on a seule GPIO (`PA0`) — not of multiplexage HUB75 ;
+pilotage externe in **UART via l'USB-C** : pont USB-UART **FTDI FT232** on D+/D-,
+UART crossed towards USART2, **protection ESD** (TVS USBLC6-2SC6 on D+/D-). Alternative
+native : the STM32L0 has a peripheral USB device (CDC).
 
-Bibliothèques utilisateur :
+Libraries user :
 
-- `userlib/usb.py` : `USBC` — broches `VBUS`, `GND`, `CC`, `DP`, `DM`.
-- `userlib/regulator.py` : `LDO_3V3` — broches `VIN`, `VOUT`, `GND` +
-  `decoupling_alimentation(instance)` (condos d'entrée/sortie).
+- `userlib/usb.py` : `USBC` — pins `VBUS`, `GND`, `CC`, `DP`, `DM`.
+- `userlib/regulator.py` : `LDO_3V3` — pins `VIN`, `VOUT`, `GND` +
+  `decoupling_alimentation(instance)` (condos d'input/output).
 - `userlib/mcu.py` : `STM32L053` (LQFP-48) — `VDD`, `VSS`, `NRST`, GPIO `PA0..PA11`,
   `PB0`, `PB1`, `PB2`, `PB10`, `USART2_TX` (PA2), `USART2_RX` (PA3),
   `current_ma=4`, `current_ma_max=10`.
-- `userlib/leds.py` : `WS2812B` — LED RGB adressable, broches `DIN`, `DOUT`, `VDD`, `GND` ;
-  `current_ma=5`, `current_ma_max=40` par LED (plein blanc 60 mA/LED × 64 = 3,84 A impossible
-  sur USB-C 5 V/3 A → **limitation logicielle de luminosité**, d'où 40 mA declared max).
-- `userlib/esd.py` : `TVS_2CH` (USBLC6-2SC6) — `IO1`, `IO2`, `GND`, placée sur D+/D-.
-- `userlib/usb_uart.py` : `FT232` (FTDI, analyse pin par pin selon AGENTS.md) — pont
-  USB-UART, broches `USBDP`, `USBDM` (résistances série et pull-up 1,5 kΩ internes, rien
-  à ajouter), `TXD`, `RXD`, `VCC` = VBUS 5 V (config bus-powered), `VCCIO` = 3,3 V (niveau
-  UART du MCU), `V3V3OUT` (régulateur interne : **100 nF obligatoire** vers GND, dans
-  `decoupling_alimentation`), `TEST` = GND, `GND`/`AGND`, les autres broches déclarées
-  `NC` (RESET avec POR interne, EEPROM interne, CBUS, handshake, oscillateur interne).
-- Chaque composant possède un champ **`mpns`** (liste de références fabricants), ex.
-  `["ERA3AHD103V", "CRCW060310K0FKEI", "RC0603FR-0710KL"]` — utilisé par la BOM (§10.2).
-- **USB-C sink** : pull-down `Rcc` 5,1 kΩ sur `CC` vers GND (obligatoire pour un device sink).
+- `userlib/leds.py` : `WS2812B` — LED RGB adressable, pins `DIN`, `DOUT`, `VDD`, `GND` ;
+  `current_ma=5`, `current_ma_max=40` by LED (full blanc 60 mA/LED × 64 = 3,84 A impossible
+  on USB-C 5 V/3 A → **limitation logicielle of luminosité**, d'where 40 mA declared max).
+- `userlib/esd.py` : `TVS_2CH` (USBLC6-2SC6) — `IO1`, `IO2`, `GND`, placed on D+/D-.
+- `userlib/usb_uart.py` : `FT232` (FTDI, analyse pin by pin according to AGENTS.md) — pont
+  USB-UART, pins `USBDP`, `USBDM` (resistances serial and pull-up 1,5 kΩ internes, nothing
+  to ajouter), `TXD`, `RXD`, `VCC` = VBUS 5 V (config bus-powered), `VCCIO` = 3,3 V (level
+  UART of MCU), `V3V3OUT` (regulator interne : **100 nF mandatory** towards GND, in
+  `decoupling_alimentation`), `TEST` = GND, `GND`/`AGND`, the others pins declared
+  `NC` (RESET with POR interne, EEPROM interne, CBUS, handshake, oscillateur interne).
+- Each component has a field **`mpns`** (list of references fabricants), ex.
+  `["ERA3AHD103V", "CRCW060310K0FKEI", "RC0603FR-0710KL"]` — Used by the BOM (§10.2).
+- **USB-C sink** : pull-down `Rcc` 5,1 kΩ on `CC` towards GND (mandatory for a device sink).
 
 Script (`examples/stm32_led_matrix.py`) :
 
@@ -575,12 +575,12 @@ LEDS = [WS2812B() for _ in range(64)]
 LEDS[0].DIN = U1.PA0
 for i in range(63):
     LEDS[i].DOUT = LEDS[i + 1].DIN
-for led in LEDS:
-    led.VDD = J1.VBUS
-    led.GND = J1.GND
+for LED in LEDS:
+    LED.VDD = J1.VBUS
+    LED.GND = J1.GND
     c = Capacitor0603(value="100n", tol="10%", vrating="16V")
-    c.pin1 = led.VDD
-    c.pin2 = led.GND
+    c.pin1 = LED.VDD
+    c.pin2 = LED.GND
 
 display_power()
 display_bom()
@@ -588,26 +588,26 @@ display()
 write_netlist("stm32_led_matrix_8x8.kicad_net", format="sexpr")
 ```
 
-### 10.1 Analyse de consommation (`display_power()`)
+### 10.1 Analyse of consommation (`display_power()`)
 
 ```
-Analyse de consommation — schéma 'stm32_led_matrix_8x8' (plan par défaut)
-rail 5.0V, source J1.VBUS, limite 3000 mA
-  64x WS2812B        typ 320 mA   max 2560 mA  (luminosité limitée, plein blanc 3,84 A impossible)
-  U2 LDO_3V3 (traversant)  max ~10 mA
+Analyse of consommation — schematic 'stm32_led_matrix_8x8' (plan by default)
+rail 5.0V, source J1.VBUS, limit 3000 mA
+  64x WS2812B        typ 320 mA   max 2560 mA  (luminosité limitée, full blanc 3,84 A impossible)
+  U2 LDO_3V3 (crossing)  max ~10 mA
   U3 FT232 (VCC)     typ 15 mA    max 30 mA
   total max ~2600 mA / 3000 mA  OK
-rail 3.3V, source U2.VOUT, limite 200 mA
+rail 3.3V, source U2.VOUT, limit 200 mA
   U1 STM32L053   typ 4 mA    max 10 mA
   total max 10 mA / 200 mA  OK
 ```
 
-Le DRC lève une erreur si le total `current_ma_max` d'un plan dépasse le `current_limit`
-de sa source (§9).
+The DRC raises an error if the total `current_ma_max` d'a plan exceeds the `current_limit`
+of its source (§9).
 
 ### 10.2 BOM (`display_bom()` / `write_bom(path)`)
 
-Composants montés regroupés par référence, avec quantités, designators et `mpns` (CSV) :
+Components montés regroupés by reference, with quantités, designators and `mpns` (CSV) :
 
 ```
 qty;designators;value;tol;vrating;footprint;mpns
@@ -622,130 +622,130 @@ qty;designators;value;tol;vrating;footprint;mpns
 ...
 ```
 
-### 10.3 Vérification approvisionnement et usage
+### 10.3 Check approvisionnement and usage
 
-Disponibilité constatée (Farnell / Mouser / Octopart / FindChIP — à re-vérifier au moment
-de la commande, les stocks varient) :
+Availability observed (Farnell / Mouser / Octopart / FindChIP — to re-check au moment
+of the commande, the stocks varient) :
 
-| Référence | Statut constaté |
+| Reference | Status observed |
 |---|---|
 | STM32L053C8T6(_TR) | Farnell (dp/2444630), Mouser, Octopart — actif |
-| USB4085-GF-A | Farnell (dp/2924867), Mouser — en stock |
-| XC6206P332MR-G | Farnell ~2 900 en stock + 12 000 entrants, Mouser — **200 mA max** (pas 300) |
-| USBLC6-2SC6 | Mouser EU ~170 000 « can dispatch immediately », FindChIP, Octopart |
+| USB4085-GF-A | Farnell (dp/2924867), Mouser — in stock |
+| XC6206P332MR-G | Farnell ~2 900 in stock + 12 000 entrants, Mouser — **200 mA max** (not 300) |
+| USBLC6-2SC6 | Mouser EU ~170 000 « CAN dispatch immediately », FindChIP, Octopart |
 | FT232RL / FT232RQ | Farnell, Mouser, Octopart — large stock, pont USB-UART standard |
 | SP0503BAHTG (alt. TVS 3 canaux) | Mouser, Octopart |
 | ERA3AHD103V | dispo ; alternates CRCW060310K0FKEI (Vishay), RC0603FR-0710KL (Yageo) |
 | GRM188R61H104KA93D (100n/50V) | dispo Murata ; alternates CL10B104KB8NNNC, C0603C104K5RACTU |
 | GRM21BR61E106KA12L (10µ/25V 0805) | dispo Murata |
 
-Vérifications d'usage (alimentations) :
+Checks d'usage (powers) :
 
-- STM32L053 : VDD 1,8–3,6 V → 3,3 V du LDO OK ; 100 nF par rail + 4,7 µF bulk OK.
+- STM32L053 : VDD 1,8–3,6 V → 3,3 V of LDO OK ; 100 nF by rail + 4,7 µF bulk OK.
 - XC6206 : VIN 1,8–6 V, dropout ~0,68 V → 5 V USB → 3,3 V OK ; **200 mA max** donc
   `current_limit=200` (MCU ≤ 10 mA : OK).
-- Condensateurs : vrating 16 V sur rails 5 V / 3,3 V OK (DRC §9) ; 10 µF/25 V sur VBUS 5 V OK.
-- USB-C sink : pull-down 5,1 kΩ (Rd) sur CC — ajouté (`Rcc`).
-- **Remarque** : WS2812B en 5 V avec MCU en 3,3 V — VIH(DIN) = 0,7×5 V = 3,5 V > 3,3 V,
-  niveau non garanti : sur une seule ligne DIN, un translateur 74AHCT125 (1 canal) suffit ;
-  alternative : LEDs 3,3 V ou alim 3,3 V des LEDs.
+- Capacitors : vrating 16 V on rails 5 V / 3,3 V OK (DRC §9) ; 10 µF/25 V on VBUS 5 V OK.
+- USB-C sink : pull-down 5,1 kΩ (Rd) on CC — added (`Rcc`).
+- **Note** : WS2812B in 5 V with MCU in 3,3 V — VIH(DIN) = 0,7×5 V = 3,5 V > 3,3 V,
+  level no garanti : on a seule row DIN, a translateur 74AHCT125 (1 canal) suffit ;
+  alternative : LEDs 3,3 V or alim 3,3 V of LEDs.
 
-## 11. Contraintes et évolutions prévues
+## 11. Constraints and évolutions prévues
 
-- Un `Net` connecte au minimum 2 broches ; les nets à 1 broche sont des nets nommés orphelins.
-- Extensions possibles : bus, feuilles hiérarchiques, export KiCad/EasyEDA, calcul automatique des fc d'un filtre.
+- A `Net` connecte au minimum 2 pins ; nets to 1 pin sont nets named orphelins.
+- Extensions possibles : bus, leafs hiérarchiques, export KiCad/EasyEDA, computation automatique of fc d'a filter.
 
-## 12. État de carte, historique et DRC géométrique (module `board`)
+## 12. State of board, historique and DRC geometric (module `board`)
 
-Le module `pcbc.board` gère la **géométrie de la carte** (placement, routage)
-dans un fichier JSON indépendant du script de schéma (`BoardState`), rejouable à
-chaque exécution pour ne reprendre que l'étage courant.
+The module `pcbc.board` gère the **geometry of the board** (placement, routing)
+in a file JSON independent of script of schematic (`BoardState`), replayable to
+each execution for not reprendre that l'stage current.
 
-- `BoardState(path)` : charge/sauvegarde l'état (`board`, `constraints`, `placement`,
+- `BoardState(path)` : charge/sauvegarde l'state (`board`, `constraints`, `placement`,
   `routing`, `drc`, `checkpoints`, `history`).
-- Contraintes de départ : `set_board(w, h, layers, ipc_class)`, `fix_component(ref, x, y, rot)`,
+- Constraints of start : `set_board(w, h, layers, ipc_class)`, `fix_component(ref, x, y, rot)`,
   `add_keep_out(...)`.
-- Placement : `place / move / rotate / unplace` (ex. tourner un composant de 90° pour
-  router sur les deux couches) ; `rotate` échange la bounding box à 90/270°.
-- Routage : `route_net / add_segment / remove_segment / add_via / remove_via / remove_net`
-  (pour refaire une piste autrement) ; chaque segment a un `layer` (`top`/`bottom`).
-- **Historique** : chaque mutation est journalisée avec son inverse → `undo()`,
-  `revert_to(seq)`, plus `checkpoint(name)` / `restore(name)`.
-- DRC géométrique déterministe : `run_drc(state)` vérifie contour de carte,
-  non-recouvrement + clearance des composants, zones interdites, largeur de piste,
-  perçage/pad de via et clearance entre pistes de nets différents sur la même couche,
-  selon la **classe IPC** (`IPC_CLASSES` : 1/2/3). Dérogations explicites via
-  `state.waive(rule, ref=..., net=...)`. Les violations se stockent avec
+- Placement : `place / move / rotate / unplace` (ex. rotate a component of 90° for
+  router on the deux layers) ; `rotate` exchange the bounding box to 90/270°.
+- Routing : `route_net / add_segment / remove_segment / add_via / remove_via / remove_net`
+  (for refaire a trace autrement) ; each segment a a `layer` (`top`/`bottom`).
+- **Historique** : each mutation is logged with its inverse → `undo()`,
+  `revert_to(seq)`, more `checkpoint(name)` / `restore(name)`.
+- DRC geometric Deterministic : `run_drc(state)` checks outline of board,
+  no-overlap + clearance components, zones interdites, width of trace,
+  drill/pad of via and clearance between traces of nets different on the same layer,
+  according to the **classe IPC** (`IPC_CLASSES` : 1/2/3). Waivers explicites via
+  `state.waive(rule, ref=..., net=...)`. The violations itself stockent with
   `state.record_violations(...)`.
-- Rôle du LLM (orchestrateur externe, ex. MCP) : il **propose** des patchs JSON
-  (placement/routage) ; la librairie **applique, journalise et vérifie** (DRC).
+- Role of LLM (orchestrateur externe, ex. MCP) : il **propose** of patchs JSON
+  (placement/routing) ; the library **applique, journalise and checks** (DRC).
 
-### 12.1 Orchestration LLM (LangChain, optionnel) et analyse d'image
+### 12.1 Orchestration LLM (LangChain, optionnel) and analyse d'image
 
 - `BoardAgent(state, llm=...)` : boucle **prompt LLM -> patch JSON -> `apply_patch`
-  -> `run_drc`** jusqu'à DRC clean par étage (`run_stage("placement"|"routing")`),
-  avec checkpoint automatique. Le LLM est un simple callable `str -> str` ;
-  `default_llm()` le construit via **LangChain** (`init_chat_model`, import lazy :
-  `pip install langchain langchain-mistralai`), mais tout autre callable convient.
-- `render_svg(state, path)` : rendu SVG pur stdlib (contour, keep-out, composants,
-  pistes par couche, vias) pour inspection visuelle.
-- `BoardAgent.vision_check(image_path, question)` : **analyse d'image** — envoie le
-  rendu de la carte à un modèle vision (`vision_llm(prompt, image_path)`) pour un
-  contrôle croisé humain/LLM (ex. "pistes bien centrées sur les pads ?"), après
-  conversion SVG -> PNG si le modèle n'accepte que du raster.
+  -> `run_drc`** until DRC clean by stage (`run_stage("placement"|"routing")`),
+  with checkpoint automatique. The LLM is a simple callable `str -> str` ;
+  `default_llm()` the construit via **LangChain** (`init_chat_model`, import lazy :
+  `pip install langchain langchain-mistralai`), goal all other callable convient.
+- `render_svg(state, path)` : rendu SVG pur stdlib (outline, keep-out, components,
+  traces by layer, vias) for inspection visuelle.
+- `BoardAgent.vision_check(image_path, question)` : **analyse d'image** — envoie the
+  rendu of the board to a model vision (`vision_llm(prompt, image_path)`) for a
+  check crossed humain/LLM (ex. "traces bien centered on pads ?"), after
+  conversion SVG -> PNG if the model n'accepte that of raster.
 
-### 12.2 Continuité électrique (connectivity check)
+### 12.2 Continuity electrical (connectivity check)
 
-- Le `footprint` d'un composant placé peut contenir ses pads :
+- The `footprint` d'a component placed peut contenir its pads :
   `"pads": [{"net": "VCC", "x": -1.5, "y": 0, "size_mm": 1.2}, ...]` (offsets relatifs
-  au centre, pivotés selon `rot`).
-- `run_drc(state, expected_nets=[...])` vérifie la **continuité** par union-find :
-  pads ↔ segments (même couche, distance ≤ taille pad/2 + largeur piste/2) ↔ vias
-  (connectent les deux couches). Tout pad d'un net doit être dans la même composante
-  connexe → sinon violation `net_connectivity` ; un net de `expected_nets` sans
+  at the center, pivotés according to `rot`).
+- `run_drc(state, expected_nets=[...])` checks the **continuity** by union-find :
+  pads ↔ segments (same layer, distance ≤ size pad/2 + width trace/2) ↔ vias
+  (connectent the deux layers). All pad d'a net doit to be in the same composante
+  connexe → otherwise violation `net_connectivity` ; a net of `expected_nets` without
   segment → violation `net_routed`.
 
-### 12.3 Règles façon KiCad/Allegro (net classes + custom rules)
+### 12.3 Rules way KiCad/Allegro (net classes + custom rules)
 
 - `add_net_class(name, clearance_mm=..., trace_width_mm=..., via_drill_mm=..., via_pad_mm=..., same_net_clearance_mm=...)`
-  : classe de nets nommée (équivalent net class KiCad / constraint set Allegro), surchargeant la classe IPC globale.
+  : classe of nets nommée (equivalent net class KiCad / constraint set Allegro), surchargeant the classe IPC globale.
 - `assign_net_class(net, class_name)` ; `add_custom_rule(name, kind, min_mm, net_a=..., net_b=...)`
-  avec patterns fnmatch (ex. `"HV*"`), kind `clearance` (entre deux nets) ou `same_net_clearance`.
-- Le DRC résout les règles par net (`class_rules`, `clearance_between`, `same_net_clearance`) :
-  largeur de piste, via et clearance inter-nets tiennent compte des classes ; toutes les
-  règles sont journalisées (undoable).
+  with patterns fnmatch (ex. `"HV*"`), kind `clearance` (between deux nets) ou `same_net_clearance`.
+- The DRC solves rules by net (`class_rules`, `clearance_between`, `same_net_clearance`) :
+  width of trace, via and clearance inter-nets tiennent compte of classes ; all the
+  rules sont journalisées (undoable).
 
-### 12.4 Routeur déterministe (A* sur grille)
+### 12.4 Router Deterministic (A* on grille)
 
-- `astar_route(state, start, goal, net=..., layer=..., grid_mm=0.1)` : chemin A* 8 directions
-  sur grille, obstacles = boîtiers + keep-out + pistes des autres nets (clearance par
-  classe incluse), vias autorisés (changement de couche, coût fixe). Retourne
-  `{"segments": [...], "vias": [...]}` ou None.
-- `connect_net(state, net)` : relie tous les pads d'un net (A* + vias), chaque segment
-  ajouté via l'historique (undoable). La continuité est aussi vérifiée côté DRC
-  (union-find qui relie désormais les extrémités de segments contigus).
+- `astar_route(state, start, goal, net=..., layer=..., grid_mm=0.1)` : path A* 8 directions
+  on grille, obstacles = packages + keep-out + traces of others nets (clearance by
+  classe incluse), vias allowed (changement of layer, cost fixe). Returns
+  `{"segments": [...], "vias": [...]}` or None.
+- `connect_net(state, net)` : connects all pads d'a net (A* + vias), each segment
+  added via l'historique (undoable). The continuity is also checked Side DRC
+  (union-find which connects from now on the endpoints of segments contigus).
 
 ### 12.5 Export Gerber (RS-274X)
 
 - `write_gerber(state, outdir, check=True)` : exporte `F.Cu.gbr`, `B.Cu.gbr`,
-  `Edge.Cuts.gbr` (unités mm, format 4.6, apertures circulaires pour pads/vias/largeurs
-  de piste, contour fermé sur Edge.Cuts). **Déterministe** : même état -> fichiers
-  identiques (pas de timestamp). Avec `check=True`, l'export est refusé si le DRC
-  (géométrie + continuité) a des violations.
-- Tests : golden files (`tests/golden/board1/*.gbr`) + test de déterminisme.
+  `Edge.Cuts.gbr` (units mm, format 4.6, apertures circulaires for pads/vias/widths
+  of trace, outline closed on Edge.Cuts). **Deterministic** : same state -> files
+  identiques (not of timestamp). With `check=True`, l'export is refused if the DRC
+  (geometry + continuity) a of violations.
+- Tests : golden files (`tests/golden/board1/*.gbr`) + test of Determinism.
 
-### 12.6 Validation de bout en bout (`tests/test_e2e.py`)
+### 12.6 Validation of end to end (`tests/test_e2e.py`)
 
-Pipeline complet testé : BoardState (ex. filtre RC de `examples/`) -> `connect_net`
-(A*) -> `run_drc(expected_nets=...)` à 0 violation -> `write_gerber(check=True)` ->
-**re-parse indépendant des fichiers Gerber** (mini-parseur RS-274X) -> vérification que
-chaque pad est flashé aux bonnes coordonnées et que la continuité de chaque net est
-retrouvée dans le cuivre exporté (union-find sur flashs + draws + vias, 2 couches).
+Pipeline complet tested : BoardState (ex. filter RC of `examples/`) -> `connect_net`
+(A*) -> `run_drc(expected_nets=...)` to 0 violation -> `write_gerber(check=True)` ->
+**re-parse independent of files Gerber** (mini-parseur RS-274X) -> check that
+each pad is flashed aux good coordinates and that the continuity of each net is
+found in the copper exported (union-find on flashs + draws + vias, 2 layers).
 
-### 12.7 Plans (alimentations/masses)
+### 12.7 Plans (powers/masses)
 
 - `add_plane(name, net, layer, region=None, clearance_mm=None)` ; `auto_planes(state, schematic)`
-  déduit les plans des rails `set_power(..., plan=...)`. Les plans de nets différents sur la
-  même couche ne doivent pas se chevaucher (DRC `plane_overlap`) — exigence clé pour les
-  partitions isolées (ex. USB/ADuM). Un plan connecte les pads/vias de son net dans sa région.
-- Document de specs complet : `SPECIFICATION_BOARD.md`.
+  inferred the plans of rails `set_power(..., plan=...)`. The plans of nets different on the
+  same layer not doivent not itself chevaucher (DRC `plane_overlap`) — requirement key for the
+  partitions isolated (ex. USB/ADuM). A plan connecte pads/vias of its net in its region.
+- Document of specs complet : `SPECIFICATION_BOARD.md`.

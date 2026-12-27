@@ -38,7 +38,7 @@ from .project import BoardProject, board, current_board, project
 
 
 def __getattr__(name):
-    # délégation vers la carte du contexte courant : preplace(...), route_all(), ...
+    # Delegation towards the board of the context current : preplace(...), route_all(), ...
     return getattr(current_board(), name)
 from .kicad_lib import (
     footprint_for_component,

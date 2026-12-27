@@ -1,15 +1,15 @@
-"""Matrice LED 8x8 (WS2812B, 64 LEDs) sur PCB en anneau fin + connecteur USB-C en bord.
+"""Matrice LED 8x8 (WS2812B, 64 LEDs) on PCB in anneau end + connector USB-C in edge.
 
-Variante de stm32_led_matrix_board.py : la carte est un anneau (contour circulaire
-extérieur R=66 mm, trou central r=54 mm -> bande de 12 mm), les 64 LEDs sont placées
-n'importe où dans l'anneau par auto_place (aucun hint de grille), et le connecteur
-USB-C est posé en bord de carte via `preplace_edge(J1, t=0.0)` (point du contour à
-t=0, orienté selon la normale sortante, verrouillé, exempté du DRC board_outline).
+Variante of stm32_led_matrix_board.py : the board is a anneau (outline circulaire
+external R=66 mm, hole central r=54 mm -> bande of 12 mm), the 64 LEDs sont placed
+n'imports where in l'anneau by auto_place (no hint of grille), and the connector
+USB-C is placed in edge of board via `preplace_edge(J1, t=0.0)` (point of outline to
+t=0, oriented according to the normale sortante, locked, exempted of DRC board_outline).
 
-`preplace_edge` est générique : il marche sur toute forme de contour (rectangle,
-polygone, anneau) et aussi sur une découpe interne (`cutout=i`).
+`preplace_edge` is generic : il marche on all shape of outline (rectangle,
+polygon, anneau) and also on a internal cutout (`cutout=i`).
 
-Lancer depuis examples/ :  PYTHONPATH=.. python stm32_led_matrix_ring_board.py
+Run from examples/ :  PYTHONPATH=.. python stm32_led_matrix_ring_board.py
 """
 
 import math
@@ -30,7 +30,7 @@ KICAD_FP = os.environ.get("KICAD_FOOTPRINTS_DIR", "kicad-footprints")
 
 
 def get_passive(kind, **kw):
-    """Composant passif depuis kcadlib (Device.kicad_sym) si dispo, sinon userlib."""
+    """Component passif from kcadlib (Device.kicad_sym) if dispo, otherwise userlib."""
     sym = os.path.join(KICAD_SYMBOLS, "Device.kicad_sym")
     if os.path.isfile(sym):
         from pcbc.board import kcadlib
@@ -42,7 +42,7 @@ def get_passive(kind, **kw):
     return Capacitor0603(**kw)
 
 
-# ---------- 1. Schéma + netlist (identique à la carte rectangulaire) ----------
+# ---------- 1. Schematic + netlist (identique to the board rectangulaire) ----------
 sch = new_schematic("stm32_led_matrix_ring_8x8")
 
 J1 = USBC()
@@ -103,8 +103,8 @@ for led in LEDS:
 
 write_netlist("stm32_led_matrix_ring_8x8.net")
 
-# ---------- 2. Carte anneau : contour circulaire + trou central ----------
-C, R_OUT, R_IN = 80.0, 78.0, 30.0  # centre, rayons extérieur/intérieur (bande 44 mm)
+# ---------- 2. Board anneau : outline circulaire + hole central ----------
+C, R_OUT, R_IN = 80.0, 78.0, 30.0  # center, rayons external/internal (bande 44 mm)
 ring_outline = [
     [C + R_OUT, C],
     {"arc": {"to": [C - R_OUT, C], "center": [C, C], "clockwise": True}},
@@ -117,42 +117,42 @@ ng.board("stm32_led_matrix_ring_board.json", width_mm=2 * C, height_mm=2 * C,
          layers=4, outline=ring_outline, auto_planes_from_schematic=False)
 ng.add_cutout(inner_hole)
 
-# connecteur USB-C en bord de carte (bord extérieur, t=0 -> point (C+R_OUT, C),
-# normale sortante ~0°) : verrouillé, marqué on_edge (exempté du DRC board_outline).
-# offset_mm=-6 : boîtier rentré dans l'anneau pour que tous les pads restent
-# dans la zone routable (un pad hors contour serait inatteignable par le routeur).
+# connector USB-C in edge of board (edge external, t=0 -> point (C+R_OUT, C),
+# normale sortante ~0°) : locked, marked on_edge (exempted of DRC board_outline).
+# offset_mm=-6 : package entered in l'anneau for that all pads remain
+# in the zone routable (a pad hors outline serait inatteignable by the router).
 ng.preplace_edge(J1, t=0.0, offset_mm=-6.0)
 
-# 4 couches avec plans pleine carte : par défaut un plan épouse le contour
-# (polygone) quand board.outline est défini -> compatible anneau.
+# 4 layers with plans pleine board : by default a plan follows the outline
+# (polygon) when board.outline is defined -> compatible anneau.
 ng.plane_strategy("4L")   # L1/L4 = signaux, L2 = GND, L3 = rails d'alim
 
-# LEDs et capas placées n'importe où dans l'anneau (aucun hint de position).
-# Empreintes : on garde les pads du fallback "pads en ligne" (pour le routage)
-# et on corrige juste la boîte englobante (le fallback serait trop gros,
+# LEDs and capas placed n'imports where in l'anneau (no hint of position).
+# Footprints : on garde pads of fallback "pads in row" (for routing)
+# and on corrige juste the box englobante (the fallback serait too gros,
 # ex. LQFP-32 -> 70x4 mm).
 from pcbc.board.project import default_footprint_for
 
-GRID_MM = 0.1  # grille commune : la grille de routage s'aligne sur le pas minimum
+GRID_MM = 0.1  # grille commune : the grid of routing s'aligne on the not minimum
 
 
 def _fp_with_pads(c, w, h):
-    """Empreinte avec les nets des broches, pads ramenés DANS la boîte w×h.
+    """Footprint with nets of pins, pads ramenés IN the box w×h.
 
-    Les pads sont fixés par l'empreinte : on ne touche ni leur taille ni leur
-    position relatives. Pour que pads et grille de routage soient alignés sur la
-    grille commune GRID_MM, le pas est arrondi au multiple de GRID_MM ; si le pas
-    résultant est trop fin (< 0.5 mm, couloirs impossibles au clearance), le
-    composant est remplacé par un boîtier plus grand (w élargi) pour retomber
-    sur un pas compatible."""
+    Pads sont fixed by the footprint : on not touche ni leur size ni leur
+    position relatives. For that pads and grille of routing soient aligned on the
+    grille commune GRID_MM, the not is arrondi au multiple of GRID_MM ; if the not
+    résultant is too end (< 0.5 mm, corridors impossibles au clearance), the
+    component is replaced by a package more grand (w élargi) for retomber
+    on a not compatible."""
     fp = dict(default_footprint_for(c))
     n = len(fp.get("pads", [])) or 1
     pitch = (w - 1.2) / max(n - 1, 1)
-    # pas multiple de 2*GRID_MM -> tous les offsets (y compris les demi-pas) sont
-    # des multiples de GRID_MM -> PGCD = GRID_MM ; si le pas est trop fin, boîtier
-    # plus grand (composant remplacé)
+    # not multiple of 2*GRID_MM -> all the offsets (y compris the demi-not) sont
+    # of multiples of GRID_MM -> PGCD = GRID_MM ; if the not is too end, package
+    # more grand (component replaced)
     snapped = max(2 * GRID_MM, round(pitch / (2 * GRID_MM)) * 2 * GRID_MM)
-    if snapped * max(n - 1, 1) / 2 + 0.6 < 0.5:  # jamais; le min est 2*GRID_MM
+    if snapped * max(n - 1, 1) / 2 + 0.6 < 0.5:  # never; the min is 2*GRID_MM
         pass
     w = 1.2 + snapped * max(n - 1, 1)
     fp["w_mm"], fp["h_mm"] = w, h
@@ -180,8 +180,8 @@ for c in sch.components:
         fps[c] = _fp_with_pads(c, 3.0, 2.0)     # TVS 2 canaux
     else:
         fps[c] = dict(default_footprint_for(c))
-# règles `near` : chaque capa de découplage près de sa LED, le front USB (J1/D3/U3)
-# près du STM32, le LDO près du connecteur d'alim
+# rules `near` : each capa of decoupling near of its LED, the front USB (J1/D3/U3)
+# near of STM32, the LDO near of connector d'alim
 for led in LEDS:
     ng.near(LED_CAPS[id(led)], led, max_mm=8.0)
 ng.near(J1, U3, max_mm=15.0)
@@ -189,10 +189,10 @@ ng.near(J1, D3, max_mm=12.0)
 ng.near(U1, U3, max_mm=15.0)
 ng.near(J1, U2, max_mm=15.0)
 
-ng.auto_place(iterations=800, footprints=fps)  # convergence atteinte bien avant (répulsion courte portée)
+ng.auto_place(iterations=800, footprints=fps)  # convergence atteinte bien before (repulsion courte range)
 
-# vias de descente des pads d'alim vers les plans (L2/L3) — seulement pour les
-# pads réellement dans la carte (hors trou central)
+# vias of descente of pads d'alim towards the plans (L2/L3) — seulement for the
+# pads really in the board (hors hole central)
 from pcbc.board.drc import _pad_positions
 from pcbc.board.geometry import inside_board
 state = ng.current_board().state
@@ -202,9 +202,9 @@ for net in {p["net"] for p in state.data["planes"].values()}:
                             for p in _pad_positions(ref, e)
                             if p["net"] == net and inside_board(state, p["x"], p["y"], margin=0.4)])
 
-# ---------- 3. Routage (chaîne LED d'abord) + vérif + Gerber ----------
-# RÈGLE D'OR : la grille de routage reste GRID_MM (alignement pads/pas minimum) ;
-# connect_net peut la raffiner par net (pitch/2) pour les composants fine-pitch
+# ---------- 3. Routing (Chain LED d'abord) + check + Gerber ----------
+# GOLDEN RULE : the grid of routing remains GRID_MM (alignment pads/not minimum) ;
+# connect_net peut the raffiner by net (pitch/2) for components fine-pitch
 for led in LEDS[:-1]:
     ng.route(led.DOUT)
 ng.route(LEDS[0].DIN)
@@ -212,7 +212,7 @@ import time as _t
 from pcbc.board.router import ROUTE_STATS
 _t0 = _t.time()
 ng.route_all(time_budget_ms=500)
-print("route_all: %.1fs, appels A*: %d, echecs: %d, ms A* total: %.1fs" % (
+print("route_all: %.1fs, calls A*: %d, echecs: %d, ms A* total: %.1fs" % (
     _t.time() - _t0, ROUTE_STATS["calls"], ROUTE_STATS["failures"], ROUTE_STATS["ms_total"] / 1000))
 for _n, _ms in sorted(ROUTE_STATS["per_net_ms"].items(), key=lambda kv: -kv[1])[:8]:
     print("  %8.1f ms  %s" % (_ms, _n))
@@ -221,9 +221,9 @@ violations = ng.check()
 errors = [v for v in violations if v.severity == "error"]
 for v in violations[:10]:
     print("DRC:", v.severity, v.rule, v.net, v.message[:80])
-print(f"DRC: {len(errors)} erreur(s), {len(violations) - len(errors)} warning(s)")
+print(f"DRC: {len(errors)} error(s), {len(violations) - len(errors)} warning(s)")
 if not errors:
     ng.checkpoint("routed_v1")
     ng.gerber("gerber_led_ring/")
     ng.save()
-    print("OK: netlist + gerber générés")
+    print("OK: netlist + gerber generated")

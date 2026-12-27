@@ -1,4 +1,4 @@
-"""Scénario : pad isolé en keep-out (échec de routage propre, attendu)."""
+"""Scenario : pad isolated in keep-out (FAILURE of routing propre, attendu)."""
 import os
 import sys
 
@@ -18,12 +18,12 @@ def s_keepout_isolated():
     ROUTE_STATS["failed_nets"] = []
     assert not connect_net(st, "SIG", grid_mm=0.5, max_attempts=3)
     assert any(n == "SIG" for n, _ in ROUTE_STATS["failed_nets"])
-    # échec attendu : pas de DRC de routage à vérifier sur ce scénario
+    # FAILURE attendu : not of DRC of routing to check on this scenario
     return st, []
 
 
 def main():
-    scenario("pad isolé en keep-out (échec propre)", s_keepout_isolated)
+    scenario("pad isolated in keep-out (FAILURE propre)", s_keepout_isolated)
 
 
 if __name__ == "__main__":

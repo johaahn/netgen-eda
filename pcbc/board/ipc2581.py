@@ -1,8 +1,8 @@
-"""Export IPC-2581 (sous-ensemble pragmatique, XML déterministe) depuis BoardState.
+"""Export IPC-2581 (under-set pragmatique, XML Deterministic) from BoardState.
 
-Contenu : profil de carte (`<Profile>` : polygone + arcs + découpes internes),
-couches cuivre (pads, pistes, vias), outils de perçage (`<DrillTool>` métallisé
-ou non) et trous (`<Drill><Hole>`). Unités : mm.
+Contenu : profil of board (`<Profile>` : polygon + arcs + Cutouts internes),
+layers copper (pads, traces, vias), outils of drill (`<DrillTool>` metallized
+or no) and holes (`<Drill><Hole>`). Units : mm.
 """
 
 import os
@@ -87,7 +87,7 @@ def _layer_xml(state, out, layer, cu_name):
 
 
 def _drill_xml(state, out):
-    """Outils de perçage + trous. Vias = métallisés (PLATED), NPTH = non (NON_PLATED)."""
+    """Outils of drill + holes. Vias = metallized (PLATED), NPTH = no (NON_PLATED)."""
     plated = sorted({float(v.get("drill_mm", 0.3))
                      for e in state.data["routing"]["nets"].values()
                      for v in e.get("vias", [])})
@@ -130,7 +130,7 @@ def _drill_xml(state, out):
 
 
 def write_ipc2581(state, path):
-    """Écrit un fichier IPC-2581 (sous-ensemble) pour la carte. Déterministe."""
+    """Written a file IPC-2581 (under-set) for the board. Deterministic."""
     out = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<IPC-2581 revision="B" units="MM">',

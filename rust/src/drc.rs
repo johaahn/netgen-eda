@@ -1,6 +1,6 @@
-// DRC géométrique en Rust : net_clearance / voltage_clearance avec index spatial
-// (hash de grille), identique sémantiquement à la version Python de drc.py.
-// Les tables de tension (IPC-2221) restent en Python : passées dans le payload.
+// DRC geometric in Rust : net_clearance / voltage_clearance with index spatial
+// (hash of grille), identique sémantiquement to the version Python of drc.py.
+// The tables of voltage (IPC-2221) remain in Python : passées in the payload.
 
 use pyo3::prelude::*;
 use serde::Deserialize;
@@ -30,15 +30,15 @@ struct DrcPayload {
     n_layers: usize,
     nets: HashMap<String, NetInfo>,
     segs: Vec<Seg>,
-    // tables tension (limit_v, mm) inspirées d'IPC-2221, calculées côté Python
+    // tables voltage (limit_v, mm) inspired d'IPC-2221, computed Side Python
     voltage_table_air: Vec<(f64, f64)>,
     voltage_table_internal: Vec<(f64, f64)>,
-    // règles custom clearance : (pattern_a|"*", pattern_b|"*", value)
+    // rules custom clearance : (pattern_a|"*", pattern_b|"*", value)
     custom_clearances: Vec<(String, String, f64)>,
     #[serde(default)] pads: Vec<PadIn>,
 }
 
-/// glob minimal façon fnmatch : '*' = toute suite, '?' = un caractère
+/// glob minimal way fnmatch : '*' = all suite, '?' = a character
 fn glob_match(pattern: &str, text: &str) -> bool {
     let p: Vec<char> = pattern.chars().collect();
     let t: Vec<char> = text.chars().collect();
@@ -131,10 +131,10 @@ pub fn drc_check(payload: &str) -> PyResult<String> {
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     let mut out: Vec<Viol> = Vec::new();
 
-    // ---- net_clearance / voltage_clearance avec index spatial ----
+    // ---- net_clearance / voltage_clearance with index spatial ----
     let maxw = p.segs.iter().map(|s| s.w).fold(0.2f64, f64::max);
     let cell = (p.base_clearance + maxw).max(0.5);
-    // bucket: (layer, cx, cy) -> indices de segments
+    // bucket: (layer, cx, cy) -> indices of segments
     let mut buckets: HashMap<(u8, i64, i64), Vec<usize>> = HashMap::new();
     for (i, s) in p.segs.iter().enumerate() {
         let (x0, x1) = if s.x1 < s.x2 { (s.x1, s.x2) } else { (s.x2, s.x1) };
@@ -152,8 +152,8 @@ pub fn drc_check(payload: &str) -> PyResult<String> {
     }
     let mut done: std::collections::HashSet<(usize, usize)> = std::collections::HashSet::new();
     for (i, a) in p.segs.iter().enumerate() {
-        // on balaie toutes les cellules couvertes par le bbox du segment (pas
-        // seulement son premier point) + 1 cellule de marge
+        // on balaie all the cellules couvertes by the bbox of segment (not
+        // seulement its premier point) + 1 cellule of marge
         let (ax0, ax1) = if a.x1 < a.x2 { (a.x1, a.x2) } else { (a.x2, a.x1) };
         let (ay0, ay1) = if a.y1 < a.y2 { (a.y1, a.y2) } else { (a.y2, a.y1) };
         let m = maxw + p.base_clearance;
@@ -201,7 +201,7 @@ pub fn drc_check(payload: &str) -> PyResult<String> {
                             let mx = (a.x1 + a.x2 + b.x1 + b.x2) / 4.0;
                             let my = (a.y1 + a.y2 + b.y1 + b.y2) / 4.0;
                             out.push(Viol::new(rule, b.net.clone(), mx, my, format!(
-                                    "clearance entre {} ({} V) et {} ({} V) : {:.3} mm < {:.3} mm requis",
+                                    "clearance between {} ({} V) and {} ({} V) : {:.3} mm < {:.3} mm requis",
                                     a.net, na.voltage.map(|v| v.to_string()).unwrap_or("None".into()),
                                     b.net, nb.voltage.map(|v| v.to_string()).unwrap_or("None".into()),
                                     gap, seg_clearance)));
@@ -215,7 +215,7 @@ pub fn drc_check(payload: &str) -> PyResult<String> {
     Ok(serde_json::to_string(&out).unwrap())
 }
 
-// ---------------- connectivité (union-find) + net_routed ----------------
+// ---------------- connectivity (union-find) + net_routed ----------------
 
 #[derive(Deserialize)]
 struct PadIn {
@@ -239,7 +239,7 @@ fn on_seg(px: f64, py: f64, qx: f64, qy: f64, rx: f64, ry: f64) -> bool {
         && qy >= py.min(ry) - 1e-12 && qy <= py.max(ry) + 1e-12
 }
 
-/// intersection segment/segment, cas colinéaires compris
+/// intersection segment/segment, cas collinear compris
 fn segs_intersect(ax1: f64, ay1: f64, ax2: f64, ay2: f64,
                   bx1: f64, by1: f64, bx2: f64, by2: f64) -> bool {
     let o1 = orient(ax1, ay1, ax2, ay2, bx1, by1);
@@ -256,7 +256,7 @@ fn segs_intersect(ax1: f64, ay1: f64, ax2: f64, ay2: f64,
     false
 }
 
-/// distance segment -> rectangle (demi-extents hw, hh) ; 0 si intersection
+/// distance segment -> rectangle (demi-extents hw, hh) ; 0 if intersection
 fn seg_rect_dist(x1: f64, y1: f64, x2: f64, y2: f64, cx: f64, cy: f64, hw: f64, hh: f64) -> f64 {
     let point_rect = |px: f64, py: f64| {
         let dx = (px - cx).abs() - hw;
@@ -266,7 +266,7 @@ fn seg_rect_dist(x1: f64, y1: f64, x2: f64, y2: f64, cx: f64, cy: f64, hw: f64, 
     if point_rect(x1, y1) == 0.0 || point_rect(x2, y2) == 0.0 {
         return 0.0;
     }
-    // le segment traverse un des bords du rectangle
+    // the segment traverse a of edges of rectangle
     let corners = [(cx - hw, cy - hh), (cx + hw, cy - hh), (cx + hw, cy + hh), (cx - hw, cy + hh)];
     for i in 0..4 {
         let (ex1, ey1) = corners[i];
@@ -275,7 +275,7 @@ fn seg_rect_dist(x1: f64, y1: f64, x2: f64, y2: f64, cx: f64, cy: f64, hw: f64, 
             return 0.0;
         }
     }
-    // sinon : plus petite distance segment -> bords du rectangle
+    // otherwise : more petite distance segment -> edges of rectangle
     let mut best = f64::MAX;
     for i in 0..4 {
         let (ex1, ey1) = corners[i];
@@ -301,7 +301,7 @@ struct PlaneIn {
     net: String,
     layer: u8,
     polygon: Option<Vec<(f64, f64)>>,
-    region: Option<[f64; 4]>, // x0,y0,x1,y1 (None = carte entière)
+    region: Option<[f64; 4]>, // x0,y0,x1,y1 (None = board whole)
 }
 
 #[derive(Deserialize)]
@@ -343,7 +343,7 @@ impl UF {
 }
 
 fn point_in_poly(x: f64, y: f64, poly: &[(f64, f64)]) -> bool {
-    // un point sur le bord est considéré dedans
+    // a point on the edge is considered dedans
     let n = poly.len();
     for i in 0..n {
         let (ax, ay) = poly[i];
@@ -365,8 +365,8 @@ fn point_in_poly(x: f64, y: f64, poly: &[(f64, f64)]) -> bool {
     inside
 }
 
-/// le pad (rectangle ou cercle) touche la région du plan : centre, coins,
-/// arêtes du pad croisant le polygone, ou sommet du polygone dans le pad
+/// the pad (rectangle or circle) touche the region of plan : center, corners,
+/// edges of pad croisant the polygon, or vertex of polygon in the pad
 fn pad_plane_connected(pad: &PadIn, pl: &PlaneIn, bw: f64, bh: f64) -> bool {
     if plane_contains(pl, bw, bh, pad.x, pad.y) {
         return true;
@@ -435,7 +435,7 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
     let mut out: Vec<Viol> = Vec::new();
     let eps = 1e-9;
 
-    // pads par net
+    // pads by net
     let mut pads_by_net: HashMap<String, Vec<usize>> = HashMap::new();
     for (i, pad) in p.pads.iter().enumerate() {
         if !pad.net.is_empty() {
@@ -461,7 +461,7 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
             continue;
         }
         let mut uf = UF::new();
-        // pads du même net dans la même empreinte sont implicitement connectés
+        // pads of same net in the same footprint sont implicitement connected
         for i in 0..pads.len() {
             for j in i + 1..pads.len() {
                 if p.pads[pads[i]].ref_ == p.pads[pads[j]].ref_ {
@@ -469,8 +469,8 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
                 }
             }
         }
-        // plans du même net sur la même couche = un seul conducteur
-        // (KiCad fusionne les zones de même net lors du remplissage)
+        // plans of same net on the same layer = a seul conducteur
+        // (KiCad fusionne the zones of same net when of remplissage)
         for i in 0..p.planes.len() {
             for j in i + 1..p.planes.len() {
                 let (a, b) = (&p.planes[i], &p.planes[j]);
@@ -479,7 +479,7 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
                 }
             }
         }
-        // plans du net connectent les pads (même couche, dans la région)
+        // plans of net connectent pads (same layer, in the region)
         for pl in &p.planes {
             if pl.net != *name {
                 continue;
@@ -494,7 +494,7 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
             }
         }
         let segs = segs_by_net.get(name.as_str()).cloned().unwrap_or_default();
-        // endpoints des segments
+        // endpoints of segments
         let mut endpoints: Vec<(String, f64, f64, u8, f64)> = Vec::new();
         for (i, s) in segs.iter().enumerate() {
             let w = s.w;
@@ -502,8 +502,8 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
             endpoints.push((format!("s{i}b"), s.x2, s.y2, s.layer, w / 2.0));
             uf.union(&format!("s{i}a"), &format!("s{i}b"));
         }
-        // segments qui se touchent (même couche) : distance seg-seg complète
-        // (jonctions en T au milieu d'une piste incluses)
+        // segments which itself touchent (same layer) : distance seg-seg complete
+        // (jonctions in T in the middle d'a trace incluses)
         for i in 0..segs.len() {
             for j in i + 1..segs.len() {
                 let a = &segs[i];
@@ -517,7 +517,7 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
                 }
             }
         }
-        // segments qui traversent un plan du même net (échantillonnage le long du segment)
+        // segments which traversent a plan of same net (sampling the long of segment)
         for pl in &p.planes {
             if pl.net != *name {
                 continue;
@@ -543,13 +543,13 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
                 }
             }
         }
-        // vias du net
+        // vias of net
         for (j, v) in p.vias.iter().enumerate() {
             if v.net != *name {
                 continue;
             }
             let r = v.pad / 2.0;
-            // distance complète via -> segment (jonction en T au milieu d'une piste)
+            // distance complete via -> segment (jonction in T in the middle d'a trace)
             for (i, s) in segs.iter().enumerate() {
                 if !(v.lo <= s.layer && s.layer <= v.hi) {
                     continue;
@@ -576,8 +576,8 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
                 }
             }
         }
-        // pads connectés aux segments : distance point-à-segment complète
-        // (pad traversant = toutes les couches)
+        // pads connected aux segments : distance point-to-segment complete
+        // (pad crossing = all the layers)
         for &k in &pads {
             let pad = &p.pads[k];
             for (i, sg) in segs.iter().enumerate() {
@@ -597,11 +597,11 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
         if pads.iter().any(|&k| uf.find(&format!("p{k}")) != root0) {
             let orphan = pads.iter().find(|&&k| uf.find(&format!("p{k}")) != root0).unwrap();
             let pad = &p.pads[*orphan];
-            out.push(Viol::new("net_connectivity", (*name).clone(), pad.x, pad.y, format!("net {} : le pad de {} n'est pas relié au reste du net", name, pad.ref_)));
+            out.push(Viol::new("net_connectivity", (*name).clone(), pad.x, pad.y, format!("net {} : the pad of {} n'is not connected au remains of net", name, pad.ref_)));
         }
     }
 
-    // net_routed : nets attendus non servis par un plan et sans segments
+    // net_routed : nets attendus no servis by a plan and without segments
     let plane_nets: std::collections::HashSet<&str> = p.plane_nets.iter().map(|s| s.as_str()).collect();
     let has_segs: std::collections::HashSet<&str> = p.segs.iter().map(|s| s.net.as_str()).collect();
     for name in &p.expected_nets {
@@ -609,7 +609,7 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
             continue;
         }
         if !has_segs.contains(name.as_str()) {
-            out.push(Viol::new("net_routed", (*name).clone(), 0.0, 0.0, format!("net {} attendu par la netlist mais non routé", name)));
+            out.push(Viol::new("net_routed", (*name).clone(), 0.0, 0.0, format!("net {} attendu by the netlist goal unrouted", name)));
         }
     }
     Ok(serde_json::to_string(&out).unwrap())
@@ -675,7 +675,7 @@ pub fn drc_planes(payload: &str) -> PyResult<String> {
     let mut out: Vec<Viol> = Vec::new();
     let eps = 1e-9;
 
-    // plane_outline : les coins de la région explicite doivent être dans le contour
+    // plane_outline : the corners of the region explicit doivent to be in the outline
     let mut boxes: HashMap<String, [f64; 4]> = HashMap::new();
     for pl in &p.planes {
         let b = match (&pl.polygon, &pl.region) {
@@ -691,13 +691,13 @@ pub fn drc_planes(payload: &str) -> PyResult<String> {
         if pl.region.is_some() || pl.polygon.is_some() {
             let corners = [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])];
             if !corners.iter().all(|&(cx, cy)| inside_outline(p.board_w, p.board_h, &p.outline, cx, cy)) {
-                out.push(Viol::new("plane_outline", pl.net.clone(), 0.0, 0.0, format!("plan {} hors du contour de carte", pl.name)));
+                out.push(Viol::new("plane_outline", pl.net.clone(), 0.0, 0.0, format!("plan {} hors of outline of board", pl.name)));
             }
         }
         boxes.insert(pl.name.clone(), b);
     }
 
-    // plane_overlap : même couche, nets différents, distance < clearance
+    // plane_overlap : same layer, nets different, distance < clearance
     let names: Vec<String> = p.planes.iter().map(|pl| pl.name.clone()).collect();
     for i in 0..names.len() {
         for j in i + 1..names.len() {
@@ -715,13 +715,13 @@ pub fn drc_planes(payload: &str) -> PyResult<String> {
                 _ => bd,
             };
             if dist < c - eps {
-                out.push(Viol::new("plane_overlap", pb.net.clone(), 0.0, 0.0, format!("plans {} ({}) et {} ({}) se chevauchent sur la couche {} : {:.3} mm < {:.3} mm",
+                out.push(Viol::new("plane_overlap", pb.net.clone(), 0.0, 0.0, format!("plans {} ({}) and {} ({}) itself chevauchent on the layer {} : {:.3} mm < {:.3} mm",
                                       pa.name, pa.net, pb.name, pb.net, pa.layer, dist, c)));
             }
         }
     }
 
-    // plane_via_clearance : via d'un autre net dans un plan -> anti-pad suffisant
+    // plane_via_clearance : via d'a other net in a plan -> anti-pad suffisant
     for pl in &p.planes {
         for v in &p.vias {
             if v.net == pl.net {
@@ -745,14 +745,14 @@ pub fn drc_planes(payload: &str) -> PyResult<String> {
                 ((v.x - ax).hypot(v.y - ay)) + r_via <= ar + eps
             });
             if !covered {
-                out.push(Viol::new("plane_via_clearance", v.net.clone(), v.x, v.y, format!("via de {} dans le plan {} ({}) sans anti-pad suffisant", v.net, pl.name, pl.net)));
+                out.push(Viol::new("plane_via_clearance", v.net.clone(), v.x, v.y, format!("via of {} in the plan {} ({}) without anti-pad suffisant", v.net, pl.name, pl.net)));
             }
         }
     }
     Ok(serde_json::to_string(&out).unwrap())
 }
 
-// ---------------- règles de routage par segment/via + contour + keep-out ----------------
+// ---------------- rules of routing by segment/via + outline + keep-out ----------------
 
 #[derive(Deserialize)]
 struct BoardIn {
@@ -850,9 +850,9 @@ fn names_ordered(nets: &HashMap<String, RoutingNet>) -> Vec<String> {
 }
 
 fn dist_point_poly(px: f64, py: f64, poly: &[(f64, f64)]) -> f64 {
-    // distance signée au polygone : négative à l'intérieur
+    // distance signed au polygon : négative inside
     if point_in_poly(px, py, poly) {
-        // distance min au bord (négative)
+        // distance min au edge (négative)
         let mut best = f64::MAX;
         let n = poly.len();
         for i in 0..n {
@@ -889,8 +889,8 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
     let _ = 0.0;
     let clearance = p.clearance;
 
-    // trace_width_grid : largeur déclarée du net = 2N+1 x grille (comme le Python :
-    // on ne teste que la largeur d'entrée du net, pas chaque segment)
+    // trace_width_grid : width declared of net = 2N+1 x grille (like the Python :
+    // on not teste that the width d'input of net, not each segment)
     if b.grid > 0.0 {
         let mut seen = std::collections::HashSet::new();
         for name in &names_ordered(&p.nets) {
@@ -900,7 +900,7 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
                 }
                 let wc = w / b.grid;
                 if (wc - wc.round()).abs() > 1e-6 || (wc.round() as i64) % 2 == 0 {
-                    out.push(Viol::new("trace_width_grid", name.clone(), 0.0, 0.0, format!("largeur de piste {:.3} mm doit être 2N+1 x grille ({:.4} mm)", w, b.grid)));
+                    out.push(Viol::new("trace_width_grid", name.clone(), 0.0, 0.0, format!("width of trace {:.3} mm doit to be 2N+1 x grille ({:.4} mm)", w, b.grid)));
                     break;
                 }
             }
@@ -911,14 +911,14 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
         for pad in &p.pads {
             for coord in [pad.x, pad.y] {
                 if (coord / b.grid - (coord / b.grid).round()).abs() > 1e-6 {
-                    { let mut v = Viol::new("pad_grid_alignment", pad.net.clone(), pad.x, pad.y, format!("pad de {} hors grille {:.4} mm (coord {:.4} mm)", pad.ref_, b.grid, coord)); v.ref_ = Some(pad.ref_.clone()); out.push(v); }
+                    { let mut v = Viol::new("pad_grid_alignment", pad.net.clone(), pad.x, pad.y, format!("pad of {} hors grille {:.4} mm (coord {:.4} mm)", pad.ref_, b.grid, coord)); v.ref_ = Some(pad.ref_.clone()); out.push(v); }
                     break;
                 }
             }
         }
     }
-    // PROPOSITION soumise à relecture — pad_size_grid : taille de pad = multiple IMPAIR 2N+1 x grille (halo exact)
-    // ne s'applique que si la grille a été explicitement posée (grid_explicit)
+    // PROPOSITION soumise to relecture — pad_size_grid : size of pad = multiple IMPAIR 2N+1 x grille (halo exact)
+    // not s'applique that if the grid a been explicitly placed (grid_explicit)
     let grid_x = b.grid_explicit.unwrap_or(0.0);
     if grid_x > 0.0 {
         for pad in &p.pads {
@@ -930,16 +930,16 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
                 let dc = d / grid_x;
                 if (dc - dc.round()).abs() > 1e-6 || (dc.round() as i64) % 2 == 0 {
                     let mut v = Viol::new("pad_size_grid", pad.net.clone(), pad.x, pad.y,
-                        format!("pad de {} : taille {:.4} mm doit être 2N+1 x grille ({:.4} mm)", pad.ref_, d, grid_x));
+                        format!("pad of {} : size {:.4} mm doit to be 2N+1 x grille ({:.4} mm)", pad.ref_, d, grid_x));
                     v.ref_ = Some(pad.ref_.clone());
-                    // no-go : taille de pad = 2N+1 x grille (le pad peint floor->ceil est 2N+1 par construction)
+                    // no-go : size of pad = 2N+1 x grille (the pad peint floor->ceil is 2N+1 by construction)
                     out.push(v);
                     break;
                 }
             }
         }
     }
-    // par net : largeur mini, ampacité, contour, keep-out
+    // by net : width mini, ampacity, outline, keep-out
     let mut segs_by_net: HashMap<&str, Vec<&SegIn>> = HashMap::new();
     for s in &p.segs {
         segs_by_net.entry(s.net.as_str()).or_default().push(s);
@@ -952,27 +952,27 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
         for s in &segs {
             // min_trace_width
             if s.w < nr.trace_width_mm - eps {
-                out.push(Viol::new("min_trace_width", (*name).clone(), (s.x1 + s.x2) / 2.0, (s.y1 + s.y2) / 2.0, format!("piste de {} : {:.3} mm < {:.3} mm (net class)", name, s.w, nr.trace_width_mm)));
+                out.push(Viol::new("min_trace_width", (*name).clone(), (s.x1 + s.x2) / 2.0, (s.y1 + s.y2) / 2.0, format!("trace of {} : {:.3} mm < {:.3} mm (net class)", name, s.w, nr.trace_width_mm)));
             }
             // trace_ampacity
             let w_req = if s.internal { nr.amp_w_int } else { nr.amp_w_ext };
             if let Some(wr) = w_req {
                 if s.w < wr - eps {
-                    out.push(Viol::new("trace_ampacity", (*name).clone(), (s.x1 + s.x2) / 2.0, (s.y1 + s.y2) / 2.0, format!("piste de {} : {:.3} mm < {:.3} mm requis pour {:.3} A (IPC-2221)", name, s.w, wr, nr.current_a.unwrap_or(0.0))));
+                    out.push(Viol::new("trace_ampacity", (*name).clone(), (s.x1 + s.x2) / 2.0, (s.y1 + s.y2) / 2.0, format!("trace of {} : {:.3} mm < {:.3} mm requis for {:.3} A (IPC-2221)", name, s.w, wr, nr.current_a.unwrap_or(0.0))));
                 }
             }
-            // board_outline : le segment doit être dans le contour
+            // board_outline : the segment doit to be in the outline
             for &(px, py) in &[(s.x1, s.y1), (s.x2, s.y2)] {
                 if !inside_outline(b.w, b.h, &b.outline, px, py) {
-                    out.push(Viol::new("board_outline", (*name).clone(), px, py, format!("piste de {} hors du contour de carte en ({:.3},{:.3})", name, px, py)));
+                    out.push(Viol::new("board_outline", (*name).clone(), px, py, format!("trace of {} hors of outline of board in ({:.3},{:.3})", name, px, py)));
                 }
             }
-            // keep-out de routage
+            // keep-out of routing
             for &(x0, y0, x1, y1) in &p.routing_keep_out {
                 let mx = (s.x1 + s.x2) / 2.0;
                 let my = (s.y1 + s.y2) / 2.0;
                 if x0 <= mx && mx <= x1 && y0 <= my && my <= y1 {
-                    out.push(Viol::new("routing_keep_out", (*name).clone(), mx, my, format!("piste de {} dans une zone interdite au routage", name)));
+                    out.push(Viol::new("routing_keep_out", (*name).clone(), mx, my, format!("trace of {} in a zone interdite au routing", name)));
                 }
             }
         }
@@ -991,63 +991,63 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
                     }
                     let d = seg_seg_dist(a.x1, a.y1, a.x2, a.y2, b.x1, b.y1, b.x2, b.y2);
                     if d - (a.w + b.w) / 2.0 < sc - eps {
-                        out.push(Viol::new("same_net_clearance", (*name).clone(), 0.0, 0.0, format!("same-net spacing sur {} : {:.3} mm < {:.3} mm", name, d - (a.w + b.w) / 2.0, sc)));
+                        out.push(Viol::new("same_net_clearance", (*name).clone(), 0.0, 0.0, format!("same-net spacing on {} : {:.3} mm < {:.3} mm", name, d - (a.w + b.w) / 2.0, sc)));
                     }
                 }
             }
         }
     }
-    // vias : type, drill, pad, annular ring, aspect ratio, ampacité
+    // vias : type, drill, pad, annular ring, aspect ratio, ampacity
     let mut via_cap: HashMap<&str, f64> = HashMap::new();
     for v in &p.vias {
         let nr = &p.nets[&v.net];
         match v.vtype.as_str() {
             "through" | "blind" | "buried" | "micro" => {}
             other => {
-                out.push(Viol::new("via_type", v.net.clone(), v.x, v.y, format!("via de {} : type inconnu {}", v.net, other)));
+                out.push(Viol::new("via_type", v.net.clone(), v.x, v.y, format!("via of {} : type inconnu {}", v.net, other)));
                 continue;
             }
         }
         if (v.vtype == "blind" || v.vtype == "buried") && v.lo == 0 && v.hi == (b.n_layers - 1) as u8 {
-            out.push(Viol::new("via_type", v.net.clone(), v.x, v.y, format!("via {} de {} couvre toute la carte (devrait être through)", v.vtype, v.net)));
+            out.push(Viol::new("via_type", v.net.clone(), v.x, v.y, format!("via {} of {} couvre all the board (devrait to be through)", v.vtype, v.net)));
         }
         if v.vtype == "micro" && (v.hi - v.lo) > 1 {
-            out.push(Viol::new("via_type", v.net.clone(), v.x, v.y, format!("microvia de {} : portée > 1 couche", v.net)));
+            out.push(Viol::new("via_type", v.net.clone(), v.x, v.y, format!("microvia of {} : range > 1 layer", v.net)));
         }
         let ar = (v.pad - v.drill) / 2.0;
         if ar < nr.min_annular_ring_mm - eps {
-            out.push(Viol::new("annular_ring", v.net.clone(), v.x, v.y, format!("via de {} : annular ring {:.3} mm < {:.3} mm (IPC-6012)", v.net, ar, nr.min_annular_ring_mm)));
+            out.push(Viol::new("annular_ring", v.net.clone(), v.x, v.y, format!("via of {} : annular ring {:.3} mm < {:.3} mm (IPC-6012)", v.net, ar, nr.min_annular_ring_mm)));
         }
         if v.drill > 0.0 {
             let ratio = b.thickness / v.drill;
             if ratio > nr.max_aspect_ratio + eps {
-                out.push(Viol::new("aspect_ratio", v.net.clone(), v.x, v.y, format!("via de {} : aspect ratio {:.1} > {:.1} (épaisseur {:.3} / perçage {:.3})", v.net, ratio, nr.max_aspect_ratio, b.thickness, v.drill)));
+                out.push(Viol::new("aspect_ratio", v.net.clone(), v.x, v.y, format!("via of {} : aspect ratio {:.1} > {:.1} (thickness {:.3} / drill {:.3})", v.net, ratio, nr.max_aspect_ratio, b.thickness, v.drill)));
             }
         }
         if v.drill < nr.via_drill_mm - eps {
-            out.push(Viol::new("min_via_drill", v.net.clone(), v.x, v.y, format!("via de {} : perçage {:.3} mm < {:.3} mm", v.net, v.drill, nr.via_drill_mm)));
+            out.push(Viol::new("min_via_drill", v.net.clone(), v.x, v.y, format!("via of {} : drill {:.3} mm < {:.3} mm", v.net, v.drill, nr.via_drill_mm)));
         }
         if v.pad < nr.via_pad_mm - eps {
-            out.push(Viol::new("min_via_pad", v.net.clone(), v.x, v.y, format!("via de {} : pad {:.3} mm < {:.3} mm", v.net, v.pad, nr.via_pad_mm)));
+            out.push(Viol::new("min_via_pad", v.net.clone(), v.x, v.y, format!("via of {} : pad {:.3} mm < {:.3} mm", v.net, v.pad, nr.via_pad_mm)));
         }
         if let Some(ca) = nr.current_a {
-            // capacité d'un via ~ IPC-2221 : on réutilise la formule Python passée en table
+            // capacitance d'a via ~ IPC-2221 : on réutilise the formule Python passée in table
             *via_cap.entry(v.net.as_str()).or_insert(0.0) += via_current_capacity(v.drill, b.thickness_t, 10.0);
             let _ = ca;
         }
-        // board_outline pour les vias
+        // board_outline for the vias
         if !inside_outline(b.w, b.h, &b.outline, v.x, v.y) {
-            out.push(Viol::new("board_outline", v.net.clone(), v.x, v.y, format!("via de {} hors du contour de carte", v.net)));
+            out.push(Viol::new("board_outline", v.net.clone(), v.x, v.y, format!("via of {} hors of outline of board", v.net)));
         }
     }
-    // via_ampacity (uniquement si le net a au moins un via, comme le fallback Python :
-    // un net sans via est couvert par trace_ampacity)
+    // via_ampacity (uniquement if the net a au less a via, like the fallback Python :
+    // a net without via is couvert by trace_ampacity)
     for name in &names {
         let nr = &p.nets[*name];
         if let Some(ca) = nr.current_a {
             let cap = via_cap.get(name.as_str()).copied().unwrap_or(0.0);
             if cap > 0.0 && cap < ca - eps {
-                out.push(Viol::new("via_ampacity", (*name).clone(), 0.0, 0.0, format!("vias de {} : capacité totale {:.2} A < {:.2} A requis", name, cap, ca)));
+                out.push(Viol::new("via_ampacity", (*name).clone(), 0.0, 0.0, format!("vias of {} : capacitance totale {:.2} A < {:.2} A requis", name, cap, ca)));
             }
         }
     }
@@ -1061,7 +1061,7 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
                 .min(npth_signed_dist(hole, s.x1, s.y1)).min(npth_signed_dist(hole, s.x2, s.y2));
             let gap = d - s.w / 2.0;
             if gap < clearance - eps {
-                out.push(Viol::new("npth_clearance", s.net.clone(), hx, hy, format!("piste de {} à {:.3} mm du trou NPTH #{} < {:.3} mm", s.net, gap, hi + 1, clearance)));
+                out.push(Viol::new("npth_clearance", s.net.clone(), hx, hy, format!("trace of {} to {:.3} mm of hole NPTH #{} < {:.3} mm", s.net, gap, hi + 1, clearance)));
             }
         }
         for (ref_, bx0, by0, bx1, by1) in &p.placement_boxes {
@@ -1069,7 +1069,7 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
                 let gap = npth_signed_dist(hole, *cx, *cy);
                 if gap < clearance - eps {
                     let mut v = Viol::new("npth_clearance", String::new(), *cx, *cy,
-                        format!("composant {} à {:.3} mm du trou NPTH #{} < {:.3} mm", ref_, gap, hi + 1, clearance));
+                        format!("component {} to {:.3} mm of hole NPTH #{} < {:.3} mm", ref_, gap, hi + 1, clearance));
                     v.ref_ = Some(ref_.clone());
                     out.push(v);
                 }
@@ -1078,13 +1078,13 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
         for v in &p.vias {
             let gap = npth_signed_dist(hole, v.x, v.y) - v.pad / 2.0;
             if gap < clearance - eps {
-                out.push(Viol::new("npth_clearance", v.net.clone(), v.x, v.y, format!("via de {} à {:.3} mm du trou NPTH #{} < {:.3} mm", v.net, gap, hi + 1, clearance)));
+                out.push(Viol::new("npth_clearance", v.net.clone(), v.x, v.y, format!("via of {} to {:.3} mm of hole NPTH #{} < {:.3} mm", v.net, gap, hi + 1, clearance)));
             }
         }
     }
     for cpoly in &p.cutouts {
         for (ref_, bx0, by0, bx1, by1) in &p.placement_boxes {
-            // une seule violation par composant et découpe (pire coin)
+            // a seule violation by component and Cutout (pire corner)
             let mut worst: Option<((f64, f64), f64)> = None;
             for (cx, cy) in [(*bx0, *by0), (*bx1, *by0), (*bx1, *by1), (*bx0, *by1)] {
                 let gap = dist_point_poly(cx, cy, cpoly);
@@ -1094,7 +1094,7 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
             }
             if let Some(((cx, cy), gap)) = worst {
                 let mut v = Viol::new("cutout_clearance", String::new(), cx, cy,
-                    format!("composant {} à {:.3} mm de la découpe < {:.3} mm", ref_, gap, clearance));
+                    format!("component {} to {:.3} mm of the Cutout < {:.3} mm", ref_, gap, clearance));
                 v.ref_ = Some(ref_.clone());
                 out.push(v);
             }
@@ -1102,7 +1102,7 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
         for pad in &p.pads {
             let gap = dist_point_poly(pad.x, pad.y, cpoly) - pad.size / 2.0;
             if gap < clearance - eps {
-                { let mut v = Viol::new("cutout_clearance", pad.net.clone(), pad.x, pad.y, format!("pad {} à {:.3} mm de la découpe < {:.3} mm", pad.ref_, gap, clearance)); v.ref_ = Some(pad.ref_.clone()); out.push(v); }
+                { let mut v = Viol::new("cutout_clearance", pad.net.clone(), pad.x, pad.y, format!("pad {} to {:.3} mm of the Cutout < {:.3} mm", pad.ref_, gap, clearance)); v.ref_ = Some(pad.ref_.clone()); out.push(v); }
             }
         }
         for s in &p.segs {
@@ -1110,11 +1110,11 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
             let my = (s.y1 + s.y2) / 2.0;
             let gap = dist_point_poly(mx, my, cpoly) - s.w / 2.0;
             if gap < clearance - eps {
-                out.push(Viol::new("cutout_clearance", s.net.clone(), mx, my, format!("piste de {} à {:.3} mm de la découpe < {:.3} mm", s.net, gap, clearance)));
+                out.push(Viol::new("cutout_clearance", s.net.clone(), mx, my, format!("trace of {} to {:.3} mm of the Cutout < {:.3} mm", s.net, gap, clearance)));
             }
         }
     }
-    // dielectric_withstand entre couches (stackup déclaré)
+    // dielectric_withstand between layers (stackup declared)
     if let Some(h) = b.stackup_h {
         let mut net_layers: HashMap<&str, Vec<u8>> = HashMap::new();
         for s in &p.segs {
@@ -1132,12 +1132,12 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
                 let dv = (p.voltages[na.as_str()] - p.voltages[nb.as_str()]).abs();
                 let h_req = (dv / 1000.0) / (20.0 / 2.0); // FR4 20 kV/mm, marge x2
                 if h < h_req - eps {
-                    out.push(Viol::new("dielectric_withstand", (*nb).clone(), 0.0, 0.0, format!("entre {} et {} sur couches différentes : prepreg {:.3} mm < {:.3} mm requis pour {:.0} V", na, nb, h, h_req, dv)));
+                    out.push(Viol::new("dielectric_withstand", (*nb).clone(), 0.0, 0.0, format!("between {} and {} on layers different : prepreg {:.3} mm < {:.3} mm requis for {:.0} V", na, nb, h, h_req, dv)));
                 }
             }
         }
     }
-    // pad (nets différents) vs segments : clearance pad-rect <-> piste
+    // pad (nets different) vs segments : clearance pad-rect <-> trace
     {
         let cell = (p.clearance + 0.5).max(0.5);
         let mut buckets: HashMap<(u8, i64, i64), Vec<usize>> = HashMap::new();
@@ -1173,7 +1173,7 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
                             let gap = d - b.w / 2.0;
                             if gap < p.clearance - 1e-4 {
                                 out.push(Viol::new("net_clearance", pad.net.clone(), pad.x, pad.y, format!(
-                                    "clearance entre pad de {} et piste de {} : {:.3} mm < {:.3} mm requis",
+                                    "clearance between pad of {} and trace of {} : {:.3} mm < {:.3} mm requis",
                                     pad.ref_, b.net, gap, p.clearance)));
                             }
                         }
@@ -1185,7 +1185,7 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
     Ok(serde_json::to_string(&out).unwrap())
 }
 
-// capacité d'un via (A) — identique à via_current_capacity_a Python :
+// capacitance d'a via (A) — identique to via_current_capacity_a Python :
 // fût cylindrique A = pi * drill * t (mil^2), IPC-2221 I = k * dT^0.44 * A^0.725
 fn via_current_capacity(drill_mm: f64, t_mm: f64, delta_t_c: f64) -> f64 {
     let d = drill_mm;
@@ -1220,7 +1220,7 @@ fn npth_signed_dist(hole: &serde_json::Value, px: f64, py: f64) -> f64 {
             d - w / 2.0
         }
         _ => {
-            // polygon : points relatifs à (x, y)
+            // polygon : points relatifs to (x, y)
             if let Some(pts) = shape.get("points").and_then(|v| v.as_array()) {
                 let poly: Vec<(f64, f64)> = pts.iter().filter_map(|p| {
                     let a = p.as_array()?;
@@ -1236,8 +1236,8 @@ fn npth_signed_dist(hole: &serde_json::Value, px: f64, py: f64) -> f64 {
 }
 
 fn poly_hits_rect(poly: &[(f64, f64)], rx0: f64, ry0: f64, rx1: f64, ry1: f64) -> bool {
-    // intersection polygone/rect : point du poly dans le rect, coin du rect dans le
-    // poly, ou arête du poly coupant le rect
+    // intersection polygon/rect : point of poly in the rect, corner of rect in the
+    // poly, or edge of poly coupant the rect
     if poly.iter().any(|&(x, y)| x >= rx0 && x <= rx1 && y >= ry0 && y <= ry1) {
         return true;
     }
@@ -1254,7 +1254,7 @@ fn poly_hits_rect(poly: &[(f64, f64)], rx0: f64, ry0: f64, rx1: f64, ry1: f64) -
                 return true;
             }
         }
-        // arête vs bords du rect
+        // edge vs edges of rect
         for &(ax, ay, bx, by) in &[(rx0, ry0, rx1, ry0), (rx1, ry0, rx1, ry1), (rx1, ry1, rx0, ry1), (rx0, ry1, rx0, ry0)] {
             if seg_seg_dist(x1, y1, x2, y2, ax, ay, bx, by) < 1e-9 {
                 return true;
@@ -1295,14 +1295,14 @@ pub fn drc_extensions(payload: &str) -> PyResult<String> {
     let mut out: Vec<Viol> = Vec::new();
     let eps = 1e-9;
 
-    // npth_clearance : cuivre (pads déjà dans pads, pistes/vias gérés dans drc_routing)
+    // npth_clearance : copper (pads already in pads, traces/vias gérés in drc_routing)
     for (hi, hole) in p.npth.iter().enumerate() {
         let hx = hole.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
         let hy = hole.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
         for pad in &p.pads {
             let gap = npth_signed_dist(hole, pad.x, pad.y) - pad.size / 2.0;
             if gap < p.clearance - eps {
-                out.push(Viol::new("npth_clearance", pad.net.clone(), pad.x, pad.y, format!("pad {} à {:.3} mm du trou NPTH #{} en ({:.3}, {:.3}) < {:.3} mm", pad.ref_, gap, hi + 1, hx, hy, p.clearance)));
+                out.push(Viol::new("npth_clearance", pad.net.clone(), pad.x, pad.y, format!("pad {} to {:.3} mm of hole NPTH #{} in ({:.3}, {:.3}) < {:.3} mm", pad.ref_, gap, hi + 1, hx, hy, p.clearance)));
             }
         }
     }
@@ -1317,7 +1317,7 @@ pub fn drc_extensions(payload: &str) -> PyResult<String> {
         if total > *limit + eps {
             let (x, y) = p.placement_pos.get(ref_).copied().unwrap_or((0.0, 0.0));
             let mut v = Viol::new("component_current", String::new(), x, y,
-                format!("{} : somme des courants {:.3} A > max {:.3} A", ref_, total, limit));
+                format!("{} : sum of currents {:.3} A > max {:.3} A", ref_, total, limit));
             v.ref_ = Some(ref_.clone());
             out.push(v);
         }
@@ -1386,14 +1386,14 @@ pub fn drc_extensions(payload: &str) -> PyResult<String> {
                     continue;
                 }
             }
-            { let mut v = Viol::new("silk_on_pad", pad.net.clone(), pad.x, pad.y, format!("sérigraphie recouvre le pad de {}", pad.ref_)); v.severity = "warning".into(); v.ref_ = Some(pad.ref_.clone()); out.push(v); }
+            { let mut v = Viol::new("silk_on_pad", pad.net.clone(), pad.x, pad.y, format!("silkscreen recouvre the pad of {}", pad.ref_)); v.severity = "warning".into(); v.ref_ = Some(pad.ref_.clone()); out.push(v); }
         }
     }
     Ok(serde_json::to_string(&out).unwrap())
 }
 
-// ---------------- placement & règles diverses (board_outline composants, keep_out,
-// annular ring des pads traversants, near, component_clearance, length_match,
+// ---------------- placement & rules various (board_outline components, keep_out,
+// annular ring of pads traversants, near, component_clearance, length_match,
 // diff_pair, impedance) ----------------
 
 #[derive(Deserialize)]
@@ -1443,7 +1443,7 @@ struct PlacePayload {
     pos: Vec<(String, f64, f64)>,
     outline_ok: Vec<(String, bool)>,
     rots: Vec<(String, f64)>,
-    dims: Vec<(String, f64, f64)>, // ref, w, h empreinte
+    dims: Vec<(String, f64, f64)>, // ref, w, h footprint
     pads: Vec<PlacePad>,
     keep_out: Vec<(f64, f64, f64, f64)>,
     comp_clearance: f64,
@@ -1493,48 +1493,48 @@ pub fn drc_placement(payload: &str) -> PyResult<String> {
     let rots: HashMap<&str, f64> = p.rots.iter().map(|(r, v)| (r.as_str(), *v)).collect();
     let dims: HashMap<&str, (f64, f64)> = p.dims.iter().map(|(r, w, h)| (r.as_str(), (*w, *h))).collect();
 
-    // contour de carte pour les composants (sauf on_edge / tous pads dedans)
+    // outline of board for components (except on_edge / all pads dedans)
     for (ref_, x0, y0, x1, y1) in &p.boxes {
         if !ok.get(ref_.as_str()).copied().unwrap_or(true) {
             let (px, py) = pos.get(ref_.as_str()).copied().unwrap_or((*x0, *y0));
             let mut v = Viol::new("board_outline", String::new(), px, py,
-                format!("{} hors du contour de carte ({:.1}x{:.1} mm)", ref_, p.w, p.h));
+                format!("{} hors of outline of board ({:.1}x{:.1} mm)", ref_, p.w, p.h));
             v.type_ = Some("bounds".into());
             v.ref_ = Some(ref_.clone());
             out.push(v);
         }
-        // zones interdites (composants)
+        // zones interdites (components)
         for &(zx0, zy0, zx1, zy1) in &p.keep_out {
             if box_distance([*x0, *y0, *x1, *y1], [zx0, zy0, zx1, zy1]) == 0.0 {
                 let mut v = Viol::new("keep_out", String::new(), *x0, *y0,
-                    format!("{} recouvre une zone interdite [{:.3},{:.3} .. {:.3},{:.3}]", ref_, zx0, zy0, zx1, zy1));
+                    format!("{} recouvre a zone interdite [{:.3},{:.3} .. {:.3},{:.3}]", ref_, zx0, zy0, zx1, zy1));
                 v.ref_ = Some(ref_.clone());
                 out.push(v);
             }
         }
     }
 
-    // annular ring des pads traversants (IPC-6012)
+    // annular ring of pads traversants (IPC-6012)
     for pad in &p.pads {
         if let Some(drill) = pad.drill {
             let ar = (pad.size - drill) / 2.0;
             if ar < p.min_ar - eps {
                 let num = pad.number.as_ref().map(|n| n.to_string()).unwrap_or_default();
                 let mut v = Viol::new("annular_ring", String::new(), pad.x, pad.y,
-                    format!("pad {} de {} : annular ring {:.3} mm < {:.3} mm (IPC-6012)", num, pad.ref_, ar, p.min_ar));
+                    format!("pad {} of {} : annular ring {:.3} mm < {:.3} mm (IPC-6012)", num, pad.ref_, ar, p.min_ar));
                 v.ref_ = Some(pad.ref_.clone());
                 out.push(v);
             }
         }
     }
 
-    // règles `near` : distance max entre deux composants
+    // rules `near` : distance max between deux components
     for (ra, rb, max_mm) in &p.near {
         if let (Some(&(xa, ya)), Some(&(xb, yb))) = (pos.get(ra.as_str()), pos.get(rb.as_str())) {
             let d = (xa - xb).hypot(ya - yb);
             if d > *max_mm + eps {
                 let mut v = Viol::new("max_component_distance", String::new(), xb, yb,
-                    format!("near: {} et {} à {:.3} mm > {:.3} mm max", ra, rb, d, max_mm));
+                    format!("near: {} and {} to {:.3} mm > {:.3} mm max", ra, rb, d, max_mm));
                 v.type_ = Some("distance".into());
                 v.ref_ = Some(rb.clone());
                 out.push(v);
@@ -1542,8 +1542,8 @@ pub fn drc_placement(payload: &str) -> PyResult<String> {
         }
     }
 
-    // clearance entre composants (distance exacte AABB si rotations multiples de 90°,
-    // sinon SAT sur OBB comme le fallback Python : overlap -> 0, gap < clearance -> clearance/2)
+    // clearance between components (distance exacte AABB if rotations multiples of 90°,
+    // otherwise SAT on OBB like the fallback Python : overlap -> 0, gap < clearance -> clearance/2)
     let boxes = &p.boxes;
     for i in 0..boxes.len() {
         for j in (i + 1)..boxes.len() {
@@ -1574,9 +1574,9 @@ pub fn drc_placement(payload: &str) -> PyResult<String> {
             if dist < p.comp_clearance - eps {
                 let (xb, yb) = pos.get(rb.as_str()).copied().unwrap_or((*bx0, *by0));
                 let msg = if dist == 0.0 {
-                    format!("recouvrement de {} et {}", ra, rb)
+                    format!("overlap of {} and {}", ra, rb)
                 } else {
-                    format!("clearance {:.3} mm < {:.3} mm entre {} et {}", dist, p.comp_clearance, ra, rb)
+                    format!("clearance {:.3} mm < {:.3} mm between {} and {}", dist, p.comp_clearance, ra, rb)
                 };
                 let mut v = Viol::new("component_clearance", String::new(), xb, yb, msg);
                 v.type_ = Some(if dist == 0.0 { "overlap".into() } else { "clearance".into() });
@@ -1595,32 +1595,32 @@ pub fn drc_placement(payload: &str) -> PyResult<String> {
             if hi - lo > g.tol + eps {
                 let shortest = lengths.iter().min_by(|a, b| a.1.partial_cmp(&b.1).unwrap()).unwrap();
                 out.push(Viol::new("length_match", shortest.0.clone(), 0.0, 0.0,
-                    format!("groupe {} : écart {:.3} mm > {:.3} mm entre {} ({:.3} mm) et le plus long ({:.3} mm)",
+                    format!("group {} : gap {:.3} mm > {:.3} mm between {} ({:.3} mm) and the longest ({:.3} mm)",
                             g.name, hi - lo, g.tol, shortest.0, lo, hi)));
             }
         }
     }
 
-    // paires différentielles
+    // differential pairs
     for dp in &p.diff_pairs {
         if dp.lp > 0.0 && dp.lm > 0.0 && (dp.lp - dp.lm).abs() > dp.tol + eps {
             out.push(Viol::new("diff_pair_skew", dp.p.clone(), 0.0, 0.0,
-                format!("paire {} : skew {:.3} mm > {:.3} mm entre {} ({:.3}) et {} ({:.3})",
+                format!("pair {} : skew {:.3} mm > {:.3} mm between {} ({:.3}) and {} ({:.3})",
                         dp.name, (dp.lp - dp.lm).abs(), dp.tol, dp.p, dp.lp, dp.m, dp.lm)));
         }
         if let (Some(wp), Some(wm)) = (dp.wp, dp.wm) {
             if (wp - wm).abs() > eps {
                 out.push(Viol::new("diff_pair_width", dp.p.clone(), 0.0, 0.0,
-                    format!("paire {} : largeurs différentes {}={:.3} mm, {}={:.3} mm", dp.name, dp.p, wp, dp.m, wm)));
+                    format!("pair {} : widths different {}={:.3} mm, {}={:.3} mm", dp.name, dp.p, wp, dp.m, wm)));
             }
         }
     }
 
-    // impédance contrôlée
+    // impedance checked
     for im in &p.impedance {
         if (im.w_actual - im.w_required).abs() / im.w_required * 100.0 > im.tol_pct + eps {
             out.push(Viol::new("impedance_mismatch", im.net.clone(), 0.0, 0.0,
-                format!("{} : largeur {:.3} mm hors cible {:.3} mm (> {:.3} %)", im.net, im.w_actual, im.w_required, im.tol_pct)));
+                format!("{} : width {:.3} mm hors cible {:.3} mm (> {:.3} %)", im.net, im.w_actual, im.w_required, im.tol_pct)));
         }
     }
 

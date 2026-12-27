@@ -1,4 +1,4 @@
-"""Scénario : labyrinthe."""
+"""Scenario : maze."""
 import os
 import sys
 
@@ -24,7 +24,7 @@ def s_maze():
 
 
 def main():
-    scenario("labyrinthe", s_maze)
+    scenario("maze", s_maze)
 
 
 if __name__ == "__main__":

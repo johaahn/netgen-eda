@@ -1,34 +1,34 @@
-"""HackRF One (sous-ensemble) — réécriture fonctionnelle de
-greatscottgadgets/hackrf (carte SDR 10 MHz - 6 GHz, 120 x 75 mm, 4 couches).
+"""HackRF One (under-set) — rewrite fonctionnelle of
+greatscottgadgets/hackrf (board SDR 10 MHz - 6 GHz, 120 x 75 mm, 4 layers).
 
-Licence : ce fichier est une réécriture fonctionnelle du projet original
-greatscottgadgets/hackrf, distribué sous GPL-2.0 :
+License : this file is a rewrite fonctionnelle of project original
+greatscottgadgets/hackrf, distributed under GPL-2.0 :
 https://github.com/greatscottgadgets/hackrf
 
-Sous-ensemble modélisé avec les composants réels du PCB amont :
+Under-set modeled with components real of PCB amont :
 - U23 : MCU LPC4320FBD144 (LQFP-144)
-- U17 : transceiver MAX2837 (QFN-48) + horloge X1 (MAIN_XTAL)
-- U18 : ADC/DAC MAX5864 (QFN-48), bus DA0..DA7 vers le MCU
-- U4  : mixer RFFC5072 (QFN-32), LO depuis XCVR_CLKOUT
+- U17 : transceiver MAX2837 (QFN-48) + clock X1 (MAIN_XTAL)
+- U18 : ADC/DAC MAX5864 (QFN-48), bus DA0..DA7 towards the MCU
+- U4  : mixer RFFC5072 (QFN-32), LO from XCVR_CLKOUT
 - U1  : switch RF SKY13453 (antenne RX/TX)
 - U13 : LNA MGA-81563 (voie RX)
 - U21 : buck TPS62410 (VBUS -> 3V3)
 - J1  : USB micro-B (VBUS, DP, DM)
 - X2  : quartz MCU (MCU_XTAL)
 
-Nets nommés d'après le schéma amont : VBUS, 3V3, GND, DP, DM, SPIFI_SCK/
+Nets named d'after the schematic amont : VBUS, 3V3, GND, DP, DM, SPIFI_SCK/
 SPIFI_COPI/SPIFI_CIPO/SPIFI_CS, XCVR_EN, RXENABLE, TXENABLE,
 XCVR_CLKOUT (MCU_CLK + LO mixer), I2C1_SDA/SCL, CLKIN/CLKOUT, DA0..DA7, RX_IF/TX_IF, RXBB*/TXBB* (I/Q),
 RX_AMP_IN/OUT, TX_AMP_OUT, !ANT_BIAS, !RX_AMP_PWR, CLKIN.
 
-ATTENTION COURANT : chaque net de puissance a un `current_a` (DRC -> largeur
-de piste mini via règles usuelles inspirées d'IPC-2221, vias en parallèle) :
+WARNING CURRENT : each net of puissance a a `current_a` (DRC -> width
+of trace mini via rules usuelles inspired d'IPC-2221, vias in parallel) :
 VBUS 0,5 A, 3V3 1 A, GND 2 A, voie RF 0,2 A.
 
-Placement/empreintes extraits du hackrf-one.kicad_pcb amont
+Placement/footprints extraits of hackrf-one.kicad_pcb amont
 (voir hackrf_upstream_layout.py).
 
-Lancer depuis examples/ :  PYTHONPATH=.. python hackrf_one.py
+Run from examples/ :  PYTHONPATH=.. python hackrf_one.py
 """
 
 import os
@@ -39,17 +39,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pcbc import new_schematic, Component, IO, IOType, board, write_netlist
 from hackrf_upstream_layout import HACKRF_FPS, HACKRF_POS
 
-BOARD_W, BOARD_H = 120.0, 75.0  # contour amont 60..180 x 100..175 mm
+BOARD_W, BOARD_H = 120.0, 75.0  # outline amont 60..180 x 100..175 mm
 
 
 def _nc(used, numbers):
-    """Broches NC pour tous les pads du footprint non utilisés."""
+    """Pins NC for all pads of footprint no used."""
     return [IO(f"NC{n}", IOType.NC, number=str(n))
             for n in numbers if str(n) not in {str(u) for u in used}]
 
 
 class LPC4320(Component):
-    """MCU LPC4320FBD144 (LQFP-144) — numéros = pads du footprint."""
+    """MCU LPC4320FBD144 (LQFP-144) — numbers = pads of footprint."""
     ref_prefix = "U"
 
     def __init__(self):
@@ -100,7 +100,7 @@ class MAX2837(Component):
 
 
 class MAX5864(Component):
-    """ADC/DAC MAX5864 (QFN-48) — bus DA0..DA7 vers le MCU."""
+    """ADC/DAC MAX5864 (QFN-48) — bus DA0..DA7 towards the MCU."""
     ref_prefix = "U"
 
     def __init__(self):
@@ -167,14 +167,14 @@ class TPS62410(Component):
     def __init__(self):
         used = ["1", "2", "5", "8"]
         ios = [IO("VIN", IOType.POWER, number="1"), IO("GND", IOType.GROUND, number="2"),
-               IO("VOUT", IOType.POWER, number="5"), IO("EN", IOType.INPUT, number="8")]
+               IO("VOUT", IOType.POWER, number="5"), IO("IN", IOType.INPUT, number="8")]
         ios += _nc(used, range(1, 21))
         super().__init__(ios=ios, value="TPS62410", footprint="HACKRF_QFN20_TPS62410",
                          mpns=["TPS62410"])
 
 
 class USBMicroB(Component):
-    """Connecteur USB micro-B (17 pads, dont pads de blindage 0)."""
+    """Connector USB micro-B (17 pads, whose pads of blindage 0)."""
     ref_prefix = "J"
 
     def __init__(self):
@@ -221,7 +221,7 @@ rf_tx = sch.net("TX_AMP_OUT")
 ant = sch.net("ANT"); ant_bias = sch.net("!ANT_BIAS"); rx_amp_pwr = sch.net("!RX_AMP_PWR")
 mixer_sclk = sch.net("MIXER_SCLK"); mixer_sdata = sch.net("MIXER_SDATA")
 
-# --- Connexions ---
+# --- Connections ---
 U23 = LPC4320()
 U23.VDD = v3v3; U23.VDD2 = v3v3; U23.VSS = gnd; U23.VSS2 = gnd; U23.RESET = v3v3  # reset tiré haut
 U23.SPIFI_SCK = spifi_sck; U23.SPIFI_COPI = spifi_copi; U23.SPIFI_CIPO = spifi_cipo
@@ -283,12 +283,12 @@ X2.XTAL1 = xtal1; X2.GND = gnd; X2.XTAL2 = xtal2; X2.GND2 = gnd
 
 write_netlist("hackrf_one.net")
 
-# --- Carte : 120 x 75 mm, 4 couches comme l'amont ---
+# --- Board : 120 x 75 mm, 4 layers like l'amont ---
 vbus.pins[0].set_power(5.0, plan="VBUS")
 v3v3.pins[0].set_power(3.3, plan="3V3")
 gnd.pins[0].set_power(0.0, plan="main")
 
-# départ propre : on ne recharge pas un état de run précédent
+# start propre : on not recharge not a state of run previous
 _board_json = "hackrf_one_board.json"
 if os.path.exists(_board_json):
     os.remove(_board_json)
@@ -297,7 +297,7 @@ ng = board("hackrf_one_board.json", width_mm=BOARD_W, height_mm=BOARD_H,
            design_rules={"clearance_mm": 0.1778, "trace_width_mm": 0.3048})  # regles design amont (hackrf-one)
 ng.state.data["board"]["component_clearance_mm"] = 0.0  # courtyards KiCad : clearance 0
 ng.plane_strategy("4L")
-# courants par net -> DRC largeur de piste / nombre de vias
+# currents by net -> DRC width of trace / number of vias
 ng.net_options(vbus, voltage_v=5.0, current_a=0.5)     # VBUS : 0,5 A
 ng.net_options(v3v3, voltage_v=3.3, current_a=1.0)      # 3V3 : 1 A
 ng.net_options(gnd, voltage_v=0.0, current_a=2.0)       # GND : 2 A
@@ -305,7 +305,7 @@ ng.net_options(rf_rx, current_a=0.2)                   # voie RF RX : 0,2 A
 ng.net_options(rf_tx, current_a=0.2)                    # voie RF TX : 0,2 A
 ng.net_options(dp, current_a=0.1); ng.net_options(dm, current_a=0.1)
 
-# --- Placement : LAYOUT = "upstream" (défaut) ou "auto" ---
+# --- Placement : LAYOUT = "upstream" (default) ou "auto" ---
 LAYOUT = os.environ.get("LAYOUT", "upstream")
 _var = {"MCU": U23, "XCVR": U17, "ADC_DAC": U18, "MIXER": U4, "SW_RF": U1,
         "LNA": U13, "BUCK": U21, "USB": J1, "XTAL_MAIN": X1, "XTAL_MCU": X2}
@@ -319,15 +319,15 @@ else:
     for _v, _c in _var.items():
         _x, _y, _r, _l = HACKRF_POS[_v]
         ng.place(_c, _x, _y, rot=_r, layer=_l, footprint=HACKRF_FPS[_v],
-                 on_edge=(_v == "USB"))  # connecteur de bord : peut dépasser du contour
+                 on_edge=(_v == "USB"))  # connector of edge : peut dépasser of outline
 print("Placement:", LAYOUT)
 
-# ---------- Routage ----------
+# ---------- Routing ----------
 ng.route_all(grid_mm=0.05)
 _viol = [v for v in ng.check() if v.severity == "error"]
 for v in _viol[:10]:
     print("DRC:", v.rule, v.message[:100])
-print(f"Routage effectué : {len(_viol)} erreur(s) DRC")
+print(f"Routing performed : {len(_viol)} error(s) DRC")
 
 # ---------- Export ----------
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out", "hackrf_one")
@@ -335,4 +335,4 @@ os.makedirs(OUT, exist_ok=True)
 ng.gerber(os.path.join(OUT, "gerber"), check=(len(_viol) == 0))
 ng.fab(os.path.join(OUT, "fab"))
 ng.save()
-print("OK: netlist + routage + gerber générés")
+print("OK: netlist + routing + gerber generated")

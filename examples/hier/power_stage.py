@@ -1,5 +1,5 @@
-"""Objet hiérarchique PowerStage : agrège le sous-design RC (rc_stage.py,
-fichier séparé) + un condensateur de découplage, et expose des broches agrégées.
+"""Object hierarchical PowerStage : aggregates the under-design RC (rc_stage.py,
+file séparé) + a capacitor of decoupling, and expose of pins aggregated.
 """
 
 from pcbc import Component, IO, IOType
@@ -18,8 +18,8 @@ class DecouplingCap(Component):
 
 
 class PowerStage:
-    """Composant hiérarchique : contient les composants du sous-design RC
-    (définis dans rc_stage.py) plus son propre condensateur de découplage."""
+    """Component hierarchical : contient components of under-design RC
+    (defined in rc_stage.py) more its propre capacitor of decoupling."""
 
     def __init__(self, vin, vout, gnd):
         self.vin = vin

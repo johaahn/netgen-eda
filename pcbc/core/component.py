@@ -17,8 +17,8 @@ class Component:
         object.__setattr__(self, "mounted", mounted)
         object.__setattr__(self, "current_ma", current_ma)
         object.__setattr__(self, "current_ma_max", current_ma_max)
-        object.__setattr__(self, "max_current_a", None)  # somme des courants des nets des broches -> DRC component_current
-        object.__setattr__(self, "silk_text", None)  # texte sérigraphié au niveau composant -> F.SilkS
+        object.__setattr__(self, "max_current_a", None)  # sum of currents nets of pins -> DRC component_current
+        object.__setattr__(self, "silk_text", None)  # text silkscreened at the level of component -> F.SilkS
         object.__setattr__(self, "designator", None)
         from .schematic import current_schematic
         current_schematic().add(self)
@@ -48,7 +48,7 @@ class Component:
             sch.connect_pin_name(pinref, value)
         else:
             raise TypeError(
-                f"connexion invalide pour {pinref}: {value!r} (attendu: broche, Net ou nom de net)"
+                f"connection invalide for {pinref}: {value!r} (attendu: pin, Net or nom of net)"
             )
 
     @property

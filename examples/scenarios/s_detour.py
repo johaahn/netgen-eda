@@ -1,4 +1,4 @@
-"""Scénario : détour vs ligne droite."""
+"""Scenario : detour vs straight line."""
 import math
 import os
 import sys
@@ -25,7 +25,7 @@ def s_detour():
 
 
 def main():
-    scenario("détour vs ligne droite", s_detour)
+    scenario("detour vs straight line", s_detour)
 
 
 if __name__ == "__main__":

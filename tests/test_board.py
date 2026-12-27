@@ -67,7 +67,7 @@ class TestHistory(unittest.TestCase):
         state.place("C1", 20, 20)
         state.place("R1", 30, 30)
         first_place_seq = state.data["history"][1]["seq"]  # set_board = seq 1
-        state.revert_to(first_place_seq + 1)  # garde set_board, R1@10 et C1@20
+        state.revert_to(first_place_seq + 1)  # garde set_board, R1@10 and C1@20
         self.assertEqual(state.data["placement"]["R1"]["x"], 10)
         self.assertEqual(state.data["placement"]["C1"]["x"], 20)
         self.assertEqual(len(state.data["history"]), first_place_seq + 1)
@@ -96,9 +96,9 @@ class TestHistory(unittest.TestCase):
         state.remove_net("SIG")
         self.assertNotIn("SIG", state.data["routing"]["nets"])
         state.route_net("SIG", segments=[{"from": [0, 0], "to": [5, 5], "layer": "bottom"}])
-        state.undo()  # annule le nouveau routage -> SIG absent
+        state.undo()  # annule the new routing -> SIG absent
         self.assertNotIn("SIG", state.data["routing"]["nets"])
-        state.undo()  # annule remove_net -> routage d'origine restauré
+        state.undo()  # annule remove_net -> routing d'origin restauré
         self.assertEqual(
             state.data["routing"]["nets"]["SIG"]["segments"],
             [{"from": [0, 0], "to": [5, 0]}],
@@ -120,7 +120,7 @@ class TestGeometricDRC(unittest.TestCase):
         self.assertTrue(any(v.type == "overlap" for v in violations))
 
     def test_clearance_depends_on_ipc_class(self):
-        # 0.15 mm entre boîtiers : OK en classe 3 (0.10), KO en classe 1 (0.25)
+        # 0.15 mm between packages : OK in classe 3 (0.10), KO in classe 1 (0.25)
         def gap_violation(ipc_class):
             state = make_state(ipc_class=ipc_class)
             state.place("R1", 10, 10, footprint={"w_mm": 2, "h_mm": 2})
@@ -131,8 +131,8 @@ class TestGeometricDRC(unittest.TestCase):
 
     def test_rotation_swaps_footprint(self):
         state = make_state()
-        # rot=90 : empreinte 10x2 -> bounding box 2x10 (x 39-41, y 35-45) ;
-        # C1 en (43, 40) serait en recouvrement sans la rotation
+        # rot=90 : footprint 10x2 -> bounding box 2x10 (x 39-41, y 35-45) ;
+        # C1 in (43, 40) serait in overlap without the rotation
         state.place("U1", 40, 40, rot=90, footprint={"w_mm": 10, "h_mm": 2})
         state.place("C1", 43, 40, footprint={"w_mm": 2, "h_mm": 2})
         self.assertEqual(run_drc(state), [])
@@ -170,7 +170,7 @@ class TestGeometricDRC(unittest.TestCase):
         state.route_net("A", segments=[seg_a])
         state.route_net("B", segments=[seg_b])
         self.assertTrue(any(v.rule == "net_clearance" for v in run_drc(state)))
-        # sur couches différentes : pas de conflit
+        # on layers different : not of conflit
         state2 = make_state(ipc_class="2")
         state2.route_net("A", segments=[seg_a])
         state2.route_net("B", segments=[dict(seg_b, layer="bottom")])
@@ -211,7 +211,7 @@ class TestArbitraryRotation(unittest.TestCase):
         exp = 10 * math.cos(math.radians(45)) + 2 * math.sin(math.radians(45))
         self.assertAlmostEqual(x1 - x0, exp)
         self.assertAlmostEqual(y1 - y0, exp)
-        # multiples de 90° : comportement historique (échange w/h à 90/270)
+        # multiples of 90° : behavior historique (exchange w/h to 90/270)
         e90 = {"x": 10.0, "y": 10.0, "rot": 90, "footprint": {"w_mm": 10, "h_mm": 2}}
         self.assertEqual(_bbox(e90), (9.0, 5.0, 11.0, 15.0))
 
@@ -230,18 +230,18 @@ class TestArbitraryRotation(unittest.TestCase):
 
     def test_obb_overlap_and_clearance(self):
         from pcbc.board.drc import _obb_overlap, _component_dist
-        # deux boîtes 6x2 horizontales qui se touchent : gap 0
+        # deux boxes 6x2 horizontales which itself touchent : gap 0
         a = {"x": 10.0, "y": 10.0, "rot": 0, "footprint": {"w_mm": 6, "h_mm": 2}}
         b = {"x": 17.0, "y": 10.0, "rot": 0, "footprint": {"w_mm": 6, "h_mm": 2}}
         self.assertFalse(_obb_overlap(10, 10, 6, 2, 0, 17, 10, 6, 2, 0))
         self.assertEqual(_component_dist(a, b, 0.2), 1.0)  # gap 17-13-3... = 1.0
-        # rotation 45° : même centre -> recouvrement
+        # rotation 45° : same center -> overlap
         self.assertTrue(_obb_overlap(10, 10, 6, 2, 45, 10, 10, 6, 2, 0))
-        # croix à 45° écartée : pas de recouvrement
+        # croix to 45° spread : not of overlap
         self.assertFalse(_obb_overlap(10, 10, 6, 2, 45, 20, 10, 6, 2, 0))
 
     def test_drc_arbitrary_rotation_no_false_overlap(self):
-        # R1 tourné à 45° dont la AABB englobe C1, mais dont l'OBB ne la touche pas
+        # R1 rotated to 45° whose the AABB englobe C1, goal whose l'OBB not the touche not
         state = make_state()
         state.place("R1", 20, 20, rot=45, footprint={"w_mm": 8, "h_mm": 2})
         state.place("C1", 24, 24, footprint={"w_mm": 1, "h_mm": 1})
@@ -252,7 +252,7 @@ class TestArbitraryRotation(unittest.TestCase):
         from pcbc.board.geometry import polygon_centroid
         square = [[0, 0], [10, 0], [10, 10], [0, 10]]
         self.assertEqual(polygon_centroid(square), (5.0, 5.0))
-        # L : 60x60 moins le carré haut-droite 30x30 -> centroïde (25, 25)
+        # L : 60x60 less the square haut-droite 30x30 -> centroid (25, 25)
         L = [[0, 0], [60, 0], [60, 30], [30, 30], [30, 60], [0, 60]]
         cx, cy = polygon_centroid(L)
         self.assertAlmostEqual(cx, 25.0)
@@ -267,11 +267,11 @@ class TestEdgeConnectorAndStats(unittest.TestCase):
         self.assertTrue(e["on_edge"])
         self.assertTrue(e["locked"])
         self.assertIn("J1", state.data["constraints"]["fixed_components"])
-        # t=0.25 du périmètre (360 mm) -> bord haut (y=0), x=90 ; normale sortante -90°
+        # t=0.25 of perimeter (360 mm) -> edge haut (y=0), x=90 ; normale sortante -90°
         self.assertAlmostEqual(e["x"], 90.0)
         self.assertAlmostEqual(e["y"], 0.0)
         self.assertAlmostEqual(e["rot"] % 360, 270.0)
-        # le connecteur de bord chevauche le contour : pas de violation board_outline
+        # the connector of edge overlaps the outline : not of violation board_outline
         self.assertEqual([v for v in run_drc(state) if v.rule == "board_outline"], [])
 
     def test_preplace_edge_ring(self):
@@ -287,10 +287,10 @@ class TestEdgeConnectorAndStats(unittest.TestCase):
         self.assertAlmostEqual(e["x"], C + R, places=1)
         self.assertAlmostEqual(e["y"], C, places=1)
         self.assertAlmostEqual(abs(e["rot"]) % 360, 0.0, delta=3.0)  # normale ~ 0° (+x)
-        # un composant normal ne tient pas dans le trou : placé hors du cutout
+        # a component normal not tient not in the hole : placed hors of cutout
         state.add_cutout([[C + 56 * math.cos(2 * math.pi * k / 36), C + 56 * math.sin(2 * math.pi * k / 36)]
                           for k in range(36)])
-        state.place("R1", C, C, footprint={"w_mm": 2, "h_mm": 1})  # au centre = dans le trou
+        state.place("R1", C, C, footprint={"w_mm": 2, "h_mm": 1})  # at the center = in the hole
         viol = [v for v in run_drc(state) if v.rule in ("board_outline", "cutout_clearance")]
         self.assertTrue(any(v.ref == "R1" for v in viol))
 
@@ -299,12 +299,12 @@ class TestEdgeConnectorAndStats(unittest.TestCase):
         board = {"width_mm": 10.0, "height_mm": 10.0, "outline": None, "cutouts": []}
         (x, y), n = outline_point_at(board, t=0.0)
         self.assertEqual((x, y), (0.0, 0.0))
-        self.assertAlmostEqual(n, -90.0)  # bord haut, normale vers le haut (-y)
+        self.assertAlmostEqual(n, -90.0)  # edge haut, normale towards the haut (-y)
         (x, y), n = outline_point_at(board, t=0.5)
-        self.assertEqual((x, y), (10.0, 10.0))  # coin bas-droite
-        self.assertAlmostEqual(n, 0.0)  # bord droit, normale +x
+        self.assertEqual((x, y), (10.0, 10.0))  # corner bas-droite
+        self.assertAlmostEqual(n, 0.0)  # edge droit, normale +x
         (x, y), n = outline_point_at(board, t=0.75)
-        self.assertEqual((x, y), (0.0, 10.0))  # bord bas en x=0
+        self.assertEqual((x, y), (0.0, 10.0))  # edge bas in x=0
         self.assertAlmostEqual(n, 90.0)
 
     def test_placement_stats_ring(self):
@@ -347,7 +347,7 @@ class TestRender(unittest.TestCase):
 class TestAgent(unittest.TestCase):
     def test_extract_patch_from_markdown(self):
         from pcbc.board import extract_patch
-        raw = 'Voici le patch:\n```json\n{"ops": [{"op": "place", "ref": "R1", "x": 5, "y": 5}]}\n```'
+        raw = 'Here is the patch:\n```json\n{"ops": [{"op": "place", "ref": "R1", "x": 5, "y": 5}]}\n```'
         patch = extract_patch(raw)
         self.assertEqual(patch["ops"][0]["ref"], "R1")
 
@@ -368,7 +368,7 @@ class TestAgent(unittest.TestCase):
         from pcbc.board import BoardAgent
         state = make_state(ipc_class="2")
         state.place("R1", 10, 10, footprint={"w_mm": 4, "h_mm": 4})
-        state.place("C1", 11, 10, footprint={"w_mm": 4, "h_mm": 4})  # recouvrement
+        state.place("C1", 11, 10, footprint={"w_mm": 4, "h_mm": 4})  # overlap
         responses = iter([
             '{"ops": [{"op": "move", "ref": "C1", "x": 30, "y": 30}]}',
         ])
@@ -435,7 +435,7 @@ class TestConnectivity(unittest.TestCase):
         state.route_net("IN", segments=[
             {"from": [8.5, 9], "to": [28.5, 9], "layer": "top"},
         ])
-        # OUT n'a aucun segment : ses deux pads sont non reliés
+        # OUT n'a no segment : its deux pads sont no connected
         violations = run_drc(state)
         self.assertTrue(any(v.rule == "net_connectivity" and v.net == "OUT" for v in violations))
 
@@ -460,7 +460,7 @@ class TestConnectivity(unittest.TestCase):
         state = make_state()
         state.place("R1", 10, 10, rot=90, footprint=rlc_footprint())
         state.place("C1", 30, 10, footprint=rlc_footprint())
-        # R1 tourné à 90° : pad IN en (11, 8.5), pad OUT en (9, 11.5)
+        # R1 rotated to 90° : pad IN in (11, 8.5), pad OUT in (9, 11.5)
         state.route_net("IN", segments=[
             {"from": [11, 8.5], "to": [28.5, 9], "layer": "top"},
         ])
@@ -510,14 +510,14 @@ class TestNetClassRules(unittest.TestCase):
         state.add_net_class("power", trace_width_mm=0.5)
         state.assign_net_class("VCC", "power")
         state.add_custom_rule("r1", "clearance", 1.0, net_a="A", net_b="B")
-        state.revert_to(1)  # annule tout sauf set_board
+        state.revert_to(1)  # annule all except set_board
         self.assertEqual(state.data["rules"]["net_classes"], {"default": {}})
         self.assertEqual(state.data["rules"]["net_class_of"], {})
         self.assertEqual(state.data["rules"]["custom_rules"], [])
 
 
 class TestFanoutEscapeRouting(unittest.TestCase):
-    """Escape routing : fanout dogbone pad -> via -> cible, et option pth_multilayer."""
+    """Escape routing : fanout dogbone pad -> via -> cible, and option pth_multilayer."""
 
     def _dense_conn_state(self, layers=4):
         state = make_state(width_mm=40, height_mm=20, layers=layers)
@@ -534,10 +534,10 @@ class TestFanoutEscapeRouting(unittest.TestCase):
         a = {"ref": "J1", "x": 5.0, "y": 10.0, "layer": "top"}
         b = {"ref": "J2", "x": 35.0, "y": 10.0, "layer": "top"}
         ok = _fanout_route(state, a, b, "N0", 0.25, False, 3.0, None, 200000, 800, False)
-        self.assertTrue(ok, "fanout dogbone devrait connecter pad -> via -> cible")
+        self.assertTrue(ok, "fanout dogbone devrait connect pad -> via -> cible")
         vias = state.data["routing"]["nets"]["N0"].get("vias", [])
-        self.assertTrue(vias, "le fanout doit poser au moins une via")
-        # la via est proche du pad de départ (dans l'interstice), pas au milieu du trajet
+        self.assertTrue(vias, "the fanout doit poser au less a via")
+        # the via is close of pad of start (in l'interstice), not in the middle of path
         d = min((v["x"] - a["x"]) ** 2 + (v["y"] - a["y"]) ** 2 for v in vias) ** 0.5
         self.assertLess(d, 5.0)
 
@@ -545,30 +545,30 @@ class TestFanoutEscapeRouting(unittest.TestCase):
         from pcbc.board import connect_net
         state = self._dense_conn_state()
         state.data.setdefault("rules", {})["fanout"] = False
-        # pas de fanout : le filet reste routable en direct ici, on vérifie juste
-        # que l'option est lue sans erreur et route
+        # not of fanout : the filet remains routable in direct here, on checks juste
+        # that l'option is lue without error and route
         self.assertTrue(connect_net(state, "N0", grid_mm=0.25, max_attempts=2,
                                     time_budget_ms=500, fanout=False))
 
     def test_pth_multilayer_option(self):
         from pcbc.board.router import astar_route
         state = make_state(width_mm=40, height_mm=20, layers=4)
-        # pad traversant (drill) sur L1
+        # pad crossing (drill) on L1
         fp = {"w_mm": 2, "h_mm": 2, "pads": [
             {"number": "1", "net": "SIG", "x": 0, "y": 0, "size_mm": 1.0, "drill_mm": 0.4}]}
         state.place("J1", 10, 10, footprint=fp)
         state.place("R1", 30, 10, footprint={"w_mm": 2, "h_mm": 1,
                    "pads": [{"number": "1", "net": "SIG", "x": 0, "y": 0, "size_mm": 1.0}]})
-        # arrivée sur une couche interne : sans l'option, le pad n'est débloqué
-        # que sur L1 -> pas de chemin direct depuis L3 ; avec l'option, via-in-pad
+        # arrival on a layer interne : without l'option, the pad n'is débloqué
+        # that on L1 -> not of path direct from L3 ; with l'option, via-in-pad
         r = astar_route(state, (10, 10), (30, 10), net="SIG", layer="L3",
                         goal_layer="L1", grid_mm=0.25, allow_via=True,
                         pth_multilayer=True)
-        self.assertIsNotNone(r, "pth_multilayer doit permettre d'atteindre le pad PTH depuis L3")
+        self.assertIsNotNone(r, "pth_multilayer doit permettre d'atteindre the pad PTH from L3")
 
 
 class TestOccupancyGridCap(unittest.TestCase):
-    """La grille d'occupation Rust est plafonnee en nombre de cellules (anti-OOM)."""
+    """The grid d'occupation Rust is plafonnee in number of cellules (anti-OOM)."""
 
     def test_occupancy_grid_clamped(self):
         from pcbc.board.placement import occupancy_grid_mm, MAX_OCCUPANCY_CELLS
@@ -577,7 +577,7 @@ class TestOccupancyGridCap(unittest.TestCase):
         nx = board["width_mm"] / g + 1
         ny = board["height_mm"] / g + 1
         self.assertLessEqual(nx * ny, MAX_OCCUPANCY_CELLS)
-        self.assertGreater(g, 0.001)  # 0.001 -> 5.5 G cellules, donc remonte
+        self.assertGreater(g, 0.001)  # 0.001 -> 5.5 G cellules, so remonte
 
     def test_prefill_grid_refuses_absurd_grid(self):
         import json as _json
@@ -593,7 +593,7 @@ class TestOccupancyGridCap(unittest.TestCase):
 
 
 class TestRoutingScenarios(unittest.TestCase):
-    """Petits scénarios de routage bout-en-bout."""
+    """Petits scenarios of routing bout-in-bout."""
 
     def _two_pads(self, width=40, height=20, layers=2):
         state = make_state(width_mm=width, height_mm=height, layers=layers)
@@ -614,7 +614,7 @@ class TestRoutingScenarios(unittest.TestCase):
     def test_perpendicular_net_between(self):
         from pcbc.board import connect_net
         state = self._two_pads()
-        # mur vertical au milieu sur top : SIG doit contourner
+        # mur vertical in the middle on top : SIG doit contourner
         state.route_net("BLK", segments=[{"from": [20, 2], "to": [20, 12], "layer": "top", "width_mm": 0.2}])
         self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
         errs = [v for v in run_drc(state) if v.severity == "error" and v.rule != "same_net_clearance"]
@@ -622,35 +622,35 @@ class TestRoutingScenarios(unittest.TestCase):
 
     def test_layer_jump_when_both_signal_layers_blocked(self):
         from pcbc.board import connect_net
-        state = self._two_pads(layers=4)  # 4L : signaux L1/L4, via vers L2/L3
-        # bloque L1 et L4 au milieu : SIG doit sauter de couche
+        state = self._two_pads(layers=4)  # 4L : signaux L1/L4, via towards L2/L3
+        # bloque L1 and L4 in the middle : SIG doit sauter of layer
         state.route_net("BLK", segments=[{"from": [20, 0], "to": [20, 20], "layer": "L1", "width_mm": 0.2},
                                          {"from": [20, 0], "to": [20, 20], "layer": "L4", "width_mm": 0.2}])
         self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
         vias = state.data["routing"]["nets"]["SIG"].get("vias", [])
-        self.assertTrue(vias, "aucun via pose alors que L1 et L4 sont bloques")
+        self.assertTrue(vias, "no via pose then that L1 and L4 sont bloques")
         errs = [v for v in run_drc(state) if v.severity == "error" and v.rule not in ("same_net_clearance",)]
         self.assertFalse(errs, [str(v) for v in errs])
 
     def test_s_shaped_board_4l(self):
         from pcbc.board import connect_net
-        # PCB en S : barre haute (y2-8) + connecteur droit (x28-38, y8-14) + barre basse (y14-20)
+        # S-shaped PCB : barre haute (y2-8) + connector droit (x28-38, y8-14) + barre basse (y14-20)
         outline = [[2, 2], [38, 2], [38, 20], [2, 20], [2, 14], [28, 14], [28, 8], [2, 8]]
         state = make_state(width_mm=40, height_mm=22, layers=4)
         state.set_outline(outline)
         fp = {"w_mm": 2, "h_mm": 1,
               "pads": [{"number": "1", "net": "SIG", "x": -1, "y": 0, "size_mm": 1.0},
                        {"number": "2", "net": "SIG", "x": 1, "y": 0, "size_mm": 1.0}]}
-        state.place("R1", 6, 5, footprint=fp)    # branche haute (gauche)
-        state.place("R2", 34, 17, footprint=fp)  # branche basse (droite) : le chemin passe par le connecteur droit
+        state.place("R1", 6, 5, footprint=fp)    # branch haute (gauche)
+        state.place("R2", 34, 17, footprint=fp)  # branch basse (droite) : the path passe by the connector droit
         self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
         errs = [v for v in run_drc(state) if v.severity == "error" and v.rule != "same_net_clearance"]
         self.assertFalse(errs, [str(v) for v in errs])
 
 
     def test_s_shaped_diff_pair(self):
-        # paire différentielle S+/S- : 2 pads de chaque côté d'un PCB en S,
-        # la paire doit parcourir le S pour rejoindre l'autre côté (4L)
+        # pair differential S+/S- : 2 pads of each Side d'a S-shaped PCB,
+        # the pair doit parcourir the S for rejoindre l'other Side (4L)
         from pcbc.board.router import route_diff_pair
         outline = [[2, 2], [38, 2], [38, 20], [2, 20], [2, 14], [28, 14], [28, 8], [2, 8]]
         state = make_state(width_mm=40, height_mm=22, layers=4)
@@ -658,17 +658,17 @@ class TestRoutingScenarios(unittest.TestCase):
         fp = {"w_mm": 2, "h_mm": 3,
               "pads": [{"number": "1", "net": "SP", "x": -0.5, "y": -1, "size_mm": 0.6},
                        {"number": "2", "net": "SM", "x": -0.5, "y": 1, "size_mm": 0.6}]}
-        state.place("R1", 6, 5, footprint=fp)    # 2 pads en haut à gauche
-        state.place("R2", 34, 17, footprint=fp)   # 2 pads en bas à droite
+        state.place("R1", 6, 5, footprint=fp)    # 2 pads in haut to gauche
+        state.place("R2", 34, 17, footprint=fp)   # 2 pads in bas to droite
         state.diff_pair("DIFF", "SP", "SM", tolerance_mm=1.0, width_mm=0.3)
         self.assertTrue(route_diff_pair(state, "DIFF", grid_mm=0.5))
         errs = [v for v in run_drc(state) if v.severity == "error" and v.rule != "same_net_clearance"]
         self.assertFalse(errs, [str(v) for v in errs])
 
     def test_diagonal_only_board_widths(self):
-        # carré dont la forme n'autorise qu'une piste en diagonale (bande de 3 mm
-        # de demi-largeur) : 1 pad en haut à gauche, 1 en bas à droite, à largeur
-        # 1x, 3x puis 5x la grille
+        # square whose the shape n'autorise qu'a trace in diagonale (bande of 3 mm
+        # of half-width) : 1 pad in haut to gauche, 1 in bas to droite, to width
+        # 1x, 3x then 5x the grid
         import math
         from pcbc.board import connect_net
         d = 3.0 / math.sqrt(2)
@@ -690,7 +690,7 @@ class TestRoutingScenarios(unittest.TestCase):
 
 
 class TestRouterComplexity(unittest.TestCase):
-    """Essais illustrant la complexité du routeur (maze, grille, croisement, rip-up, keep-out, détour)."""
+    """Essais illustrant the complexity of router (maze, grille, crossing, rip-up, keep-out, detour)."""
 
     def _two_pads(self, width=40, height=20, layers=2):
         state = make_state(width_mm=width, height_mm=height, layers=layers)
@@ -709,7 +709,7 @@ class TestRouterComplexity(unittest.TestCase):
 
     def test_maze_single_passage(self):
         state = self._two_pads(width=60, height=30)
-        # labyrinthe de murs BLK avec une seule ouverture en y=15
+        # maze of murs BLK with a seule ouverture in y=15
         segs = []
         for x in (15, 30, 45):
             for (y0, y1) in ((0, 14), (16, 30)):
@@ -718,15 +718,15 @@ class TestRouterComplexity(unittest.TestCase):
         self._assert_clean(state)
 
     def test_dense_pad_grid_cross(self):
-        # 3x3 pads, net en croix : centre relié aux 4 bords
+        # 3x3 pads, net in croix : center connected aux 4 edges
         state = make_state(width_mm=30, height_mm=30)
         fp = {"w_mm": 1.6, "h_mm": 1.6,
               "pads": [{"number": "1", "net": "SIG", "x": 0, "y": 0, "size_mm": 0.8}]}
         pos = [(5, 5), (15, 5), (25, 5), (5, 15), (15, 15), (25, 15), (5, 25), (15, 25), (25, 25)]
         for i, (x, y) in enumerate(pos):
             state.place("R%d" % (i + 1), x, y, footprint=fp)
-        # SIG relie les 4 milieux de bord au centre via des nets dédiés simulés :
-        # ici un seul net SIG sur 5 pads (centre + 4 milieux)
+        # SIG connects the 4 milieux of edge at the center via nets dédiés simulés :
+        # here a seul net SIG on 5 pads (center + 4 milieux)
         for i in (1, 3, 5, 7):
             state.data["placement"]["R%d" % (i + 1)]["footprint"]["pads"][0]["net"] = "SIG"
         state.data["placement"]["R5"]["footprint"]["pads"][0]["net"] = "SIG"
@@ -754,7 +754,7 @@ class TestRouterComplexity(unittest.TestCase):
         from pcbc.board import connect_net
         self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
         n0 = len(state.data["routing"]["nets"]["SIG"]["segments"])
-        # rip-up : on efface SIG et on re-route par-dessus un mur BLK
+        # rip-up : on efface SIG and on re-route by-dessus a mur BLK
         state.data["routing"]["nets"]["SIG"] = {"segments": [], "vias": []}
         state.route_net("BLK", segments=[{"from": [20, 2], "to": [20, 18], "layer": "top", "width_mm": 0.2}])
         self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
@@ -765,7 +765,7 @@ class TestRouterComplexity(unittest.TestCase):
         from pcbc.board import connect_net
         from pcbc.board.router import ROUTE_STATS
         state = self._two_pads()
-        # keep-out circulaire autour du pad d'arrivée : aucun chemin possible
+        # keep-out circulaire around of pad d'arrival : no path possible
         state.data["constraints"]["keep_out"].append({"x0": 33, "y0": 8, "x1": 37, "y1": 12})
         ROUTE_STATS["failed_nets"] = []
         self.assertFalse(connect_net(state, "SIG", grid_mm=0.5, max_attempts=3))
@@ -776,7 +776,7 @@ class TestRouterComplexity(unittest.TestCase):
         from pcbc.board import connect_net
         from pcbc.board.drc import net_length_mm
         state = self._two_pads(width=60, height=30)
-        # mur haut : oblige un détour par le bas
+        # mur haut : oblige a detour by the bas
         state.route_net("BLK", segments=[{"from": [10, 0], "to": [10, 20], "layer": "top", "width_mm": 0.2},
                                         {"from": [50, 10], "to": [50, 30], "layer": "top", "width_mm": 0.2}])
         self.assertTrue(connect_net(state, "SIG", grid_mm=0.5))
@@ -801,8 +801,8 @@ class TestRouter(unittest.TestCase):
         self.assertTrue(result["segments"])
 
     def test_astar_diagonal_single_segment(self):
-        # 8 directions : une diagonale sur la grille produit UN segment,
-        # pas un escalier d'un segment par cellule
+        # 8 directions : a diagonale on the grid product A segment,
+        # not a escalier d'a segment by cellule
         from pcbc.board import astar_route
         state = self._board()
         result = astar_route(state, (5.0, 5.0), (15.0, 15.0), net="IN", grid_mm=0.25)
@@ -815,8 +815,8 @@ class TestRouter(unittest.TestCase):
         self.assertAlmostEqual(s["to"][1], 15.0)
 
     def test_astar_diagonal_no_corner_cutting(self):
-        # mur vertical haut sur les 2 couches : aucune diagonale ne coupe le
-        # coin du mur en traversant x=10 dans la zone du mur (y>=6), le chemin
+        # mur vertical haut on the 2 layers : no diagonale not coupe the
+        # corner of mur in crossing x=10 in the zone of mur (y>=6), the path
         # passe dessous
         from pcbc.board import astar_route
         state = self._board()
@@ -828,7 +828,7 @@ class TestRouter(unittest.TestCase):
             ax, ay = s["from"]; bx, by = s["to"]
             if (ax - 10) * (bx - 10) < 0 and abs(ax - bx) > 1e-9 and abs(ay - by) > 1e-9:
                 y_cross = ay + (10 - ax) * (by - ay) / (bx - ax)
-                self.assertLess(y_cross, 6.0, f"diagonale coupant le coin du mur: {s}")
+                self.assertLess(y_cross, 6.0, f"diagonale coupant the corner of mur: {s}")
 
     def test_astar_detours_around_partial_wall(self):
         from pcbc.board import astar_route
@@ -893,7 +893,7 @@ class TestGerber(unittest.TestCase):
                     produced = f.read()
                 with open(os.path.join(GOLDEN_DIR, name), encoding="utf-8") as f:
                     expected = f.read()
-                self.assertEqual(produced, expected, f"Gerber {name} différent du golden")
+                self.assertEqual(produced, expected, f"Gerber {name} different of golden")
 
     def test_export_is_deterministic(self):
         from pcbc.board import write_gerber
@@ -907,7 +907,7 @@ class TestGerber(unittest.TestCase):
     def test_check_refuses_dirty_board(self):
         from pcbc.board import write_gerber
         state = golden_state()
-        state.place("C2", 5.5, 10, footprint=rlc_footprint())  # recouvrement
+        state.place("C2", 5.5, 10, footprint=rlc_footprint())  # overlap
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaises(ValueError):
                 write_gerber(state, d, check=True)
@@ -923,20 +923,20 @@ class TestGerber(unittest.TestCase):
             write_gerber(state, d, check=False)
             with open(os.path.join(d, "B.Cu.gbr"), encoding="utf-8") as f:
                 bottom = f.read()
-            self.assertIn("X12000000Y9000000D03", bottom)  # flash du via
-            self.assertIn("D01", bottom)  # piste bottom
+            self.assertIn("X12000000Y9000000D03", bottom)  # flash of via
+            self.assertIn("D01", bottom)  # trace bottom
             with open(os.path.join(d, "F.Cu.gbr"), encoding="utf-8") as f:
                 top = f.read()
-            self.assertIn("X12000000Y9000000D03", top)  # via flashé aussi en top
+            self.assertIn("X12000000Y9000000D03", top)  # via flashed also in top
 
 
 class TestPlanesMCU(unittest.TestCase):
-    """MCU en alim digitale + ADC + chaîne de conditionnement analogique :
-    chaque domaine a son plan propre (VDD / VDDA / AGND), sans chevauchement."""
+    """MCU in alim digitale + ADC + Chain of conditionnement analogique :
+    each domaine a its plan propre (VDD / VDDA / AGND), without overlap."""
 
     def _board(self):
         state = make_state(width_mm=60, height_mm=40, ipc_class="2")
-        state.add_plane("AGND", "GND", layer="bottom")  # plan de masse pleine carte
+        state.add_plane("AGND", "GND", layer="bottom")  # ground plane pleine board
         state.add_plane("VDD", "VDD", layer="top",
                         region={"x0": 0, "y0": 20, "x1": 29.5, "y1": 40})
         state.add_plane("VDDA", "VDDA", layer="top",
@@ -953,14 +953,14 @@ class TestPlanesMCU(unittest.TestCase):
             {"net": "GND", "x": 0.5, "y": 0, "size_mm": 0.8},
         ]}
         state.place("C1", 8, 25, layer="top", footprint=decoupling)
-        # ADC + FEC (front-end analogique) sur le plan VDDA
+        # ADC + FEC (front-end analogique) on the plan VDDA
         adc = {"w_mm": 6, "h_mm": 6, "pads": [
             {"net": "VDDA", "x": -2, "y": 0, "size_mm": 1.0},
             {"net": "GND", "x": 2, "y": 0, "size_mm": 1.0},
         ]}
         state.place("U2", 45, 30, layer="top", footprint=adc)
         state.place("U3", 52, 30, layer="top", footprint=adc)  # FEC
-        # vias de descente vers le plan de masse AGND (bottom) pour chaque pad GND
+        # vias of descente towards the ground plane AGND (bottom) for each pad GND
         state.route_net("GND", vias=[
             {"x": 28, "y": 33, "drill_mm": 0.3, "pad_mm": 0.6},
             {"x": 8.5, "y": 25, "drill_mm": 0.3, "pad_mm": 0.6},
@@ -971,11 +971,11 @@ class TestPlanesMCU(unittest.TestCase):
 
     def test_planes_follow_power_rails_and_connect_pads(self):
         state = self._board()
-        # vias GND sous les plans VDD/VDDA : anti-pads à prévoir (waive ici)
+        # vias GND under the plans VDD/VDDA : anti-pads to prévoir (waive here)
         state.waive("plane_via_clearance")
         violations = run_drc(state, expected_nets=["VDD", "VDDA", "GND"])
-        # VDD : pads de U1 et C1 reliés via le plan VDD (aucun segment nécessaire)
-        # VDDA : pads de U2 et U3 reliés via le plan VDDA ; GND via AGND (bottom)
+        # VDD : pads of U1 and C1 connected via the plan VDD (no segment necessary)
+        # VDDA : pads of U2 and U3 connected via the plan VDDA ; GND via AGND (bottom)
         self.assertEqual(violations, [], f"violations: {violations}")
 
     def test_overlapping_planes_detected(self):
@@ -990,8 +990,8 @@ class TestPlanesMCU(unittest.TestCase):
     def test_router_avoids_other_net_plane(self):
         from pcbc.board import astar_route
         state = self._board()
-        # route un signal de (5,10) à (55,10) en top : doit passer sous les plans
-        # (les plans top couvrent y>=20, la route reste en y<20 -> pas de via)
+        # route a signal of (5,10) to (55,10) in top : doit passer under the plans
+        # (the plans top couvrent y>=20, the route remains in y<20 -> not of via)
         result = astar_route(state, (5, 10), (55, 10), net="SIG", grid_mm=0.5)
         self.assertIsNotNone(result)
         for seg in result["segments"]:
@@ -1000,8 +1000,8 @@ class TestPlanesMCU(unittest.TestCase):
 
 
 class TestPlanesUSBIsolation(unittest.TestCase):
-    """Carte avec isolation USB (ADuM) : deux partitions isolées, chacune son
-    plan de masse propre ; les plans ne doivent pas se chevaucher."""
+    """Board with isolation USB (ADuM) : deux partitions isolated, each its
+    ground plane propre ; the plans not doivent not itself chevaucher."""
 
     def _board(self):
         state = make_state(width_mm=60, height_mm=40, ipc_class="2")
@@ -1015,7 +1015,7 @@ class TestPlanesUSBIsolation(unittest.TestCase):
             {"net": "VDD", "x": -3, "y": 2, "size_mm": 1.0},
             {"net": "VDD_ISO", "x": 3, "y": 2, "size_mm": 1.0},
         ]}
-        state.place("U1", 30, 20, layer="top", footprint=adum)  # ADuM sur la barrière
+        state.place("U1", 30, 20, layer="top", footprint=adum)  # ADuM on the barrier
         return state
 
     def test_isolated_partitions_clean(self):
@@ -1025,7 +1025,7 @@ class TestPlanesUSBIsolation(unittest.TestCase):
 
     def test_overlap_across_isolation_barrier_detected(self):
         state = self._board()
-        # décale le plan isolé sur la barrière : chevauchement avec le plan primaire
+        # shifts the plan isolated on the barrier : overlap with the plan primaire
         state.add_plane("GND_ISO", "GND_ISO", layer="bottom",
                         region={"x0": 25, "y0": 0, "x1": 60, "y1": 40}, clearance_mm=3.0)
         violations = run_drc(state)
@@ -1117,11 +1117,11 @@ class TestRoutingKeepOutAndPreplace(unittest.TestCase):
         from pcbc.board import astar_route
         state = make_state(width_mm=30, height_mm=20, ipc_class="2")
         state.add_routing_keep_out(12, 5, 18, 20, reason="zone analogique isolée")
-        state.place("U1", 15, 10, footprint=rlc_footprint())  # composant autorisé
+        state.place("U1", 15, 10, footprint=rlc_footprint())  # component allowed
         state.route_net("SIG", segments=[{"from": [5, 10], "to": [25, 10], "layer": "top"}])
         violations = run_drc(state)
         self.assertTrue(any(v.rule == "routing_keep_out" for v in violations))
-        # le routeur la contourne (par le bas, y < 5)
+        # the router the contourne (by the bas, y < 5)
         result = astar_route(state, (5, 10), (25, 10), net="SIG2", grid_mm=0.5)
         self.assertIsNotNone(result)
         for seg in result["segments"]:
@@ -1155,7 +1155,7 @@ class TestNetOptions(unittest.TestCase):
                             for g in state.data["rules"]["length_groups"]))
         self.assertTrue(any(r.get("kind") == "impedance" and r.get("net_a") == "USB_DP"
                             for r in state.data["rules"]["custom_rules"]))
-        # class_rules reflète les options
+        # class_rules reflète the options
         from pcbc.board import class_rules
         self.assertEqual(class_rules(state, "USB_DP")["trace_width_mm"], 0.25)
         self.assertEqual(class_rules(state, "USB_DP")["clearance_mm"], 0.5)
@@ -1325,16 +1325,16 @@ class TestDiffPair(unittest.TestCase):
         rule = state.diff_pair("USB", "USB_DP", "USB_DM", tolerance_mm=0.5,
                                width_mm=0.2, impedance=90.0)
         self.assertEqual(rule["nets"], ["USB_DP", "USB_DM"])
-        # length group auto créé
+        # length group auto created
         groups = state.data["rules"]["length_groups"]
         self.assertTrue(any(g["name"] == "diff:USB" and set(g["nets"]) == {"USB_DP", "USB_DM"}
                             for g in groups))
-        # routage des deux nets + length matching auto
+        # routing of deux nets + length matching auto
         self.assertTrue(route_diff_pair(state, "USB", grid_mm=0.5))
         v = run_drc(state)
         self.assertFalse(any(x.rule in ("diff_pair_skew", "diff_pair_width",
                                         "net_connectivity") for x in v))
-        # skew volontaire -> DRC le detecte
+        # skew volontaire -> DRC the detecte
         state.route_net("USB_DM", segments=[{"from": [48, 22], "to": [12, 22], "layer": "top",
                                               "width_mm": 0.2},
                                              {"from": [30, 22], "to": [30, 10], "layer": "top",
@@ -1343,10 +1343,10 @@ class TestDiffPair(unittest.TestCase):
                                               "width_mm": 0.2}], width_mm=0.2)
         v = run_drc(state)
         self.assertTrue(any(x.rule == "diff_pair_skew" for x in v))
-        # undoable : la règle disparait avec undo
+        # undoable : the rule disparait with undo
         n = len(state.data["history"])
         state.undo()
-        # largeur identique exigee
+        # width identique exigee
         state2 = make_state(width_mm=60, height_mm=40)
         state2.diff_pair("P", "A", "B", width_mm=0.2)
         state2.net_options("B", width_mm=0.4)
@@ -1407,14 +1407,14 @@ class TestDiffPair(unittest.TestCase):
                      {"name": "2", "net": "N2", "x": -2, "y": 8, "size_mm": 0.6}]})
         prj.net_options("N1", length_group="BUS", tolerance_mm=0.5)
         prj.net_options("N2", length_group="BUS", tolerance_mm=0.5, impedance=50.0)
-        # largeur auto calculee pour Z0=50 : PAS de snap grille (2N+1) quand une
-        # regle d'impedance s'applique — la largeur est imposee par Z0
+        # width auto calculee for Z0=50 : NOT of snap grille (2N+1) when a
+        # regle d'impedance s'applique — the width is imposee by Z0
         w = prj.state.data["rules"]["net_options"]["N2"]["width_mm"]
         from pcbc.board.impedance import width_for_impedance, stackup_of
         st = stackup_of(prj.state)
         self.assertAlmostEqual(w, width_for_impedance(50.0, st["h_mm"], st["er"], st["t_mm"]), places=6)
-        self.assertAlmostEqual(w, 2.973, places=2)  # largeur Z0 exacte, non snappee
-        # _g doit suivre la grille réelle de la carte (défaut 0.05)
+        self.assertAlmostEqual(w, 2.973, places=2)  # width Z0 exacte, no snappee
+        # _g doit suivre the grid real of the board (default 0.05)
         res = prj.route_all(grid_mm=0.5)
         self.assertTrue(res["N1"] and res["N2"])
         errs = [x for x in run_drc(prj.state)
@@ -1435,27 +1435,27 @@ class TestViaTypes(unittest.TestCase):
         state.add_plane("AGND", "GND", layer="L2")
         state.route_net("SIG", vias=[{"x": 20, "y": 15, "drill_mm": 0.2, "pad_mm": 0.4,
                                       "type": "blind", "from_layer": "L1", "to_layer": "L2"}])
-        # via d'un autre net traversant le plan L2 -> anti-pad auto-généré, DRC clean
+        # via d'a other net crossing the plan L2 -> anti-pad auto-generated, DRC clean
         v = run_drc(state)
         self.assertFalse(any(x.rule == "plane_via_clearance" and x.net == "SIG" for x in v))
         antipads = state.data["planes"]["AGND"]["antipads"]
         self.assertEqual(len(antipads), 1)
         self.assertGreaterEqual(antipads[0]["r"], 0.4 / 2 + 0.5 - 1e-9)
-        # si on supprime l'anti-pad du plan, le DRC doit le détecter (erreur)
+        # if on supprime l'anti-pad of plan, the DRC doit the detect (error)
         state.data["planes"]["AGND"]["antipads"].clear()
         from pcbc.board import drc as drc_mod
         orig = drc_mod.sync_plane_antipads
-        drc_mod.sync_plane_antipads = lambda s: None  # état trafiqué à la main
+        drc_mod.sync_plane_antipads = lambda s: None  # state trafiqué to the main
         try:
             v = run_drc(state)
         finally:
             drc_mod.sync_plane_antipads = orig
         self.assertTrue(any(x.rule == "plane_via_clearance" and x.net == "SIG" for x in v))
-        # via du même net que le plan : OK
+        # via of same net that the plan : OK
         state.route_net("GND", vias=[{"x": 20, "y": 15, "drill_mm": 0.3, "pad_mm": 0.6}])
         v = run_drc(state)
         self.assertFalse(any(x.rule == "plane_via_clearance" and x.net == "GND" for x in v))
-        # microvia sur plus d'une couche -> refusé
+        # microvia on more d'a layer -> refused
         state.route_net("SIG2", vias=[{"x": 10, "y": 10, "drill_mm": 0.1, "pad_mm": 0.2,
                                         "type": "micro", "from_layer": "L1", "to_layer": "L3"}])
         v = run_drc(state)
@@ -1470,7 +1470,7 @@ class TestOutlineAndNPTH(unittest.TestCase):
                          [(0.0, 0.0), (40.0, 0.0), (40.0, 30.0), (0.0, 30.0)])
 
     def test_polygon_outline_drc(self):
-        # carte en "L" : le point (45, 45) est DANS la boîte 50x50 mais HORS du polygone
+        # board in "L" : the point (45, 45) is IN the box 50x50 goal HORS of polygon
         state = make_state(width_mm=50, height_mm=50)
         state.set_outline([[0, 0], [50, 0], [50, 30], [30, 30], [30, 50], [0, 50]])
         state.place("R1", 45, 45, footprint={"w_mm": 2, "h_mm": 2})
@@ -1498,11 +1498,11 @@ class TestOutlineAndNPTH(unittest.TestCase):
     def test_npth_circle_drc_clearance(self):
         state = make_state(width_mm=50, height_mm=50)
         state.add_npth(25, 25, diameter_mm=3.2)
-        # piste passant dans le trou -> violation npth_clearance
+        # trace passant in the hole -> violation npth_clearance
         state.route_net("SIG", segments=[{"from": [5, 25], "to": [45, 25], "layer": "top"}])
         v = run_drc(state)
         self.assertTrue(any(x.rule == "npth_clearance" and x.net == "SIG" for x in v))
-        # piste loin du trou -> OK
+        # trace loin of hole -> OK
         state2 = make_state(width_mm=50, height_mm=50)
         state2.add_npth(25, 25, diameter_mm=3.2)
         state2.route_net("SIG", segments=[{"from": [5, 5], "to": [20, 5], "layer": "top"}])
@@ -1529,11 +1529,11 @@ class TestOutlineAndNPTH(unittest.TestCase):
         state.add_npth(10, 10, diameter_mm=3.0)
         state.add_npth_slot(20, 20, width_mm=2.0, length_mm=6.0)
         self.assertEqual(len(state.data["board"]["npth"]), 2)
-        state.undo()  # annule le slot
+        state.undo()  # annule the slot
         self.assertEqual(len(state.data["board"]["npth"]), 1)
         state.remove_npth(0)
         self.assertEqual(state.data["board"]["npth"], [])
-        state.undo()  # restaure le trou rond
+        state.undo()  # restaure the hole rond
         self.assertEqual(len(state.data["board"]["npth"]), 1)
 
     def test_npth_invalid_args(self):
@@ -1557,7 +1557,7 @@ class TestOutlineAndNPTH(unittest.TestCase):
             files = write_gerber(state, d, check=False)
             self.assertIn(os.path.join(d, "drill.drl"), files)
             edge = open(os.path.join(d, "Edge.Cuts.gbr"), encoding="utf-8").read()
-            # polygone fermé : 6 sommets + retour au départ (avant les régions NPTH)
+            # polygon closed : 6 vertices + return au start (before the regions NPTH)
             contour = edge.split("G36*")[0]
             self.assertEqual(contour.count("D01*"), 6)
             self.assertIn("X30000000Y30000000", edge)
@@ -1568,7 +1568,7 @@ class TestOutlineAndNPTH(unittest.TestCase):
             self.assertIn("T01C0.300", drill)   # via PTH
             self.assertIn("C3.200", drill)        # NPTH rond
             self.assertIn("C2.000", drill)        # slot
-            self.assertIn("G85", drill)          # slot en commande G85
+            self.assertIn("G85", drill)          # slot in commande G85
             self.assertIn("X20.0000Y5.0000", drill)
 
     def test_gerber_default_rectangle_unchanged(self):
@@ -1613,29 +1613,29 @@ class TestExoticExtensions(unittest.TestCase):
     def test_arc_outline_drc_and_gerber(self):
         from pcbc.board import write_gerber
         state = make_state(width_mm=40, height_mm=40)
-        # coin supérieur gauche en quart de cercle concave (encoche), centre (0,0) r=20
+        # corner upper gauche in quart of circle concave (encoche), center (0,0) r=20
         state.set_outline([[20, 0], [40, 0], [40, 40], [0, 40], [0, 20],
                            {"arc": {"to": [20, 0], "center": [0, 0], "clockwise": True}}])
-        state.place("R1", 5, 25, footprint={"w_mm": 2, "h_mm": 2})   # dedans (hors du disque)
+        state.place("R1", 5, 25, footprint={"w_mm": 2, "h_mm": 2})   # dedans (hors of disque)
         v = run_drc(state)
         self.assertFalse(any(x.rule == "board_outline" for x in v), [str(x) for x in v])
-        state.place("C1", 5, 5, footprint={"w_mm": 2, "h_mm": 2})    # dans l'encoche -> hors carte
+        state.place("C1", 5, 5, footprint={"w_mm": 2, "h_mm": 2})    # in l'encoche -> hors board
         v = run_drc(state)
         self.assertTrue(any(x.rule == "board_outline" and x.ref == "C1" for x in v))
         with tempfile.TemporaryDirectory() as d:
             write_gerber(state, d, check=False)
             edge = open(os.path.join(d, "Edge.Cuts.gbr"), encoding="utf-8").read()
         self.assertIn("G02*", edge)  # arc CW
-        self.assertIn("I", edge)     # centre relatif I/J
+        self.assertIn("I", edge)     # center relatif I/J
 
     def test_cutout_drc_and_undo(self):
         state = make_state(width_mm=50, height_mm=50)
         state.add_cutout([[20, 20], [30, 20], [30, 30], [20, 30]])
-        state.place("R1", 25, 25, footprint={"w_mm": 2, "h_mm": 2})  # dans la découpe
+        state.place("R1", 25, 25, footprint={"w_mm": 2, "h_mm": 2})  # in the Cutout
         v = run_drc(state)
         self.assertTrue(any(x.rule == "board_outline" and x.ref == "R1" for x in v))
         self.assertTrue(any(x.rule == "cutout_clearance" and x.ref == "R1" for x in v))
-        state.undo()  # annule le placement, pas la découpe
+        state.undo()  # annule placement, not the Cutout
         state.remove_cutout(0)
         self.assertEqual(state.data["board"]["cutouts"], [])
         state.undo()
@@ -1649,7 +1649,7 @@ class TestExoticExtensions(unittest.TestCase):
             write_gerber(state, d, check=False)
             edge = open(os.path.join(d, "Edge.Cuts.gbr"), encoding="utf-8").read()
         self.assertIn("X20000000Y20000000", edge)
-        self.assertEqual(edge.count("D02*"), 2)  # contour + découpe
+        self.assertEqual(edge.count("D02*"), 2)  # outline + Cutout
 
     def test_npth_flashed_in_edge_cuts(self):
         from pcbc.board import write_gerber
@@ -1659,9 +1659,9 @@ class TestExoticExtensions(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             write_gerber(state, d, check=False)
             edge = open(os.path.join(d, "Edge.Cuts.gbr"), encoding="utf-8").read()
-        self.assertIn("D03*", edge)       # flash du trou rond
-        self.assertIn("G36*", edge)     # région du slot
-        self.assertIn("C,3.200000", edge)  # aperture du trou
+        self.assertIn("D03*", edge)       # flash of hole rond
+        self.assertIn("G36*", edge)     # region of slot
+        self.assertIn("C,3.200000", edge)  # aperture of hole
 
     def test_ipc2581_export(self):
         import xml.etree.ElementTree as ET
@@ -1683,7 +1683,7 @@ class TestExoticExtensions(unittest.TestCase):
         polys = profile.findall("Polygon")
         self.assertEqual(len(polys), 2)  # outer + cutout
         self.assertEqual(polys[0].get("role"), "Outer")
-        self.assertIsNotNone(profile.find(".//Arc"))  # arc du contour
+        self.assertIsNotNone(profile.find(".//Arc"))  # arc of outline
         tools = root.findall(".//DrillTool")
         plated = [t for t in tools if t.get("plated") == "Yes"]
         non_plated = [t for t in tools if t.get("plated") == "No"]
@@ -1749,7 +1749,7 @@ class TestFootprintDSL(unittest.TestCase):
             top = open(os.path.join(d, "F.Cu.gbr"), encoding="utf-8").read()
         self.assertIn("R,1.600000X0.800000", top)  # aperture rect
         self.assertIn("C,1.000000", top)          # aperture ronde
-        self.assertEqual(top.count("D03*"), 2)     # 2 flashs de pads
+        self.assertEqual(top.count("D03*"), 2)     # 2 flashs of pads
 
 
 class TestKicadWrite(unittest.TestCase):
@@ -1793,7 +1793,7 @@ class TestKicadWrite(unittest.TestCase):
         self.assertIsNotNone(_find(pins[0], "length"))
         unit = next(u for u in _find_all(conn, "symbol")
                     if str(u[1]).strip('"').endswith("_0_1"))
-        self.assertIsNotNone(_find(unit, "rectangle"))  # unité graphique
+        self.assertIsNotNone(_find(unit, "rectangle"))  # unit graphique
 
     def test_roundtrip_with_kcadlib(self):
         from pcbc.board import kcadlib
@@ -1827,7 +1827,7 @@ class TestKicadWrite(unittest.TestCase):
             self.assertEqual(str(pads[1][3]).strip('"'), "rect")
             self.assertIsNotNone(_find_all(tree, "fp_rect"))  # courtyard
             loaded = load_kicad_mod(path)
-        self.assertAlmostEqual(loaded["w_mm"], 8.5)  # encombrement lu depuis le courtyard
+        self.assertAlmostEqual(loaded["w_mm"], 8.5)  # encombrement lu from the courtyard
         self.assertEqual(len(loaded["pads"]), 2)
 
     def test_tht_pad_drill_in_drill_file(self):
@@ -1855,12 +1855,12 @@ class TestTraceReport(unittest.TestCase):
         ra = next(r for r in rep if r["net"] == "A")
         self.assertEqual(ra["length_mm"], 10.0)
         self.assertEqual(ra["width_mm"], 0.4)
-        # B est à 2 mm de A sur top, largeurs 0.4+0.2 -> clearance 2 - 0.3 = 1.7
+        # B is to 2 mm of A on top, widths 0.4+0.2 -> clearance 2 - 0.3 = 1.7
         self.assertAlmostEqual(ra["clearance_min_mm"], 1.7, places=6)
-        # C est sur bottom : pas de voisin foreign sur sa couche -> None
+        # C is on bottom : not of voisin foreign on its layer -> None
         rc = next(r for r in rep if r["net"] == "C")
         self.assertIsNone(rc["clearance_min_mm"])
-        # trié par net
+        # trié by net
         self.assertEqual([r["net"] for r in rep], ["A", "B", "C"])
 
 
@@ -1914,8 +1914,8 @@ class TestKicadPcbAndView(unittest.TestCase):
         zones = _find_all(tree, "zone")
         self.assertEqual(len(zones), 1)
         self.assertIsNotNone(_find(zones[0], "polygon"))
-        self.assertIsNotNone(_find_all(tree, "gr_line"))   # contour en lignes
-        self.assertIsNotNone(_find_all(tree, "gr_arc"))    # arc du contour
+        self.assertIsNotNone(_find_all(tree, "gr_line"))   # outline in rows
+        self.assertIsNotNone(_find_all(tree, "gr_arc"))    # arc of outline
         self.assertIsNotNone(_find_all(tree, "gr_poly"))    # cutout
         self.assertIsNotNone(_find_all(tree, "gr_circle"))  # NPTH
 
@@ -1928,7 +1928,7 @@ class TestKicadPcbAndView(unittest.TestCase):
             self.assertEqual(cmd[0], "gerbview")
             names = [os.path.basename(c) for c in cmd[1:]]
             self.assertEqual(names, ["F.Cu.gbr", "B.Cu.gbr", "Edge.Cuts.gbr", "drill.drl"])
-            # sans gerbview installé -> None (fallback)
+            # without gerbview installed -> None (fallback)
             import shutil
             if shutil.which("gerbview") is None:
                 self.assertIsNone(view(d))
@@ -1945,7 +1945,7 @@ class TestPlaneStrategyMultiLayer(unittest.TestCase):
         state.add_plane("main", "GND", layer="bottom")
         state.add_plane("vdd", "VDD", layer="bottom")
         state.add_plane("vdda", "VDDA", layer="bottom")
-        state.data["planes"].clear()  # rails sans plans initiaux
+        state.data["planes"].clear()  # rails without plans initiaux
         state.data["planes"]["main"] = {"net": "GND", "layer": "bottom", "antipads": []}
         state.data["planes"]["vdd"] = {"net": "VDD", "layer": "bottom", "antipads": []}
         state.data["planes"]["vdda"] = {"net": "VDDA", "layer": "bottom", "antipads": []}
@@ -1988,7 +1988,7 @@ class TestPlaneStrategyMultiLayer(unittest.TestCase):
         self.assertEqual(planes["AGND"]["layer"], "L2")
         self.assertEqual(planes["AGND2"]["layer"], "L7")
         pwr_layers = sorted(p["layer"] for p in planes.values() if p["net"] in ("VDD", "VDDA") and str(p["layer"]).startswith("L"))
-        self.assertEqual(pwr_layers, ["L4", "L5"])  # VDD sur L4, VDDA sur L5
+        self.assertEqual(pwr_layers, ["L4", "L5"])  # VDD on L4, VDDA on L5
         self.assertFalse(any(v.rule == "plane_overlap" for v in run_drc(state)))
 
     def test_6l_pcb_export_inner_layers(self):
@@ -2011,9 +2011,9 @@ class TestTraceCurrent(unittest.TestCase):
         from pcbc.board import width_for_current_amps
         w1 = width_for_current_amps(1.0)
         w5 = width_for_current_amps(5.0)
-        self.assertGreater(w5, w1)          # monotone en courant
-        self.assertLess(w1, width_for_current_amps(1.0, internal=True))  # interne = plus large requis
-        self.assertLess(width_for_current_amps(1.0, delta_t_c=20), w1)  # dT plus haut = plus étroit requis
+        self.assertGreater(w5, w1)          # monotone in current
+        self.assertLess(w1, width_for_current_amps(1.0, internal=True))  # interne = more large requis
+        self.assertLess(width_for_current_amps(1.0, delta_t_c=20), w1)  # dT more haut = more étroit requis
         with self.assertRaises(ValueError):
             width_for_current_amps(0)
 
@@ -2023,19 +2023,19 @@ class TestTraceCurrent(unittest.TestCase):
         self.assertEqual(state.data["rules"]["net_options"]["VIN"]["current_a"], 3.0)
         from pcbc.board import width_for_current_amps
         w_req = width_for_current_amps(3.0)
-        # piste trop étroite -> violation trace_ampacity
+        # trace too étroite -> violation trace_ampacity
         state.route_net("VIN", segments=[{"from": [0, 5], "to": [10, 5], "layer": "top",
                                           "width_mm": max(0.2, w_req / 2)}])
         v = run_drc(state)
         self.assertTrue(any(x.rule == "trace_ampacity" and x.net == "VIN" for x in v))
-        # piste assez large -> OK
+        # trace assez large -> OK
         state2 = make_state(width_mm=40, height_mm=20)
         state2.net_options("VIN", current_a=3.0)
         state2.route_net("VIN", segments=[{"from": [0, 5], "to": [10, 5], "layer": "top",
                                            "width_mm": w_req + 0.1}])
         v2 = run_drc(state2)
         self.assertFalse(any(x.rule == "trace_ampacity" for x in v2))
-        # undoable (2 undo : route_net puis net_options)
+        # undoable (2 undo : route_net then net_options)
         state2.undo()
         state2.undo()
         self.assertNotIn("VIN", state2.data["rules"]["net_options"])
@@ -2050,7 +2050,7 @@ class TestTraceCurrent(unittest.TestCase):
         w_ext = width_for_current_amps(2.0, internal=False)
         w_int = width_for_current_amps(2.0, internal=True)
         state.route_net("PWR", segments=[{"from": [0, 5], "to": [10, 5], "layer": "L2",
-                                          "width_mm": w_ext + 0.05}])  # OK en externe, KO en interne
+                                          "width_mm": w_ext + 0.05}])  # OK in externe, KO in interne
         v = run_drc(state)
         self.assertTrue(any(x.rule == "trace_ampacity" for x in v))
         self.assertGreater(w_int, w_ext)
@@ -2062,14 +2062,14 @@ class TestVoltageIsolation(unittest.TestCase):
         self.assertAlmostEqual(clearance_for_voltage(0), 0.13, places=6)
         self.assertGreater(clearance_for_voltage(230), clearance_for_voltage(12))
         self.assertGreater(clearance_for_voltage(500), clearance_for_voltage(100))
-        # altitude : moins de pression -> plus d'isolation requise
+        # altitude : less of pression -> more d'isolation requise
         self.assertGreater(clearance_for_voltage(230, pressure_hpa=700),
                            clearance_for_voltage(230, pressure_hpa=1013.25))
         with self.assertRaises(ValueError):
             clearance_for_voltage(100, pressure_hpa=0)
 
     def test_voltage_clearance_drc(self):
-        # 230 V vs 5 V proches -> violation voltage_clearance ; loin -> OK
+        # 230 V vs 5 V close -> violation voltage_clearance ; loin -> OK
         state = make_state(width_mm=60, height_mm=20)
         state.net_options("HV", voltage_v=230.0)
         state.net_options("LV", voltage_v=5.0)
@@ -2104,11 +2104,11 @@ class TestVoltageIsolation(unittest.TestCase):
 class TestIPCStandards(unittest.TestCase):
     def test_ipc9592_hv_and_creepage(self):
         from pcbc.board import clearance_for_voltage, creepage_for_voltage
-        # >500 V : 2.5 mm/kV au niveau de la mer
+        # >500 V : 2.5 mm/kV at the level of of the mer
         self.assertAlmostEqual(clearance_for_voltage(1000.0), 2.5, places=6)
-        # altitude : exposant 1.0 (rigidité de l'air) -> x2 à ~500 hPa
+        # altitude : exposant 1.0 (stiffness of l'air) -> x2 to ~500 hPa
         self.assertAlmostEqual(clearance_for_voltage(1000.0, pressure_hpa=506.6), 5.0, places=2)
-        # creepage >= clearance, facteur degré de pollution
+        # creepage >= clearance, facteur Degree of pollution
         self.assertGreater(creepage_for_voltage(230, pollution_degree=3),
                            creepage_for_voltage(230, pollution_degree=1))
         self.assertGreaterEqual(creepage_for_voltage(230, 2), clearance_for_voltage(230))
@@ -2144,7 +2144,7 @@ class TestIPCStandards(unittest.TestCase):
         self.assertEqual(len(qfn.to_dict()["pads"]), 17)  # 16 + thermal pad
         with self.assertRaises(ValueError):
             land_pattern("TQFP-999")
-        # générique 2 broches
+        # generic 2 pins
         fp2 = land_pattern_2pin(1.6, 0.8, 0.9)
         self.assertEqual(len(fp2.to_dict()["pads"]), 2)
 
@@ -2161,13 +2161,13 @@ class TestIPCStandards(unittest.TestCase):
 class TestIPCIsolationFull(unittest.TestCase):
     def test_internal_clearance_no_pressure_derating(self):
         from pcbc.board import clearance_for_voltage
-        # interne : ~2x plus faible que externe
+        # interne : ~2x more faible that externe
         self.assertLess(clearance_for_voltage(230, internal=True),
                         clearance_for_voltage(230, internal=False))
-        # interne : PAS de déclassement en altitude (substrat, pas de l'air)
+        # interne : NOT of downgrade in altitude (substrat, not of l'air)
         self.assertAlmostEqual(clearance_for_voltage(230, pressure_hpa=500, internal=True),
                                clearance_for_voltage(230, pressure_hpa=1013.25, internal=True))
-        # externe : déclassé en altitude
+        # externe : déclassé in altitude
         self.assertGreater(clearance_for_voltage(230, pressure_hpa=500, internal=False),
                            clearance_for_voltage(230, pressure_hpa=1013.25, internal=False))
 
@@ -2178,12 +2178,12 @@ class TestIPCIsolationFull(unittest.TestCase):
         state.net_options("HV", voltage_v=230.0)
         state.net_options("LV", voltage_v=5.0)
         req_int = clearance_for_voltage(225.0, internal=True)
-        # sur L2 (interne) : espacement = req_int - 0.05 -> violation
+        # on L2 (interne) : espacement = req_int - 0.05 -> violation
         state.route_net("HV", segments=[{"from": [0, 10], "to": [20, 10], "layer": "L2", "width_mm": 0.3}])
         state.route_net("LV", segments=[{"from": [0, 10 + req_int - 0.05], "to": [20, 10 + req_int - 0.05], "layer": "L2", "width_mm": 0.3}])
         v = run_drc(state)
         self.assertTrue(any(x.rule == "voltage_clearance" for x in v))
-        # assez écarté -> OK
+        # assez spread -> OK
         state2 = make_state(width_mm=60, height_mm=40)
         state2.data["board"]["layers"] = 4
         state2.net_options("HV", voltage_v=230.0)
@@ -2194,7 +2194,7 @@ class TestIPCIsolationFull(unittest.TestCase):
         self.assertFalse(any(x.rule == "voltage_clearance" for x in v2))
 
     def test_dielectric_withstand_between_layers(self):
-        # stackup h=0.1 mm ; 3000 V entre couches différentes -> h_req = 3/10 = 0.3 mm -> violation
+        # stackup h=0.1 mm ; 3000 V between layers different -> h_req = 3/10 = 0.3 mm -> violation
         state = make_state(width_mm=60, height_mm=30)
         state.data["board"]["layers"] = 4
         state.data["board"]["stackup"] = {"er": 4.5, "h_mm": 0.1, "t_mm": 0.035}
@@ -2254,7 +2254,7 @@ class TestFabPackage(unittest.TestCase):
                       "board.kicad_pcb", "README.txt"):
                 self.assertIn(n, names)
             paste = open(os.path.join(d, "F.Paste.gbr"), encoding="utf-8").read()
-            self.assertEqual(paste.count("D03*"), 1)   # seul le pad SMD (pas le THT)
+            self.assertEqual(paste.count("D03*"), 1)   # seul the pad SMD (not the THT)
             mask = open(os.path.join(d, "F.Mask.gbr"), encoding="utf-8").read()
             self.assertEqual(mask.count("D03*"), 3)   # 2 pads R1 + 1 via
             silk = open(os.path.join(d, "F.SilkS.gbr"), encoding="utf-8").read()
@@ -2298,9 +2298,9 @@ class TestMaskSilkPasteOptions(unittest.TestCase):
         state = self._state()
         mask = _mask_gerber(state, "top")
         self.assertIn("C,1.400000", mask)   # pad 1.0 + 2*0.2
-        self.assertIn("C,2.200000", mask)   # pad exposé 1.6 + 2*0.2 + 0.2
+        self.assertIn("C,2.200000", mask)   # pad exposed 1.6 + 2*0.2 + 0.2
         self.assertIn("G36*", mask)          # mask_opening region
-        self.assertIn("%LPC*%", mask)        # mask_keepout en clear
+        self.assertIn("%LPC*%", mask)        # mask_keepout in clear
 
     def test_paste_shrink_and_keepout(self):
         from pcbc.board.fab import _paste_gerber
@@ -2321,7 +2321,7 @@ class TestMaskSilkPasteOptions(unittest.TestCase):
         state = make_state(width_mm=40, height_mm=20)
         from pcbc.board import footprint
         state.place("R1", 10, 10, footprint=footprint(4, 2).pad("1", net="A", x=-2, size_mm=1.0))
-        state.add_silk_text("X", 7.5, 9.5, size=2.0)  # boîte (7.5,9.5)-(8.7,11.5) chevauche le pad (8,10)
+        state.add_silk_text("X", 7.5, 9.5, size=2.0)  # box (7.5,9.5)-(8.7,11.5) overlaps the pad (8,10)
         v = run_drc(state)
         self.assertTrue(any(x.rule == "silk_on_pad" and x.severity == "warning" for x in v))
         self.assertFalse(any(x.rule == "silk_on_pad" and x.severity == "error" for x in v))
@@ -2339,11 +2339,11 @@ class TestSvgLogo(unittest.TestCase):
     def test_parse_subset_and_warnings(self):
         from pcbc.board.logo import svg_to_polygons
         polys, warnings = svg_to_polygons(SVG_DEMO)
-        self.assertEqual(len(polys), 3)          # rect + path + cercle
+        self.assertEqual(len(polys), 3)          # rect + path + circle
         self.assertTrue(any("<text>" in w for w in warnings))
         rect = polys[0]
         self.assertEqual(len(rect), 4)
-        # y inversé : rect y=1..5 en SVG -> 9..5 mm
+        # y inverted : rect y=1..5 in SVG -> 9..5 mm
         ys = sorted(pt[1] for pt in rect)
         self.assertAlmostEqual(ys[0], 5.0)
         self.assertAlmostEqual(ys[-1], 9.0)
@@ -2369,12 +2369,12 @@ class TestSvgLogo(unittest.TestCase):
         from pcbc.board import footprint
         state = make_state(width_mm=60, height_mm=40)
         state.place("R1", 10, 10, footprint=footprint(4, 2).pad("1", net="A", x=-2, size_mm=1.0))
-        # triangle dont la bbox chevauche le pad mais pas le polygone lui-même
+        # triangle whose the bbox overlaps the pad goal not the polygon lui-same
         tri_far = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><path d="M0 0 L10 0 L0 1 Z"/></svg>'
-        state.add_logo(tri_far, 7.0, 9.0)  # bbox touche (7.5..8.5, 9.5..10.5) mais pas le triangle
+        state.add_logo(tri_far, 7.0, 9.0)  # bbox touche (7.5..8.5, 9.5..10.5) goal not the triangle
         v = run_drc(state)
         self.assertFalse(any(x.rule == "silk_on_pad" for x in v))
-        # triangle qui couvre réellement le pad (8,10)
+        # triangle which couvre really the pad (8,10)
         tri_hit = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><path d="M0 0 L10 10 L0 10 Z"/></svg>'
         state.add_logo(tri_hit, 7.0, 9.0)
         v = run_drc(state)
@@ -2389,21 +2389,21 @@ class TestPadGridAlignment(unittest.TestCase):
                                                  {"net": "B", "x": 0.5, "y": 0, "size_mm": 0.4}]}
         state.place("R1", 10.0, 10.0, rot=0, footprint=fp_ok)
         self.assertEqual([v for v in run_drc(state) if v.rule == "pad_grid_alignment"], [])
-        # pad décalé de 0.05 mm (pas un multiple de 0.1) : à la pose, l'offset
-        # est snappé au CEIL -> -0.5 mm, le pad colle à la grille (plus d'erreur)
+        # pad shifted of 0.05 mm (not a multiple of 0.1) : to the pose, l'offset
+        # is snapped au CEIL -> -0.5 mm, the pad colle to the grid (more d'error)
         fp_off = {"w_mm": 4, "h_mm": 2, "pads": [{"net": "A", "x": -0.55, "y": 0, "size_mm": 0.4}]}
         state.place("R2", 20.0, 10.0, rot=0, footprint=fp_off)
         pad = state.data["placement"]["R2"]["footprint"]["pads"][0]
         self.assertAlmostEqual(pad["x"], -0.5)  # ceil(-5.5 g) = -5 g
         viol = [v for v in run_drc(state) if v.rule == "pad_grid_alignment"]
         self.assertEqual(viol, [])
-        # injection manuelle d'un pad hors grille (hors snap de place) -> no-go error
+        # injection manuelle d'a pad hors grille (hors snap of place) -> no-go error
         state.data["placement"]["R2"]["footprint"]["pads"][0]["x"] = -0.55
         viol = [v for v in run_drc(state) if v.rule == "pad_grid_alignment"]
         self.assertEqual(len(viol), 1)
         self.assertEqual(viol[0].ref, "R2")
-        self.assertEqual(viol[0].severity, "error")  # no-go, pas un warning
-        # rotation 90° : les offsets restent sur la grille si le centre y est
+        self.assertEqual(viol[0].severity, "error")  # no-go, not a warning
+        # rotation 90° : the offsets remain on the grid if the center y is
         state.place("R3", 30.5, 10.5, rot=90, footprint=fp_ok)
         self.assertEqual([v for v in run_drc(state) if v.rule == "pad_grid_alignment" and v.ref == "R3"], [])
 
@@ -2423,11 +2423,11 @@ class TestGridFromComponentGcd(unittest.TestCase):
         state.place("C1", 20, 10, footprint=fp2)
         self.assertAlmostEqual(compute_grid_from_pitches(state), 0.05)  # pgcd(0.5, 0.95)
         prefill_grid(state)
-        self.assertAlmostEqual(state.data["board"]["grid_mm"], 0.05)  # posé par prefill (pgcd)
-        # override plus fin (diviseur du pgcd) : accepté
+        self.assertAlmostEqual(state.data["board"]["grid_mm"], 0.05)  # placed by prefill (pgcd)
+        # override more end (diviseur of pgcd) : accepted
         prefill_grid(state, grid_mm=0.025)
-        self.assertAlmostEqual(state.data["board"]["grid_mm"], 0.05)  # board inchangé (0.025 = param, pas stocké)
-        # non-multiple (0.07) : les pads tombent hors grille -> no-go DRC error
+        self.assertAlmostEqual(state.data["board"]["grid_mm"], 0.05)  # board inchangé (0.025 = param, not Stored)
+        # no-multiple (0.07) : pads tombent hors grille -> no-go DRC error
         state.data["board"]["grid_mm"] = 0.07
         viol = [v for v in run_drc(state) if v.rule == "pad_grid_alignment"]
         self.assertTrue(viol)
@@ -2440,9 +2440,9 @@ class TestTraceWidthGrid(unittest.TestCase):
         state = make_state(width_mm=30, height_mm=20)
         state.data["board"]["grid_mm"] = 0.1
         from pcbc.board.drc import run_drc, ipc_rules
-        # pas de net routé -> rien à vérifier
+        # not of net routed -> nothing to check
         self.assertEqual([v for v in run_drc(state) if v.rule == "trace_width_grid"], [])
-        # largeur posée non multiple de la grille -> no-go
+        # width placed no multiple of the grid -> no-go
         state.data["routing"]["nets"]["SIG"] = {"segments": [], "vias": [], "width_mm": 0.15}
         viol = [v for v in run_drc(state) if v.rule == "trace_width_grid"]
         self.assertEqual(len(viol), 1)
@@ -2450,19 +2450,19 @@ class TestTraceWidthGrid(unittest.TestCase):
 
 
 class TestGoldenGrid25um(unittest.TestCase):
-    """Règle d'or révisée : grille fixe 0,025 mm (réglable), snap CEIL des pads
-    (floor->ceil à la peinture, 2N+1 garanti), largeur de piste au ceil + impair."""
+    """Golden rule revised : grille fixe 0,025 mm (réglable), snap CEIL of pads
+    (floor->ceil to the peinture, 2N+1 garanti), width of trace au ceil + impair."""
 
     def test_operator_grid_25um(self):
         from pcbc.board.geometry import board_grid_mm
-        self.assertEqual(board_grid_mm({}), 0.05)               # placeholder par défaut
-        self.assertEqual(board_grid_mm({"grid_mm": 0.025}), 0.025)  # grille fixe 25 um (opérateur)
+        self.assertEqual(board_grid_mm({}), 0.05)               # placeholder by default
+        self.assertEqual(board_grid_mm({"grid_mm": 0.025}), 0.025)  # grille fixe 25 um (operator)
 
     def test_snap_width_ceil_odd(self):
         from pcbc.board.geometry import snap_width_2n1
         self.assertAlmostEqual(snap_width_2n1(0.2, 0.025), 0.225)   # ceil(8)=8 pair -> 9 (2N+1)
         self.assertAlmostEqual(snap_width_2n1(2.973, 0.05), 3.05)   # ceil(59.46)=60 -> 61
-        self.assertAlmostEqual(snap_width_2n1(0.2, 0.05, 0.21), 0.25)  # jamais sous le min
+        self.assertAlmostEqual(snap_width_2n1(0.2, 0.05, 0.21), 0.25)  # never under the min
 
     def test_pad_offset_snapped_ceil_and_painted_floor_ceil(self):
         import math
@@ -2471,7 +2471,7 @@ class TestGoldenGrid25um(unittest.TestCase):
         g = 0.025
         # offset 0,635 mm = 25,4 g -> ceil = 26 g = 0,650 mm
         self.assertAlmostEqual(snap_pad_offset_ceil(0.635, g), 0.650)
-        # pose : la référence colle à la grille, le pad aussi (ceil de l'offset)
+        # pose : the reference colle to the grid, the pad also (ceil of l'offset)
         state = BoardState()
         state.set_board(40, 20, layers=2, ipc_class="2", grid_mm=g)
         fp = {"w_mm": 4, "h_mm": 2, "pads": [
@@ -2480,18 +2480,18 @@ class TestGoldenGrid25um(unittest.TestCase):
         state.place("R1", 5, 10, footprint=fp)
         pad = state.data["placement"]["R1"]["footprint"]["pads"][0]
         self.assertAlmostEqual(pad["x"], 0.650)  # ceil(25,4 g)
-        # le pad peint de floor à ceil de ses bords = 2N+1 cellules (impair) :
-        # bords à 0,650 ± 0,15 = 0,500 / 0,800 mm -> 20 g .. 32 g -> 13 cellules
+        # the pad peint of floor to ceil of its edges = 2N+1 cellules (impair) :
+        # edges to 0,650 ± 0,15 = 0,500 / 0,800 mm -> 20 g .. 32 g -> 13 cellules
         h = 0.3 / 2 / g
         cells = math.ceil(0.650 / g + h) - math.floor(0.650 / g - h) + 1
         self.assertEqual(cells % 2, 1)
-        # DRC : pad bien sur la grille (pas de pad_grid_alignment)
+        # DRC : pad bien on the grid (not of pad_grid_alignment)
         state.place("R2", 30, 10, footprint=dict(fp))
         self.assertEqual([v for v in run_drc(state) if v.rule == "pad_grid_alignment"], [])
 
     def test_place_snaps_pad_size_to_odd_when_operator_grid(self):
         from pcbc.board import BoardState, run_drc
-        # grille posée explicitement (opérateur) -> tailles de pad snappées ceil+impair
+        # grille placed explicitly (operator) -> sizes of pad snapped ceil+impair
         state = BoardState()
         state.set_board(40, 20, layers=2, ipc_class="2", grid_mm=0.025)
         fp = {"w_mm": 4, "h_mm": 2, "pads": [
@@ -2501,9 +2501,9 @@ class TestGoldenGrid25um(unittest.TestCase):
         pad = state.data["placement"]["R1"]["footprint"]["pads"][0]
         self.assertAlmostEqual(pad["x"], 0.650)          # offset ceil
         self.assertAlmostEqual(pad["size_mm"], 0.325)    # ceil(0.3/0.025)=12 pair -> 13 = 2N+1
-        # aucune erreur pad_size_grid (empreinte conforme par construction)
+        # no error pad_size_grid (footprint conforme by construction)
         self.assertEqual([v for v in run_drc(state) if v.rule == "pad_size_grid"], [])
-        # injection manuelle d'une taille paire -> erreur (erreur de fabrication)
+        # injection manuelle d'a size pair -> error (error of fabrication)
         state.data["placement"]["R1"]["footprint"]["pads"][0]["size_mm"] = 0.3
         v = [x for x in run_drc(state) if x.rule == "pad_size_grid"]
         self.assertEqual(len(v), 1)

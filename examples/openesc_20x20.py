@@ -1,29 +1,29 @@
-"""ESC 4-en-1 20x20 (1 canal modélisé) — réécriture fonctionnelle de
-OpenDrone-hw/OpenESC-20x20 (carte 4in1-mini, ~30x30 mm, 6 couches cuivre).
+"""ESC 4-in-1 20x20 (1 canal modeled) — rewrite fonctionnelle of
+OpenDrone-hw/OpenESC-20x20 (board 4in1-mini, ~30x30 mm, 6 layers copper).
 
-Licence : ce fichier est une réécriture fonctionnelle du projet original
-OpenDrone-hw/OpenESC-20x20, distribué sous CERN-OHL-S-2.0 :
+License : this file is a rewrite fonctionnelle of project original
+OpenDrone-hw/OpenESC-20x20, distributed under CERN-OHL-S-2.0 :
 https://github.com/OpenDrone-hw/OpenESC-20x20
 
-Un canal ESC modélisé avec les composants réels du PCB amont :
+A canal ESC modeled with components real of PCB amont :
 - U10 : MCU AT32F421G8U7 (QFN-32)
-- U11 : driver de grille NSG2065Q (24 pads)
+- U11 : driver of grille NSG2065Q (24 pads)
 - Q15,Q16,Q21..Q24 : 6 MOSFET DOY180N03T (PowerDI3333-8) : 3 phases haut/bas
 - U1 : LDO TLV76733DRVR (+3V3)
-- J1 : connecteur signal JST SH SM08B-SRSS-TB (8 pts)
-- Pads d'alim +BATT / GND (pads cuivre du PCB amont)
+- J1 : connector signal JST SH SM08B-SRSS-TB (8 pts)
+- Pads d'alim +BATT / GND (pads copper of PCB amont)
 
-Nets nommés d'après le schéma amont : +BATT, +12V, +3V3, GND, MotorA/B/C,
-GHA/GLA..GHC/GLC (grilles), CURR (mesure de courant), PWM1..3.
+Nets named d'after the schematic amont : +BATT, +12V, +3V3, GND, MotorA/B/C,
+GHA/GLA..GHC/GLC (grilles), CURR (mesure of current), PWM1..3.
 
-ATTENTION COURANT : chaque net de puissance a un `current_a` (DRC -> largeur
-de piste mini via IPC-2221, vias en parallèle) : +BATT 20 A, phases moteur
+WARNING CURRENT : each net of puissance a a `current_a` (DRC -> width
+of trace mini via IPC-2221, vias in parallel) : +BATT 20 A, phases motor
 10 A, +12V 2 A, +3V3 0,5 A.
 
-Placement/empreintes extraits du 4in1-mini.kicad_pcb amont
+Placement/footprints extraits of 4in1-mini.kicad_pcb amont
 (voir openesc_upstream_layout.py).
 
-Lancer depuis examples/ :  PYTHONPATH=.. python openesc_20x20.py
+Run from examples/ :  PYTHONPATH=.. python openesc_20x20.py
 """
 
 import os
@@ -36,7 +36,7 @@ from openesc_upstream_layout import ESC_FPS, ESC_POS, ESC_BOARD_W, ESC_BOARD_H
 
 
 class AT32F421(Component):
-    """MCU 32 bits (QFN-32) — broches simplifiées, numéros = pads du footprint."""
+    """MCU 32 bits (QFN-32) — pins simplified, numbers = pads of footprint."""
     ref_prefix = "U"
 
     def __init__(self):
@@ -55,7 +55,7 @@ class AT32F421(Component):
 
 
 class NSG2065Q(Component):
-    """Driver de grille 3 canaux (24 pads) — broches simplifiées."""
+    """Driver of grille 3 canaux (24 pads) — pins simplified."""
     ref_prefix = "U"
 
     def __init__(self):
@@ -83,7 +83,7 @@ class LDO_TLV76733(Component):
 
     def __init__(self):
         super().__init__(ios=[IO("VIN", IOType.POWER, number="1"), IO("GND", IOType.GROUND, number="2"),
-                              IO("EN", IOType.INPUT, number="3"), IO("OUT", IOType.POWER, number="5"),
+                              IO("IN", IOType.INPUT, number="3"), IO("OUT", IOType.POWER, number="5"),
                               IO("NC1", IOType.NC, number="4"), IO("NC2", IOType.NC, number="6"),
                               IO("NC3", IOType.NC, number="7")],
                          value="TLV76733DRVR", footprint="ESC_SOT583_TLV76733", mpns=["TLV76733DRVR", "C2848334"])
@@ -123,7 +123,7 @@ gh_c = sch.net("GHC"); gl_c = sch.net("GLC")
 pwm1 = sch.net("PWM1"); pwm2 = sch.net("PWM2"); pwm3 = sch.net("PWM3")
 curr = sch.net("CURR")
 
-# --- Un canal ESC ---
+# --- A canal ESC ---
 U10 = AT32F421()
 U10.VDD = v3v3; U10.VDDA = v3v3; U10.VSS = gnd; U10.NRST = v3v3
 U10.PWM1 = pwm1; U10.PWM2 = pwm2; U10.PWM3 = pwm3
@@ -158,14 +158,14 @@ PG = PowerPad("GND"); PG.PAD = gnd
 
 write_netlist("openesc_20x20.net")
 
-# --- Carte : 6 couches comme l'amont ---
-# Rails en plans ; courants -> largeur de piste (IPC-2221) et vias DRC
+# --- Board : 6 layers like l'amont ---
+# Rails in plans ; currents -> width of trace (IPC-2221) and vias DRC
 batt.pins[0].set_power(16.8, plan="BATT")
 v12.pins[0].set_power(12.0, plan="12V")
 v3v3.pins[0].set_power(3.3, plan="3V3")
 gnd.pins[0].set_power(0.0, plan="main")
 
-# départ propre : on ne recharge pas un état de run précédent
+# start propre : on not recharge not a state of run previous
 _board_json = "openesc_20x20_board.json"
 if os.path.exists(_board_json):
     os.remove(_board_json)
@@ -174,16 +174,16 @@ ng = board("openesc_20x20_board.json", width_mm=ESC_BOARD_W, height_mm=ESC_BOARD
            design_rules={"clearance_mm": 0.1, "trace_width_mm": 0.3})  # regles design amont (4in1-mini)
 ng.state.data["board"]["component_clearance_mm"] = 0.0  # courtyards KiCad : clearance 0
 ng.plane_strategy("6L")
-# courants par net -> DRC largeur de piste / nombre de vias
+# currents by net -> DRC width of trace / number of vias
 ng.net_options(batt, voltage_v=16.8, current_a=20.0)    # +BATT : 20 A
 for m in (motor_a, motor_b, motor_c):
-    ng.net_options(m, voltage_v=16.8, current_a=10.0)    # phase moteur : 10 A
+    ng.net_options(m, voltage_v=16.8, current_a=10.0)    # phase motor : 10 A
 ng.net_options(v12, voltage_v=12.0, current_a=2.0)
 ng.net_options(v3v3, voltage_v=3.3, current_a=0.5)
 ng.net_options(gnd, voltage_v=0.0, current_a=20.0)
 
-# --- Placement : LAYOUT = "upstream" (défaut) ou "auto" ---
-# upstream : positions/empreintes réelles du PCB amont ; auto : J1 en bord + auto_place
+# --- Placement : LAYOUT = "upstream" (default) ou "auto" ---
+# upstream : positions/footprints real of PCB amont ; auto : J1 in edge + auto_place
 LAYOUT = os.environ.get("LAYOUT", "upstream")
 _var = {"U10": U10, "U11": U11, "U1": U1, "J1": J1,
         "Q21": Q_HA, "Q22": Q_LA, "Q23": Q_HB, "Q24": Q_LB, "Q15": Q_HC, "Q16": Q_LC}
@@ -197,18 +197,18 @@ else:
     for _v, _c in _var.items():
         _x, _y, _r, _l = ESC_POS[_v]
         ng.place(_c, _x, _y, rot=_r, layer=_l, footprint=ESC_FPS[_v],
-                 on_edge=(_v == "J1"))  # connecteur de bord : peut dépasser du contour
+                 on_edge=(_v == "J1"))  # connector of edge : peut dépasser of outline
 print("Placement:", LAYOUT)
-# pads d'alim aux coins (positions approx. du PCB amont)
+# pads d'alim aux corners (positions approx. of PCB amont)
 ng.place(PB, ESC_BOARD_W - 2.0, ESC_BOARD_H - 2.0,
          footprint={"w_mm": 4.0, "h_mm": 4.0, "pads": [{"number": "1", "x": 0, "y": 0, "size_mm": 3.0}]})
 ng.place(PG, 2.0, ESC_BOARD_H - 2.0,
          footprint={"w_mm": 4.0, "h_mm": 4.0, "pads": [{"number": "1", "x": 0, "y": 0, "size_mm": 3.0}]})
 
-# ---------- Routage ----------
+# ---------- Routing ----------
 ng.route_all(grid_mm=0.1)
 _viol = [v for v in ng.check() if v.severity == "error"]
 for v in _viol[:10]:
     print("DRC:", v.rule, v.message[:100])
-print(f"Routage effectué : {len(_viol)} erreur(s) DRC")
-print("OK: netlist + routage générés")
+print(f"Routing performed : {len(_viol)} error(s) DRC")
+print("OK: netlist + routing generated")

@@ -1,11 +1,11 @@
-"""Package de fabrication complet pour EMS (fabrication PCB + assemblage +
+"""Package of fabrication complet for EMS (fabrication PCB + assemblage +
 approvisionnement) :
 
-- Gerber de TOUTES les couches : cuivre (F/B/In*), Edge.Cuts, perçage Excellon,
+- Gerber of ALL the layers : copper (F/B/In*), Edge.Cuts, drill Excellon,
   **F.Paste/B.Paste** (pads SMD uniquement), **F.Mask/B.Mask** (ouvertures pads
-  et vias), **F.SilkS/B.SilkS** (contours composants + référence) ;
+  and vias), **F.SilkS/B.SilkS** (contours components + reference) ;
 - **pick-and-place** `pnp.csv` (ref, value, footprint, x, y, rot, side, mpns) ;
-- **BOM** `bom.csv` (depuis le schéma si fourni) ;
+- **BOM** `bom.csv` (from the schematic if fourni) ;
 - IPC-2581 + .kicad_pcb + README.txt -> `fab_package(state, outdir, schematic)`.
 """
 
@@ -20,7 +20,7 @@ def _pad_layer_side(state, entry):
 
 
 def _region(body, zone, apertures, clear=False):
-    """Ajoute une région rectangulaire (G36/G37), en polarité clear si demandé."""
+    """Ajoute a region rectangulaire (G36/G37), in polarity clear if requested."""
     body.append("%LPC*%" if clear else "%LPD*%")
     body.append("G36*")
     x0, y0, x1, y1 = zone["x0"], zone["y0"], zone["x1"], zone["y1"]
@@ -34,7 +34,7 @@ def _region(body, zone, apertures, clear=False):
 
 
 def _paste_gerber(state, layer):
-    """Couche pâte (F.Paste/B.Paste) : pads SMD (sans perçage), rétrécis de
+    """Layer paste (F.Paste/B.Paste) : pads SMD (without drill), narrowed of
     board.paste_shrink_pct, hors zones paste_keep_out."""
     board = state.data["board"]
     shrink = 1.0 - float(board.get("paste_shrink_pct", 0.0)) / 100.0
@@ -46,7 +46,7 @@ def _paste_gerber(state, layer):
             continue
         for pad in _pad_positions(ref, entry):
             if "drill_mm" in pad:
-                continue  # THT : pas de pâte
+                continue  # THT : not of paste
             if pad.get("shape") == "rect":
                 num = _aperture_number(apertures, "R", pad["w_mm"] * shrink, pad["h_mm"] * shrink)
             else:
@@ -60,9 +60,9 @@ def _paste_gerber(state, layer):
 
 
 def _mask_gerber(state, layer):
-    """Masque de soudure (F.Mask/B.Mask) : ouvertures = pads + vias, pad + 2*mask_swell_mm
-    (pad exposé mask=False : +0.2 mm de plus ; mask_opening_mm explicite sinon),
-    zones mask_openings (ouvertures forcées), zones mask_keep_out (pas de masque)."""
+    """Masque of solder (F.Mask/B.Mask) : ouvertures = pads + vias, pad + 2*mask_swell_mm
+    (pad exposed mask=False : +0.2 mm of more ; mask_opening_mm explicit otherwise),
+    zones mask_openings (ouvertures forcées), zones mask_keep_out (not of masque)."""
     board = state.data["board"]
     swell = float(board.get("mask_swell_mm", 0.1))
     apertures = {}
@@ -95,7 +95,7 @@ def _mask_gerber(state, layer):
 
 
 def _silkscreen_gerber(state, layer):
-    """Sérigraphie (F.SilkS/B.SilkS) : contour (courtyard) de chaque composant."""
+    """Silkscreen (F.SilkS/B.SilkS) : outline (courtyard) of each component."""
     apertures = {("C", 0.15): 10}
     header = _gerber_header(apertures, "silk", "Legend,Top" if layer == "top" else "Legend,Bot")
     body = ["D10*"]
@@ -116,13 +116,13 @@ def _silkscreen_gerber(state, layer):
         body.append(f"X{_coord(x1)}Y{_coord(y1)}D01*")
         body.append(f"X{_coord(x0)}Y{_coord(y1)}D01*")
         body.append(f"X{_coord(x0)}Y{_coord(y0)}D01*")
-    # primitives sérigraphie libres (board.silk)
+    # primitives silkscreen libres (board.silk)
     for el in state.data["board"].get("silk") or []:
         elayer = el.get("layer", "top")
         if (elayer == "top") != front and elayer in ("top", "bottom"):
             continue
         if el["kind"] == "text":
-            # texte exact en commentaire G04 + boîte englobante dessinée
+            # text exact in comment G04 + box englobante drawn
             body.append(f"G04 {el['text']}*")
             tw = len(el["text"]) * el["size"] * 0.6
             th = el["size"]
@@ -156,7 +156,7 @@ def _silkscreen_gerber(state, layer):
 
 
 def write_pnp_csv(state, path):
-    """Fichier pick-and-place (centroid) CSV pour l'assembleuse."""
+    """File pick-and-place (centroid) CSV for l'assembleuse."""
     lines = ["Ref;Value;Footprint;X_mm;Y_mm;Rot;Side;MPNs"]
     for ref, entry in sorted(state.data["placement"].items()):
         comp = getattr(getattr(state, "schematic", None), "components", None) or []
@@ -178,8 +178,8 @@ def write_pnp_csv(state, path):
 
 
 def fab_package(state, outdir, schematic=None):
-    """Dossier complet pour EMS : Gerber toutes couches + drill + IPC-2581 +
-    .kicad_pcb + pnp.csv + bom.csv + README.txt. Retourne la liste des fichiers."""
+    """Folder complet for EMS : Gerber all layers + drill + IPC-2581 +
+    .kicad_pcb + pnp.csv + bom.csv + README.txt. Returns the list of files."""
     from .ipc2581 import write_ipc2581
     from .kicad_pcb import write_kicad_pcb
     os.makedirs(outdir, exist_ok=True)

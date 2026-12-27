@@ -1,8 +1,8 @@
-"""Validation e2e des scénarios de routage — un fichier par scénario dans
-scenarios/ (chacun runnable seul : PYTHONPATH=../.. python -m pcbc scenarios/s_maze.py).
+"""Validation e2e of scenarios of routing — a file by scenario in
+scenarios/ (each runnable seul : PYTHONPATH=../.. python -m pcbc scenarios/s_maze.py).
 
-Lancer depuis examples/ :  PYTHONPATH=.. python routing_scenarios_demo.py
-Chaque scénario affiche OK/KO + DRC ; le script échoue si un scénario échoue.
+Run from examples/ :  PYTHONPATH=.. python routing_scenarios_demo.py
+Each scenario prints OK/KO + DRC ; the script fails if a scenario fails.
 """
 import os
 import sys
@@ -20,21 +20,21 @@ from scenarios.s_keepout_isolated import s_keepout_isolated
 from scenarios.s_detour import s_detour
 from scenarios.s_s_board import s_s_board
 
-SCENARIOS = [("lien direct", s_direct),
-             ("net perpendiculaire entre", s_perpendicular),
-             ("saut de couche 4L", s_layer_jump),
-             ("labyrinthe", s_maze),
-             ("croisement de nets", s_cross),
-             ("rip-up puis re-route", s_ripup),
-             ("pad isolé en keep-out (échec propre)", s_keepout_isolated),
-             ("détour vs ligne droite", s_detour),
-             ("PCB en S 4L", s_s_board)]
+SCENARIOS = [("direct link", s_direct),
+             ("net perpendiculaire between", s_perpendicular),
+             ("layer jump 4L", s_layer_jump),
+             ("maze", s_maze),
+             ("crossing of nets", s_cross),
+             ("rip-up then re-route", s_ripup),
+             ("pad isolated in keep-out (FAILURE propre)", s_keepout_isolated),
+             ("detour vs straight line", s_detour),
+             ("S-shaped PCB 4L", s_s_board)]
 
 
 def main():
     for name, fn in SCENARIOS:
         scenario(name, fn)
-    print("OK: tous les scénarios e2e passent")
+    print("OK: all e2e scenarios pass")
 
 
 if __name__ == "__main__":

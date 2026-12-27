@@ -1,7 +1,7 @@
-"""Routage : A* en Rust (pcbc_rust, obligatoire) + orchestration connect_net.
+"""Routing : A* in Rust (pcbc_rust, mandatory) + orchestration connect_net.
 
-Le A* pur Python a été supprimé : build requis, `cd rust && cargo build --release`
-puis copier libpcbc_rust.so en pcbc_rust.so (voir rust/build.sh).
+The A* pur Python a been deleted : build requis, `cd rust && cargo build --release`
+then copier libpcbc_rust.so in pcbc_rust.so (voir rust/build.sh).
 """
 
 import math
@@ -12,42 +12,42 @@ from .router_rust import HAS_RUST, rust_astar_route
 
 if not HAS_RUST:
     raise ImportError(
-        "pcbc_rust (extension Rust) requise pour le routage : "
+        "pcbc_rust (extension Rust) requise for routing : "
         "cd rust && cargo build --release && cp target/release/libpcbc_rust.so pcbc_rust.so"
     )
 
 
 import time as _time
 
-# Plafond dur par défaut sur CHAQUE appel de routage (A*, batch, rescue) :
-# aucun appel ne dépasse 60 s, quoi qu'on lui demande. La durée ne résout pas
-# les problèmes de design — un net qui ne passe pas en 60 s ne passera pas.
+# Cap dur by default on EACH call of routing (A*, batch, rescue) :
+# no call not exceeds 60 s, quoi qu'on lui request. The duration not solves not
+# the problems of design — a net which not passe not in 60 s not passera not.
 TIME_BUDGET_CAP_MS = 60_000
 
 class RouteTimeout(Exception):
-    """Levée quand un appel A* atteint le plafond de temps (TIME_BUDGET_CAP_MS)
-    ou le plafond d'expansions — code retour spécifique 'timeout' du Rust."""
+    """Levée when a call A* atteint the cap of temps (TIME_BUDGET_CAP_MS)
+    or the cap d'expansions — code return spécifique 'timeout' of Rust."""
 
 def _cap_budget(time_budget_ms):
-    """Ramène tout budget demandé sous le plafond par défaut de 60 s."""
+    """Ramène all budget requested under the cap by default of 60 s."""
     try:
         return min(float(time_budget_ms), TIME_BUDGET_CAP_MS)
     except (TypeError, ValueError):
         return TIME_BUDGET_CAP_MS
 
 ROUTE_STATS = {"calls": 0, "timeouts": 0, "failures": 0, "ms_total": 0.0, "per_net_ms": {},
-               "failed_nets": [], "expansions": 0, "per_net_exp": {}}  # [(net, raison)] : nets non routés (max_attempts ou impossible)
+               "failed_nets": [], "expansions": 0, "per_net_exp": {}}  # [(net, raison)] : nets no routed (max_attempts or impossible)
 
 
 def astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid_mm=0.1,
                 allow_via=True, via_cost=5.0, max_expansions=200000,
                 soft=False, penalty=3.0, history=None, time_budget_ms=2000,
                 pth_multilayer=False):
-    """Route A* (Rust) entre deux points. Retourne {"segments", "vias"} ou None.
-    Tout appel est capé à TIME_BUDGET_CAP_MS (60 s) quoi qu'on demande.
-    soft=True : les pistes des autres nets ne bloquent pas, elles coutent
-    `penalty` de plus (congestion négociée PathFinder) ; `history` est une
-    liste de [x, y, layer, cost] de cellules déjà congestionnées."""
+    """Route A* (Rust) between deux points. Returns {"segments", "vias"} or None.
+    All call is capped to TIME_BUDGET_CAP_MS (60 s) quoi qu'on request.
+    soft=True : the traces of others nets not bloquent not, elles coutent
+    `penalty` of more (congestion negotiated PathFinder) ; `history` is a
+    list of [x, y, layer, cost] of cellules already congested."""
     time_budget_ms = _cap_budget(time_budget_ms)
     t0 = _time.perf_counter()
     r = rust_astar_route(state, start, goal, net=net, layer=layer, grid_mm=grid_mm,
@@ -65,7 +65,7 @@ def astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid
         ROUTE_STATS["failures"] += 1
     elif r.get("timeout"):
         ROUTE_STATS["timeouts"] += 1
-        raise RouteTimeout(f"A* timeout après {time_budget_ms:.0f} ms (cap {TIME_BUDGET_CAP_MS} ms)")
+        raise RouteTimeout(f"A* timeout after {time_budget_ms:.0f} ms (cap {TIME_BUDGET_CAP_MS} ms)")
     else:
         ROUTE_STATS["expansions"] = ROUTE_STATS.get("expansions", 0) + r.get("expansions", 0)
         if net:
@@ -74,8 +74,8 @@ def astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid
 
 
 def min_pad_pitch_mm(state):
-    """Plus petit pitch (distance centre à centre) entre pads d'un même composant.
-    La grille de routage doit être inférieure à ce pitch pour atteindre les pads."""
+    """More petit pitch (distance center to center) between pads d'a same component.
+    The grid of routing doit to be inférieure to this pitch for atteindre pads."""
     best = None
     for ref, entry in state.data["placement"].items():
         pads = _pad_positions(ref, entry)
@@ -88,8 +88,8 @@ def min_pad_pitch_mm(state):
 
 
 def _pad_components(state, net, pads):
-    """Racines union-find des pads d'un net selon les segments/vias déjà routés
-    (même critère que le DRC net_connectivity, sans les plans)."""
+    """Racines union-find of pads d'a net according to the segments/vias already routed
+    (same critère that the DRC net_connectivity, without the plans)."""
     uf = _UnionFind()
     entry = state.data["routing"]["nets"].get(net, {"segments": [], "vias": []})
     endpoints = []
@@ -121,15 +121,15 @@ def _pad_components(state, net, pads):
 
 
 def _astar_no_timeout(*a, **kw):
-    """astar_route sans lever RouteTimeout : un timeout rend None (échec simple)."""
+    """astar_route without raise RouteTimeout : a timeout rend None (FAILURE simple)."""
     try:
         return astar_route(*a, **kw)
     except RouteTimeout:
         return None
 
 def _fanout_target_layers(state, net, pad_layer):
-    """Couches candidates pour la via de fanout : ni la couche du pad, ni les
-    plans servant d'autres nets. Couches médianes d'abord."""
+    """Layers candidates for the via of fanout : ni the layer of pad, ni the
+    plans servant d'others nets. Layers médianes d'abord."""
     from .drc import layer_order, layer_index
     order = layer_order(state)
     plane_layers = set()
@@ -146,8 +146,8 @@ def _fanout_target_layers(state, net, pad_layer):
 
 def _fanout_route(state, a, b, net, grid_mm, soft, penalty, history,
                   max_expansions, time_budget_ms, pth_multilayer, max_tries=48):
-    """Fanout dogbone (escape routing) : pad a -> via placée dans l'interstice,
-    direction opposee au centre du composant -> pad b. Retourne True si connecte."""
+    """Fanout dogbone (escape routing) : pad a -> via placed in l'interstice,
+    direction opposee at the center of component -> pad b. Returns True if connecte."""
     order, targets = _fanout_target_layers(state, net, a["layer"])
     if not targets:
         return False
@@ -198,18 +198,18 @@ def _fanout_route(state, a, b, net, grid_mm, soft, penalty, history,
 
 def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                       via_in_pad=False, nets=None):
-    """Passe d'escape dédiée AVANT le batch : pour chaque pad de composant
-    fine-pitch (pitch <= fine_pitch_mm), poser une via au point libre le plus
-    proche hors des footprints (direction radiale depuis le centre du composant),
-    puis router pad -> via en direct sur la couche du pad. Le batch peut ensuite
-    emprunter ces segments (owner == net_id, passables pour le net).
-    `via_in_pad=True` (option utilisateur) : pose aussi une via traversante au
-    CENTRE des pads PTH (drill_mm) — jamais sur les pads SMD.
-    `nets` : liste de nets à escaper (escape) (défaut None = tous les nets non-plan)."""
+    """Passe d'escape dédiée BEFORE the batch : for each pad of component
+    fine-pitch (pitch <= fine_pitch_mm), poser a via au point libre the more
+    close hors of footprints (direction radiale from the center of component),
+    then router pad -> via in direct on the layer of pad. The batch peut then
+    emprunter ces segments (owner == net_id, passables for the net).
+    `via_in_pad=True` (option user) : pose also a via traversante au
+    CENTER of pads PTH (drill_mm) — never on pads SMD.
+    `nets` : list of nets to escaper (escape) (default None = all nets no-plan)."""
     from .drc import _bbox
     if grid_mm is None:
         grid_mm = board_grid_mm(state.data["board"])
-    deadline = _time.time() + TIME_BUDGET_CAP_MS / 1000.0  # la passe entière est capée à 60 s
+    deadline = _time.time() + TIME_BUDGET_CAP_MS / 1000.0  # the passe whole is capped to 60 s
     rules = board_rules(state.data["board"])
     clearance = float(rules.get("clearance_mm", 0.2))
     via_pad = float(rules.get("via_pad_mm", 0.5))
@@ -230,14 +230,14 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                                             "pad_mm": via_pad})
     boxes = [list(_bbox(e)) for e in placed.values()]
     margin = via_pad / 2 + clearance
-    # pré-filtre géométrique gratuit : pads et vias des AUTRES nets (évite un A*
-    # par candidat) — la via doit être à plus de via_pad/2+clearance de tout
+    # pre-filter geometric gratuit : pads and vias of OTHERS nets (avoids a A*
+    # by candidat) — the via doit to be to more of via_pad/2+clearance of all
     other_pads = [(p["x"], p["y"], p.get("size_mm", 1.0) / 2, p["net"])
                   for ref, e in placed.items() for p in _pad_positions(ref, e)]
     other_vias = [(v["x"], v["y"], float(v.get("pad_mm", via_pad)) / 2, v.get("net"))
                   for nm, e in state.data["routing"]["nets"].items()
                   for v in e.get("vias", [])]
-    # hash spatial 2 mm pour un test de proximité O(1) (sinon O(nb_pads) par candidat)
+    # hash spatial 2 mm for a test of proximity O(1) (otherwise O(nb_pads) by candidat)
     CELL = 2.0
     pad_grid = {}
     for (px, py, pr, pn) in other_pads:
@@ -245,7 +245,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
     via_grid = {}
     for (px, py, pr, pn) in other_vias:
         via_grid.setdefault((int(px // CELL), int(py // CELL)), []).append((px, py, pr, pn))
-    # segments des autres nets (bbox) pour le test de trajet
+    # segments of others nets (bbox) for the test of path
     from .drc import _seg_rect_dist as _srd
     seg_grid = {}
     for nm, e in state.data["routing"]["nets"].items():
@@ -262,8 +262,8 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
     trace_w = float(rules.get("trace_width_mm", 0.2))
 
     def _seg_clear(pad, vx, vy, net):
-        """Le trajet droit pad->(vx,vy) doit rester à >= clearance du bord de
-        tout pad étranger (sinon la piste d'escape viole le DRC net_clearance)."""
+        """The path droit pad->(vx,vy) doit rester to >= clearance of edge of
+        all pad étranger (otherwise the trace d'escape viole the DRC net_clearance)."""
         need = clearance + trace_w / 2
         cx, cy = int((pad["x"] + vx) / 2 // CELL), int((pad["y"] + vy) / 2 // CELL)
         span = int(math.hypot(vx - pad["x"], vy - pad["y"]) / CELL) + 2
@@ -276,7 +276,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                     d = _seg_rect_dist(pad["x"], pad["y"], vx, vy, px - w/2, py - h/2, w, h)
                     if d < need:
                         return False
-        # trajet vs segments étrangers (bbox) : distance centre-a-bbox >= clearance + demi-largeurs
+        # path vs segments étrangers (bbox) : distance center-a-bbox >= clearance + demi-widths
         for gx in range(cx - span, cx + span + 1):
             for gy in range(cy - span, cy + span + 1):
                 for (x0, y0, x1b, y1b, snm) in seg_grid.get((gx, gy), ()):
@@ -288,9 +288,9 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
         return True
 
     def _free(vx, vy, net, own_box=None):
-        """Test géométrique seul (pas d'A*) : hors du footprint DU PAD (les
-        courtyards des autres composants ne bloquent pas une via — seuls les
-        pads/vias des autres nets comptent), loin des pads/vias étrangers.
+        """Test geometric seul (not d'A*) : hors of footprint OF PAD (the
+        courtyards of others components not bloquent not a via — seuls the
+        pads/vias of others nets comptent), loin of pads/vias étrangers.
         O(1) via hash spatial."""
         if own_box is not None and (own_box[0] - margin <= vx <= own_box[2] + margin and
                                     own_box[1] - margin <= vy <= own_box[3] + margin):
@@ -308,8 +308,8 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
         return True
 
     made = 0
-    # tous les pads fine-pitch à couvrir (ceux restants non traités, ex. cap 60 s,
-    # sont aussi bloquants)
+    # all pads fine-pitch to couvrir (the ones restants no traités, ex. cap 60 s,
+    # sont also bloquants)
     todo = []
     for ref, entry in placed.items():
         pads = [p for p in _pad_positions(ref, entry) if p.get("net")]
@@ -324,7 +324,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
             if pad["net"] not in plane_nets and (nets is None or pad["net"] in nets):
                 todo.append((ref, pad))
     todo_set = {(r, round(p['x'],6), round(p['y'],6), p.get('number')) for r, p in todo}
-    missing = []  # pads fine-pitch sans via d'escape -> bloquant
+    missing = []  # pads fine-pitch without via d'escape -> bloquant
     for ref, entry in placed.items():
         if _time.time() > deadline:
             break
@@ -335,7 +335,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                      for i in range(len(pads)) for j in range(i + 1, len(pads))),
                     default=99.0)
         if pitch > fine_pitch_mm:
-            continue  # pas fine-pitch
+            continue  # not fine-pitch
         cx, cy = entry["x"], entry["y"]
         own_box = list(_bbox(entry))
         for pad in pads:
@@ -348,9 +348,9 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
             entry_r = state.data["routing"]["nets"].get(net) or {}
             if any(math.hypot(v["x"] - pad["x"], v["y"] - pad["y"]) < pitch
                    for v in entry_r.get("vias", [])):
-                continue  # pad déjà doté d'une via d'escape
-            # (2) d'abord : via DANS L'INTERSTICE entre ce pad et son voisin le plus
-            # proche, si le gap libre tient (via_pad + 2*clearance) — comme KiCad
+                continue  # pad already equipped d'a via d'escape
+            # (2) d'abord : via IN L'INTERSTICE between this pad and its voisin the more
+            # close, if the gap libre tient (via_pad + 2*clearance) — like KiCad
             nb = min((q for q in pads if q is not pad),
                      key=lambda q: math.hypot(q["x"] - pad["x"], q["y"] - pad["y"]), default=None)
             if nb is not None:
@@ -371,18 +371,18 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                                                 "drill_mm": rules["via_drill_mm"],
                                                 "pad_mm": via_pad})
                             made += 1
-                            continue  # via posée dans l'interstice, pad suivant
-            # logique KiCad : piste DROITE de fanout PERPENDICULAIRE à la rangée
-            # de pads (pas radiale depuis le centre : sur un SODIMM la rangée interne
-            # ferait pointer vers l'autre rangée) + via au premier point où elle
-            # tient (1-3 mm), sans A*
+                            continue  # via placed in l'interstice, pad suivant
+            # logique KiCad : trace DROITE of fanout PERPENDICULAIRE to the row
+            # of pads (not radiale from the center : on a SODIMM the row interne
+            # ferait pointer towards l'other row) + via au premier point where elle
+            # tient (1-3 mm), without A*
             nb0 = min((q for q in pads if q is not pad),
                       key=lambda q: math.hypot(q["x"] - pad["x"], q["y"] - pad["y"]), default=None)
             if nb0 is not None:
                 tx, ty = nb0["x"] - pad["x"], nb0["y"] - pad["y"]
                 tn = math.hypot(tx, ty) or 1.0
-                nx, ny = -ty / tn, tx / tn  # normale à la rangée
-                # côté extérieur (away du centre du composant)
+                nx, ny = -ty / tn, tx / tn  # normale to the row
+                # Side external (away of center of component)
                 if nx * (pad["x"] - cx) + ny * (pad["y"] - cy) < 0:
                     nx, ny = -nx, -ny
                 base = math.atan2(ny, nx)
@@ -391,8 +391,8 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
             dirs = [base] + [base + math.radians(a) for a in (30, -30, 60, -60, 90, -90, 180)]
             tries = 0
             placed_via = False
-            # sortie du bbox du composant le long de la direction (1 candidat),
-            # puis quelques pas de secours
+            # output of bbox of component the long of the direction (1 candidat),
+            # then some not of secours
             mybox = next((b for b in boxes
                           if b[0] - 1e-9 <= pad["x"] <= b[2] + 1e-9 and
                              b[1] - 1e-9 <= pad["y"] <= b[3] + 1e-9), None)
@@ -402,7 +402,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                 ux, uy = math.cos(ang), math.sin(ang)
                 d0 = max(pitch, 0.3)
                 if mybox is not None:
-                    # distance jusqu'au bord du bbox + marge
+                    # distance jusqu'au edge of bbox + marge
                     t = 1e9
                     if ux > 1e-9: t = min(t, (mybox[2] + margin - pad["x"]) / ux)
                     if ux < -1e-9: t = min(t, (mybox[0] - margin - pad["x"]) / ux)
@@ -416,8 +416,8 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                     vy = round((pad["y"] + uy * d) / grid_mm) * grid_mm
                     d += 0.25
                     if not (_free(vx, vy, net, own_box) and _seg_clear(pad, vx, vy, net)):
-                        continue  # la via ne tient pas ici, on continue plus loin
-                    # piste droite pad -> via (logique KiCad), pas d'A* nécessaire
+                        continue  # the via not tient not here, on continue more loin
+                    # trace droite pad -> via (logique KiCad), not d'A* necessary
                     state.add_segment(net, {"from": [pad["x"], pad["y"]],
                                             "to": [vx, vy],
                                             "layer": pad["layer"],
@@ -428,9 +428,9 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                     made += 1
                     placed_via = True
             if not placed_via:
-                # généralisation : même sans via, la piste de fanout sort le pad
-                # de la rangée (comme KiCad sur J15 : 0 via, pistes seules) —
-                # on essaie les 8 directions, pas seulement la normale
+                # généralisation : same without via, the trace of fanout sort the pad
+                # of the row (like KiCad on J15 : 0 via, traces seules) —
+                # on essaie the 8 directions, not seulement the normale
                 best = None
                 for ang in dirs:
                     ux, uy = math.cos(ang), math.sin(ang)
@@ -456,27 +456,27 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                 if (r, round(p['x'],6), round(p['y'],6), p.get('number')) in todo_set]
     if missing:
         raise RuntimeError(
-            f"escape fanout INCOMPLET : {len(missing)} pad(s) fine-pitch sans via "
+            f"escape fanout INCOMPLET : {len(missing)} pad(s) fine-pitch without via "
             f"d'escape (bloquant) : {', '.join(missing[:20])}")
     return made
 
 
 def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3.0, history=None,
                 max_expansions=200000, time_budget_ms=2000, fanout=None, pth_multilayer=None):
-    """Connecte entre eux tous les pads d'un net (A* Rust + vias), journalisé.
+    """Connecte between eux all pads d'a net (A* Rust + vias), logged.
 
-    La grille effective est plafonnée à la moitié du plus petit pitch de pads
-    (la grille doit rester < pitch pour atteindre les pads). Tout appel A* est
-    capé à TIME_BUDGET_CAP_MS (60 s)."""
+    The grid effective is capped to the moitié of more petit pitch of pads
+    (the grid doit rester < pitch for atteindre pads). All call A* is
+    capped to TIME_BUDGET_CAP_MS (60 s)."""
     time_budget_ms = _cap_budget(time_budget_ms)
     if grid_mm is None:
-        grid_mm = board_grid_mm(state.data["board"])  # grille unique de la carte
+        grid_mm = board_grid_mm(state.data["board"])  # grille unique of the board
     pads = []
     for ref, entry in state.data["placement"].items():
         for pad in _pad_positions(ref, entry):
             if pad["net"] == net:
                 pads.append(pad)
-    # ordre canonique (indépendant du hash seed / de l'ordre d'insertion du dict)
+    # ordre canonique (independent of hash seed / of l'ordre d'insertion of dict)
     pads.sort(key=lambda p: (p["ref"], p["x"], p["y"]))
     if len(pads) < 2:
         return True
@@ -492,13 +492,13 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
     while len(set(components())) > 1 and attempts < max_attempts:
         attempts += 1
         roots = components()
-        main_root = min(sorted(set(roots)), key=lambda r: (-roots.count(r), r))  # déterministe (hash-seed)
+        main_root = min(sorted(set(roots)), key=lambda r: (-roots.count(r), r))  # Deterministic (hash-seed)
         a = next(p for k, p in enumerate(pads) if roots[k] == main_root)
         others = [(math.hypot(p["x"] - a["x"], p["y"] - a["y"]), p)
                   for k, p in enumerate(pads) if roots[k] != main_root]
         others.sort(key=lambda t: t[0])
         routed = False
-        # points de passage déclarés (ng.waypoint) : chaînés entre a et b
+        # points of passage declared (ng.waypoint) : chained between a and b
         wps = (state.data.get("rules", {}).get("net_options", {}).get(net, {})
                .get("waypoints", []))
         for _dist, b in others:
@@ -506,7 +506,7 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
             chain = [(wp["x"], wp["y"], wp.get("layer", a["layer"])) for wp in wps] + \
                     [(b["x"], b["y"], b["layer"])]
             cur = (a["x"], a["y"], a["layer"])
-            for g in (grid_mm,):  # la grille ne change JAMAIS de taille
+            for g in (grid_mm,):  # the grid not change NEVER of size
                 ok_chain = True
                 for (gx_, gy_, gl) in chain:
                     leg = _astar_no_timeout(state, (cur[0], cur[1]), (gx_, gy_),
@@ -524,32 +524,32 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
                         state.add_via(net, via)
                     cur = (gx_, gy_, gl)
                 if ok_chain:
-                    result = {"segments": [], "vias": []}  # marqué routé
+                    result = {"segments": [], "vias": []}  # marked routed
                     break
             if result is None and fanout and not soft:
-                # escape routing : pad -> via dans l'interstice -> cible
+                # escape routing : pad -> via in l'interstice -> cible
                 if (_fanout_route(state, a, b, net, g, soft, penalty, history,
                                   max_expansions, time_budget_ms, pth_multilayer)
                         or _fanout_route(state, b, a, net, g, soft, penalty, history,
                                          max_expansions, time_budget_ms, pth_multilayer)):
-                    result = {"segments": [], "vias": []}  # marqué routé
+                    result = {"segments": [], "vias": []}  # marked routed
             if result is not None:
                 routed = True
                 break
         if not routed:
             ROUTE_STATS["failed_nets"].append(
-                (net, "impossible : aucun chemin A* trouvé (obstacles)"))
+                (net, "impossible : no path A* found (obstacles)"))
             return False
     if len(set(components())) > 1:
         ROUTE_STATS["failed_nets"].append(
-            (net, f"max_attempts={max_attempts} atteint, net encore coupé"))
+            (net, f"max_attempts={max_attempts} atteint, net still coupé"))
         return False
     return True
 
 
 def _net_conflicts(state, nets, grid_mm):
-    """Cellules de la grille occupées par au moins 2 nets différents
-    (conflits de congestion PathFinder). Retourne [(x_mm, y_mm, layer_idx)]."""
+    """Cellules of the grid occupées by au less 2 nets different
+    (conflits of congestion PathFinder). Returns [(x_mm, y_mm, layer_idx)]."""
     from collections import defaultdict
     from .drc import ipc_rules, clearance_between
     board = state.data["board"]
@@ -583,12 +583,12 @@ def _net_conflicts(state, nets, grid_mm):
 
 def pathfinder_route_all(state, nets, grid_mm=0.5, max_iter=12, penalty=3.0,
                         max_expansions=30000, time_budget_ms=300, deadline=None):
-    """Routage avec congestion négociée (PathFinder) : à chaque itération, tous
-    les nets sont re-routés, les cellules déjà occupées par un autre net
-    coûtent `penalty * (1 + it)` de plus ; les cellules en conflit voient leur
-    coût d'historique augmenté et les nets concernés sont rip-up et re-routés.
-    `deadline` (time.time()) : arrêt entre deux nets au-delà. Retourne True si
-    aucun conflit ne reste."""
+    """Routing with congestion negotiated (PathFinder) : to each iteration, all
+    nets sont re-routed, the cellules already occupées by a other net
+    coûtent `penalty * (1 + it)` of more ; the cellules in conflit voient leur
+    cost d'historique increased and nets concerned sont rip-up and re-routed.
+    `deadline` (time.time()) : stop between deux nets au-beyond. Returns True if
+    no conflit not remains."""
     nets = [n for n in nets if state.data["routing"]["nets"].get(n) is not None or True]
     history = []
     for it in range(max_iter):
@@ -610,7 +610,7 @@ def pathfinder_route_all(state, nets, grid_mm=0.5, max_iter=12, penalty=3.0,
 
 
 def _conflict_nets(state, grid_mm):
-    """Nets impliqués dans au moins une cellule de conflit (occupation partagée)."""
+    """Nets impliqués in au less a cellule of conflit (occupation partagée)."""
     from collections import defaultdict
     from .drc import ipc_rules, layer_index
     board = state.data["board"]
@@ -646,11 +646,11 @@ def _conflict_nets(state, grid_mm):
 
 def pathfinder_rescue(state, nets, grid_mm=None, max_iter=4, time_budget_ms=250,
                      rounds=2, max_total_ms=60000):
-    """Passe de secours pour nets en échec : congestion négociée (soft) sur ces nets,
-    puis rip-up des AUTRES nets impliqués dans un conflit -> re-routage dur, et
-    re-routage dur des nets de secours. Budgets stricts : `time_budget_ms` réel
-    par appel A*, `max_iter` capé, et deadline global `max_total_ms` — au-delà,
-    les nets restants sont rendus tels quels (rapportés, pas retentés)."""
+    """Passe of secours for nets in FAILURE : congestion negotiated (soft) on ces nets,
+    then rip-up of OTHERS nets impliqués in a conflit -> re-routing dur, and
+    re-routing dur nets of secours. Budgets stricts : `time_budget_ms` real
+    by call A*, `max_iter` capped, and deadline global `max_total_ms` — au-beyond,
+    nets restants sont rendus tels quels (reported, not retentés)."""
     if grid_mm is None:
         grid_mm = board_grid_mm(state.data["board"])
     from .drc import run_drc
@@ -674,12 +674,12 @@ def pathfinder_rescue(state, nets, grid_mm=None, max_iter=4, time_budget_ms=250,
                 break
             connect_net(state, net, grid_mm=grid_mm, max_attempts=4,
                         time_budget_ms=time_budget_ms)
-        # re-tente les nets de secours en dur après libération d'espace (un seul
-        # run_drc global, pas un par net)
+        # re-tente nets of secours in dur after libération d'space (a seul
+        # run_drc global, not a by net)
         failing_now = {v.net for v in run_drc(state) if v.rule == "net_connectivity"
                        and v.severity == "error"}
         nets = [n for n in nets if n in failing_now]
-    # dernier essai dur sur ceux qui restent (budget court, deadline global)
+    # dernier essai dur on the ones which remain (budget court, deadline global)
     for net in nets:
         if _time.time() > deadline:
             break
@@ -689,15 +689,15 @@ def pathfinder_rescue(state, nets, grid_mm=None, max_iter=4, time_budget_ms=250,
 
 
 def route_diff_pair(state, name, grid_mm=0.1):
-    """Route une paire différentielle déclarée via `diff_pair(name, P, M)` :
-    route P puis M (les pistes de P servent d'obstacles à M), puis
-    length-matche le plus court avec un trombone. Retourne True si les
-    deux nets sont fully connectés."""
+    """Route a pair differential declared via `diff_pair(name, P, M)` :
+    route P then M (the traces of P servent d'obstacles to M), then
+    length-matche the shortest with a trombone. Returns True if the
+    deux nets sont fully connected."""
     from .drc import net_length_mm
     rule = next((r for r in state.data["rules"]["custom_rules"]
                  if r.get("kind") == "diff_pair" and r.get("name") == name), None)
     if rule is None:
-        raise ValueError(f"paire différentielle inconnue: {name!r}")
+        raise ValueError(f"pair differential inconnue: {name!r}")
     net_p, net_m = rule["nets"]
     ok_p = connect_net(state, net_p, grid_mm=grid_mm)
     ok_m = connect_net(state, net_m, grid_mm=grid_mm)
@@ -709,9 +709,9 @@ def route_diff_pair(state, name, grid_mm=0.1):
 
 
 def length_match_groups(state):
-    """Length-matche tous les groupes de longueur : le net le plus court de
-    chaque groupe recoit un trombone pour rattraper le plus long (si l'ecart
-    depasse la tolerance du groupe). Journalisé. Retourne {groupe: skew_final}."""
+    """Length-matche all the groups of length : the net the shortest of
+    each group recoit a trombone for rattraper the longest (if l'ecart
+    depasse the tolerance of group). Logged. Returns {group: skew_final}."""
     from .drc import net_length_mm
     out = {}
     for group in state.data["rules"].get("length_groups", []):
@@ -730,8 +730,8 @@ def length_match_groups(state):
 
 
 def add_trombone(state, net, extra_mm, amplitude_mm=1.0):
-    """Allonge un net d'environ `extra_mm` par un zigzag (trombone) inséré
-    au milieu de son plus long segment. Journalisé (undoable)."""
+    """Allonge a net d'about `extra_mm` by a zigzag (trombone) inséré
+    in the middle of its more long segment. Logged (undoable)."""
     entry = state.data["routing"]["nets"].get(net)
     if entry is None or not entry.get("segments"):
         return None
@@ -749,9 +749,9 @@ def add_trombone(state, net, extra_mm, amplitude_mm=1.0):
     n = max(2, int(math.ceil(extra_mm / (2 * amplitude_mm))))
     half = length / (2 * n)
 
-    # amplitude max autorisée : le zigzag ne doit pas sortir du contour de
-    # carte (marge = demi-largeur de piste) ; si la place manque, on augmente
-    # le nombre de dents (amplitude plus faible) plutôt que de déborder
+    # amplitude max allowed : the zigzag not doit not sortir of outline of
+    # board (marge = half-width of trace) ; if the place manque, on augmente
+    # the number of dents (amplitude more faible) rather that of déborder
     from .geometry import outline_polygon, signed_dist_point_polygon
     board = state.data["board"]
     poly = outline_polygon(board) if board.get("outline") else None
@@ -801,9 +801,9 @@ def add_trombone(state, net, extra_mm, amplitude_mm=1.0):
 
 
 def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
-    """Route une liste de nets en UNE SEULE passe Rust (la boucle tourne côté Rust,
-    `progress_cb(done, total, name)` est appelé ~1 fois/s pour une barre de progression).
-    Retourne {net: bool}."""
+    """Route a list of nets in A SEULE passe Rust (the boucle tourne Side Rust,
+    `progress_cb(done, total, name)` is called ~1 times/s for a barre of progression).
+    Returns {net: bool}."""
     from .router_rust import rust_route_all, HAS_RUST
     from .drc import class_rules, ipc_rules, _pad_positions
     if grid_mm is None:
@@ -815,8 +815,8 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
     jobs = []
 
     def _escape_pt(net, pad, max_d=1.0):
-        """Point de départ effectif : la via d'escape posée à côté du pad si
-        elle existe (routage via->via, comme KiCad), sinon le pad lui-même."""
+        """Point of start effectif : the via d'escape placed to Side of pad if
+        elle existe (routing via->via, like KiCad), otherwise the pad lui-same."""
         entry = state.data["routing"]["nets"].get(net) or {}
         for v in entry.get("vias", []):
             if math.hypot(v["x"] - pad["x"], v["y"] - pad["y"]) <= max_d:
@@ -830,7 +830,7 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
         if len(pads) < 2:
             continue
         if len(set(_pad_components(state, net, pads))) == 1:
-            continue  # déjà fully connecté (ex. retouche manuelle) : on ne reroute pas
+            continue  # already fully connected (ex. retouche manuelle) : on not reroute not
         a = pads[0]
         ax, ay = _escape_pt(net, a)
         pairs = []
@@ -853,8 +853,8 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
         ROUTE_STATS["per_net_exp"][net] = r.get("expansions", 0)
         if not r["ok"]:
             ROUTE_STATS["failures"] += 1
-            ROUTE_STATS["failed_nets"].append((net, "impossible : aucun chemin A* trouvé (obstacles)"))
-        # largeur 2N+1 x grille + application des résultats
+            ROUTE_STATS["failed_nets"].append((net, "impossible : no path A* found (obstacles)"))
+        # width 2N+1 x grille + application of results
         from .geometry import board_grid_mm as _bgm
         import math as _m
         _g = _bgm(state.data["board"])
@@ -863,8 +863,8 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
         from .geometry import snap_width_2n1
         from .drc import has_impedance_rule
         if not has_impedance_rule(state, net):
-            w = snap_width_2n1(w, _g, w)  # jamais sous la largeur demandée du net
-        # sinon : largeur imposée par Z0 (impédance contrôlée), PAS de snap grille
+            w = snap_width_2n1(w, _g, w)  # never under the width requested of net
+        # otherwise : width imposed by Z0 (impedance checked), NOT of snap grille
         for seg in r.get("segments", []):
             seg = dict(seg)
             seg["width_mm"] = w
