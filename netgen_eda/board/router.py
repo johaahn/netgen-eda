@@ -214,6 +214,34 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                                             "pad_mm": via_pad})
     boxes = [list(_bbox(e)) for e in placed.values()]
     margin = via_pad / 2 + clearance
+    # pré-filtre géométrique gratuit : pads et vias des AUTRES nets (évite un A*
+    # par candidat) — la via doit être à plus de via_pad/2+clearance de tout
+    other_pads = [(p["x"], p["y"], p.get("size_mm", 1.0) / 2, p["net"])
+                  for ref, e in placed.items() for p in _pad_positions(ref, e)]
+    other_vias = [(v["x"], v["y"], float(v.get("pad_mm", via_pad)) / 2, v.get("net"))
+                  for nm, e in state.data["routing"]["nets"].items()
+                  for v in e.get("vias", [])]
+
+    def _free(vx, vy, net):
+        """Test géométrique seul (pas d'A*) : hors empreintes et loin des
+        pads/vias des autres nets."""
+        if any(b[0] - margin <= vx <= b[2] + margin and
+               b[1] - margin <= vy <= b[3] + margin for b in boxes):
+            return False
+        need = via_pad / 2 + clearance
+        for (px, py, pr, pn) in other_pads:
+            if pn == net:
+                continue
+            if abs(px - vx) < need + pr + 0.01 and abs(py - vy) < need + pr + 0.01 \
+               and math.hypot(px - vx, py - vy) < need + pr:
+                return False
+        for (px, py, pr, pn) in other_vias:
+            if pn == net:
+                continue
+            if math.hypot(px - vx, py - vy) < need + pr:
+                return False
+        return True
+
     made = 0
     for ref, entry in placed.items():
         if _time.time() > deadline:
@@ -241,13 +269,14 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
             n = math.hypot(dx, dy) or 1.0
             ux, uy = dx / n, dy / n
             d = max(pitch, 0.3)
-            while d <= max_dist_mm:
+            tries = 0
+            while d <= max_dist_mm and tries < 6:
                 vx = round((pad["x"] + ux * d) / grid_mm) * grid_mm
                 vy = round((pad["y"] + uy * d) / grid_mm) * grid_mm
-                if any(b[0] - margin <= vx <= b[2] + margin and
-                       b[1] - margin <= vy <= b[3] + margin for b in boxes):
-                    d += grid_mm
-                    continue  # encore dans un footprint
+                d += grid_mm
+                if not _free(vx, vy, net):
+                    continue  # candidat écarté sans A*
+                tries += 1
                 r = astar_route(state, (pad["x"], pad["y"]), (vx, vy), net=net,
                                 layer=pad["layer"], goal_layer=pad["layer"], grid_mm=grid_mm,
                                 allow_via=False, soft=False, penalty=3.0, history=None,
