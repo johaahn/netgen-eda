@@ -90,7 +90,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
         for pad in _pad_positions(ref, entry):
             nid = _nid_all.setdefault(pad["net"], len(_nid_all) + 2)
             mask = (1 << nl) - 1 if pad.get("drill_mm") else (1 << pl)
-            pad_layers.append([pad["x"], pad["y"], pad["size_mm"] / 2, nid, mask])
+            pad_layers.append([pad["x"], pad["y"], pad.get("w_mm", pad["size_mm"]), pad.get("h_mm", pad["size_mm"]), nid, mask])
     layer_boxes = []
     for pname, plane in state.data.get("planes", {}).items():
         if net is not None and plane["net"] == net:
@@ -143,6 +143,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
         prefill_grid(state, grid_mm=grid_mm)  # re-préremplit si la grille de routage diffère
     payload = {
         "board_uid": uid,
+        "grid_key": f'{uid}:{state.data.get("_grid_ver", 0)}',
         "width": board["width_mm"], "height": board["height_mm"],
         "grid": grid_mm, "clearance": clearance,
         "boxes": boxes, "layer_boxes": layer_boxes, "segs": segs, "unblock_boxes": unblock_boxes,
@@ -196,7 +197,10 @@ def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None,
     _g = board_grid_mm(state.data["board"])
     import math as _m
     from .geometry import snap_width_2n1
-    width = snap_width_2n1(width, _g, width)  # 2N+1 cellules, point au centre, jamais sous la largeur demandée
+    from .drc import has_impedance_rule
+    if net is None or not has_impedance_rule(state, net):
+        width = snap_width_2n1(width, _g, width)  # 2N+1 cellules, point au centre, jamais sous la largeur demandée
+    # sinon : largeur imposée par Z0 (impédance contrôlée), PAS de snap grille
     for seg in data["segments"]:
         seg["width_mm"] = width
     for via in data["vias"]:

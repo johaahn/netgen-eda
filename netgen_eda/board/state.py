@@ -526,6 +526,14 @@ class BoardState:
         return self.preplace(ref, px, py,
                              rot=rot, layer=layer, footprint=footprint, on_edge=True)
 
+    def _invalidate_grid(self):
+        """Invalide la grille d'occupation mise en cache (Rust) : tout changement
+        de placement (place/move/rotate/unplace) doit re-pré-remplir la grille,
+        sinon les pads du nouveau composant ne sont pas des obstacles."""
+        self.data["_grid_ver"] = int(self.data.get("_grid_ver", 0)) + 1
+        self.data["_grid_uid"] = None
+        self.data["_occupancy_grid"] = None
+
     def place(self, ref, x, y, rot=0, layer="top", footprint=None, locked=False,
               on_edge=False):
         placement = self.data["placement"]
@@ -559,6 +567,7 @@ class BoardState:
         elif old is not None and "footprint" in old:
             entry["footprint"] = old["footprint"]
         placement[ref] = entry
+        self._invalidate_grid()
         self._log(
             "place",
             "placement",
@@ -572,6 +581,7 @@ class BoardState:
         entry = self.data["placement"][ref]
         old = copy.deepcopy(entry)
         entry["x"], entry["y"] = x, y
+        self._invalidate_grid()
         self._log(
             "move",
             "placement",
@@ -587,6 +597,7 @@ class BoardState:
         entry["rot"] = rot
         if layer is not None:
             entry["layer"] = layer
+        self._invalidate_grid()
         self._log(
             "rotate",
             "placement",
@@ -601,6 +612,7 @@ class BoardState:
         if old is None:
             return None
         del placement[ref]
+        self._invalidate_grid()
         self._log(
             "unplace",
             "placement",
@@ -762,11 +774,8 @@ class BoardState:
                 # largeur auto calculee pour atteindre Z0 (microstrip, stackup de la carte)
                 from .impedance import stackup_of, width_for_impedance
                 st = stackup_of(self)
-                from .geometry import board_grid_mm, snap_width_2n1
-                from .drc import ipc_rules
                 _w = float(width_for_impedance(float(impedance), st["h_mm"], st["er"], st["t_mm"]))
-                opts["width_mm"] = snap_width_2n1(_w, board_grid_mm(self.data["board"]),
-                                                 ipc_rules(self.data["board"].get("ipc_class", "2"))["trace_width_mm"])
+                opts["width_mm"] = _w  # largeur imposée par Z0 : PAS de snap grille (2N+1)
         if length_group is not None:
             opts["length_group"] = length_group
         if plane is not None:

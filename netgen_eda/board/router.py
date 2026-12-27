@@ -861,7 +861,10 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
         entry = state.data["routing"]["nets"].get(net)
         w = (entry or {}).get("width_mm") or class_rules(state, net)["trace_width_mm"]
         from .geometry import snap_width_2n1
-        w = snap_width_2n1(w, _g, w)  # jamais sous la largeur demandée du net
+        from .drc import has_impedance_rule
+        if not has_impedance_rule(state, net):
+            w = snap_width_2n1(w, _g, w)  # jamais sous la largeur demandée du net
+        # sinon : largeur imposée par Z0 (impédance contrôlée), PAS de snap grille
         for seg in r.get("segments", []):
             seg = dict(seg)
             seg["width_mm"] = w
