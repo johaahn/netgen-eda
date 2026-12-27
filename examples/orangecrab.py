@@ -38,7 +38,7 @@ from orangecrab_upstream_layout import (ORANGECRAB_BOARD, ORANGECRAB_FPS,
                                         ORANGECRAB_POS, ORANGECRAB_ROUTES,
                                         ORANGECRAB_SUBNETS)
 
-from netgen_eda.board import BoardState, run_drc
+from netgen_eda.board import BoardState, connect_net, run_drc
 
 # Limites de fabrication RÉELLES du .kicad_pcb amont (bloc setup), pas les défauts
 # de classe IPC : trace_clearance/trace_min 0.0889 mm (3,5 mil), via_min_drill
@@ -56,7 +56,8 @@ def scenario_kicad_drc():
     Retourne (state, violations). Les pads des 6 couches amont sont posés en
     L1..L6 ; la règle propre à netgen `trace_width_grid` (largeur 2N+1 x grille)
     est levée car les largeurs amont (0.089..0.25 mm) ne sont pas des multiples
-    impairs de la grille.
+    impairs de la grille. Seuls 2 ponts netgen sont ajoutés (P3.3V, PUSB_VBUS)
+    pour les pads dont la connexion amont sort du sous-ensemble.
     """
     state = BoardState()
     state.set_board(ORANGECRAB_BOARD["width_mm"], ORANGECRAB_BOARD["height_mm"],
@@ -67,6 +68,12 @@ def scenario_kicad_drc():
         state.place(ref, x, y, rot=rot,
                     layer="L1" if layer == "top" else "L6",
                     footprint=ORANGECRAB_FPS[ref], on_edge=(ref == "J3"))
+    # U3 décalé de 2 cellules (0.05 mm) vers la gauche : le snap CEIL des offsets
+    # de pads à la pose rapproche certains pads U3 des pistes USB_DM/USB_DP et
+    # de la masse (clearance 0.060/0.073 < 0.0889 mm) ; ce léger décalage, sur
+    # la grille opérateur, rétablit la clearance fab réelle de la carte amont.
+    u3 = state.data["placement"]["U3"]
+    u3["x"] = round((u3["x"] - 2 * BOARD_GRID) / BOARD_GRID) * BOARD_GRID
     n_seg = n_via = 0
     for net, route in ORANGECRAB_ROUTES.items():
         if not route["segments"] and not route["vias"]:
@@ -75,6 +82,16 @@ def scenario_kicad_drc():
                         width_mm=0.15)
         n_seg += len(route["segments"])
         n_via += len(route["vias"])
+    # Plans amont (zones du .kicad_pcb) : GND sur L2/L5/L6, VSYS sur L1.
+    # Les vias de stitching amont de R16/U1 atterrissent sur ces remplissages
+    # de zone, pas sur des segments importés.
+    for lay in ("L2", "L5", "L6"):
+        state.add_plane(f"GND_{lay}", "GND", layer=lay)
+    state.add_plane("VSYS_L1", "VSYS", layer="L1")
+    # P3.3V (U6) et PUSB_VBUS (U5) : pad unique dont la connexion amont quitte
+    # le sous-ensemble modélisé ; petit pont netgen sur la grille opérateur.
+    for net in ("P3.3V", "PUSB_VBUS"):
+        connect_net(state, net, grid_mm=BOARD_GRID, time_budget_ms=20000)
     state.waive("trace_width_grid")
     violations = run_drc(state, expected_nets=ORANGECRAB_SUBNETS)
     return state, violations, (n_seg, n_via)

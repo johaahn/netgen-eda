@@ -1784,16 +1784,16 @@ class TestOrangeCrabE2E(unittest.TestCase):
         # placement propre : contour, recouvrements, keep-out, NPTH
         self.assertNotIn("board_outline", rules)
         self.assertNotIn("component_clearance", rules)
-        # connectivité : seuls 4 pads amont sont en cause, reliés upstream par des
-        # vias de stitching sans segment amont (pontés par des pads de composants
-        # hors sous-ensemble) — pas une erreur de notre import
-        conn = {v.net for v in errors if v.rule == "net_connectivity"}
-        self.assertEqual(conn, {"GND", "PUSB_VBUS", "VSYS", "P3.3V"})
+        # connectivité : résolue par les plans amont (GND L2/L5/L6, VSYS L1,
+        # vias de stitching) + 2 ponts netgen pour les pads P3.3V/PUSB_VBUS
+        # dont la connexion amont sort du sous-ensemble -> aucune erreur
+        self.assertNotIn("net_connectivity", rules)
         # limites fab réelles de la carte amont posées dans design_rules
         # (trace_min 0.0889, via 0.15/0.23) -> plus d'erreur de largeur/via
         self.assertNotIn("min_trace_width", rules)
         self.assertNotIn("min_via_drill", rules)
         self.assertNotIn("annular_ring", rules)
-        # seuls restent les artefacts connus : 4 vias de stitching amont sans
-        # segment (pontés hors sous-ensemble) + near-miss du snap ceil des pads
-        self.assertLessEqual(len([v for v in errors if v.rule == "net_clearance"]), 3)
+        # U3 décalé de 2 cellules (0.05 mm) à la pose : le near-miss du snap
+        # ceil des pads sur USB_DM/USB_DP/GND est corrigé -> 0 erreur DRC
+        self.assertNotIn("net_clearance", rules)
+        self.assertEqual(errors, [])
