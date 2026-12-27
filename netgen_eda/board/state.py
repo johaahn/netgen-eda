@@ -221,6 +221,10 @@ class BoardState:
                 "grid_mm": float(grid_mm) if grid_mm is not None else None,
             }
         )
+        if grid_mm is not None:
+            # grille posée explicitement par l'opérateur (ex. 0.025) : les règles
+            # 2N+1 (pad_size_grid, snap des tailles de pad à la pose) s'appliquent
+            self.data["board"]["grid_operator"] = float(grid_mm)
         if design_rules is not None:
             self.data["board"]["design_rules"] = {k: float(v) for k, v in design_rules.items()}
         if outline is not None:
@@ -543,6 +547,14 @@ class BoardState:
                 for k in ("x", "y"):
                     if k in pad:
                         pad[k] = snap_pad_offset_ceil(float(pad[k]), g)
+                # taille de pad = multiple IMPAIR 2N+1 de la grille (erreur de
+                # fabrication du footprint sinon) : snap au ceil+impair, jamais
+                # sous la taille déclarée — uniquement si la grille est posée
+                if self.data["board"].get("grid_operator") is not None:
+                    from .geometry import snap_width_2n1
+                    for k in ("size_mm", "w_mm", "h_mm"):
+                        if k in pad:
+                            pad[k] = snap_width_2n1(float(pad[k]), g, float(pad[k]))
             entry["footprint"] = footprint
         elif old is not None and "footprint" in old:
             entry["footprint"] = old["footprint"]

@@ -1778,9 +1778,9 @@ class TestOrangeCrabE2E(unittest.TestCase):
         # pads alignés sur la grille opérateur 0.025 mm (offsets snappés au CEIL
         # à la pose, rotations snappées 90 deg) -> pad_grid_alignment clean
         self.assertNotIn("pad_grid_alignment", rules)
-        # tailles de pad non impaires à 0.025 -> signalées en warning (peinture
-        # floor->ceil les rend impaires de toute façon)
-        self.assertIn("pad_size_grid", {v.rule for v in violations if v.severity == "warning"})
+        # tailles de pad snappées au ceil+impair à la pose (grille explicite) :
+        # aucune erreur pad_size_grid (2N+1 x grille garanti par construction)
+        self.assertNotIn("pad_size_grid", rules)
         # placement propre : contour, recouvrements, keep-out, NPTH
         self.assertNotIn("board_outline", rules)
         self.assertNotIn("component_clearance", rules)

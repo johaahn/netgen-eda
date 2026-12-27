@@ -1140,7 +1140,7 @@ def _check_routing_python(state, violations):
     # DRC géométrique (pas de near-miss < clearance dû à l'arrondi du halo).
     # Ne s'applique que si une grille a été EXPLICITEMENT posée (board.grid_mm),
     # pas à la valeur par défaut 0.05 mm (placeholder avant dérivation PGCD).
-    grid_x = board.get("grid_mm")
+    grid_x = board.get("grid_operator")
     if grid_x:
         grid = float(grid_x)
         for ref in sorted(placement):
@@ -1157,7 +1157,7 @@ def _check_routing_python(state, violations):
                         violations.append(
                             Violation(
                                 type="grid_alignment",
-                                severity="warning",  # pad peint floor->ceil = 2N+1 par construction
+                                severity="error",  # no-go : taille de pad = 2N+1 x grille
                                 message=(f"pad de {ref} : taille {float(d):.4f} mm doit être "
                                          f"2N+1 x grille ({grid} mm)"),
                                 rule="pad_size_grid",
@@ -1488,7 +1488,7 @@ def _routing_payload(state):
     return {
         "board": {"w": float(board["width_mm"]), "h": float(board["height_mm"]),
                   "grid": board_grid_mm(board), "thickness": float(board.get("thickness_mm", 1.6)),
-                  "grid_explicit": board.get("grid_mm"),
+                  "grid_explicit": board.get("grid_operator"),
                   "outline": board.get("outline"), "n_layers": nl,
                   "stackup_h": (board.get("stackup") or {}).get("h_mm"),
                   "thickness_t": float(board.get("stackup", {}).get("t_mm", 0.035))},

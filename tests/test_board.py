@@ -2458,3 +2458,23 @@ class TestGoldenGrid25um(unittest.TestCase):
         # DRC : pad bien sur la grille (pas de pad_grid_alignment)
         state.place("R2", 30, 10, footprint=dict(fp))
         self.assertEqual([v for v in run_drc(state) if v.rule == "pad_grid_alignment"], [])
+
+    def test_place_snaps_pad_size_to_odd_when_operator_grid(self):
+        from netgen_eda.board import BoardState, run_drc
+        # grille posée explicitement (opérateur) -> tailles de pad snappées ceil+impair
+        state = BoardState()
+        state.set_board(40, 20, layers=2, ipc_class="2", grid_mm=0.025)
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": "SIG", "x": 0.635, "y": 0, "size_mm": 0.3},
+            {"net": "SIG", "x": 2.0, "y": 0, "size_mm": 0.3}]}
+        state.place("R1", 5, 10, footprint=fp)
+        pad = state.data["placement"]["R1"]["footprint"]["pads"][0]
+        self.assertAlmostEqual(pad["x"], 0.650)          # offset ceil
+        self.assertAlmostEqual(pad["size_mm"], 0.325)    # ceil(0.3/0.025)=12 pair -> 13 = 2N+1
+        # aucune erreur pad_size_grid (empreinte conforme par construction)
+        self.assertEqual([v for v in run_drc(state) if v.rule == "pad_size_grid"], [])
+        # injection manuelle d'une taille paire -> erreur (erreur de fabrication)
+        state.data["placement"]["R1"]["footprint"]["pads"][0]["size_mm"] = 0.3
+        v = [x for x in run_drc(state) if x.rule == "pad_size_grid"]
+        self.assertEqual(len(v), 1)
+        self.assertEqual(v[0].severity, "error")
