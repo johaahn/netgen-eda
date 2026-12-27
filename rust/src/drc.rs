@@ -932,7 +932,7 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
                     let mut v = Viol::new("pad_size_grid", pad.net.clone(), pad.x, pad.y,
                         format!("pad de {} : taille {:.4} mm doit être 2N+1 x grille ({:.4} mm)", pad.ref_, d, grid_x));
                     v.ref_ = Some(pad.ref_.clone());
-                    v.severity = "warning".into(); // le pad peint floor->ceil est 2N+1 par construction
+                    // no-go : taille de pad = 2N+1 x grille (le pad peint floor->ceil est 2N+1 par construction)
                     out.push(v);
                     break;
                 }
