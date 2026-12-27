@@ -433,8 +433,9 @@ class BoardProject:
         Les paires différentielles déclarées (diff_pair) sont routées via
         route_diff_pair (P puis M + length matching), les autres nets
         individuellement. **Refuse de router si le placement a des erreurs**
-        (passe DRC de placement en garde-fou). Grille auto = min(clearance,
-        trace)/2 sauf `grid_mm` explicite (forçage)."""
+        (passe DRC de placement en garde-fou). Grille auto = PGCD(pitches pads,
+        clearance, trace) (règle d'or §0, plafonnée en cellules ; /2 si nécessaire,
+        ça reste un multiple) sauf `grid_mm` explicite (forçage)."""
         self.state.data.setdefault("rules", {})["fanout"] = fanout
         self.state.data["rules"]["pth_multilayer"] = pth_multilayer
         if grid_mm is None:

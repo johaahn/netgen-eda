@@ -23,7 +23,15 @@ Règles de travail pour toute conception de schéma avec cette librairie (spec :
 > **La grille de routage s'aligne sur le pas (pitch) minimum des pads des composants
 > de la carte : `grid_mm <= pitch_min / 2` (idéalement un diviseur commun de tous les
 > pas). Les rotations sont des multiples de 90° uniquement, donc les pads tombent
-> exactement sur la grille (vérifié par le check DRC `pad_grid_alignment`).**
+> exactement sur la grille (vérifié par le check DRC `pad_grid_alignment`).
+>
+> **FORMULE EN GROS : `grid = PGCD(pitches_pads, clearance_mm, trace_width_mm)`**
+> Diviseur commun de tout. La grille doit rendre **clearance et largeur de piste
+> entiers en pixels**, sinon le halo des pads est arrondi et la DRC géométrique
+> exacte (pad↔piste) trouve des near-miss < clearance. On ne divise par 2 que SI
+> NÉCESSAIRE (ça reste un multiple). Ex. usb_arm : PGCD(0.1524, 0.254) = 0.0254 mm
+> (clearance = 6 px, trace = 10 px). Plafond : si la grille calculée dépasse
+> ~64 M de cellules, on la double (multiple).**
 >
 > Conséquence : un composant dont le pas n'est pas un multiple de la grille commune
 > est **remplacé par un boîtier au pas compatible** (on ne réduit jamais les pads :

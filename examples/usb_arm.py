@@ -314,7 +314,7 @@ for _c, (_x, _y) in zip(_rest, _spots):
 ng.net_options(vbus, voltage_v=5.0)
 ng.net_options(v3v3, voltage_v=3.3)
 ng.net_options(gnd, voltage_v=0.0)
-ng.route_all(grid_mm=0.05)
+ng.route_all(grid_mm=0.0254)  # GRILLE = PGCD(clearance 0.1524, trace 0.254) = 0.0254 mm : clearance = 6 px, trace = 10 px
 violations = [v for v in ng.check() if v.severity == "error"]
 for v in violations[:10]:
     print("DRC:", v.rule, v.message[:100])
