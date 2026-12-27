@@ -1,6 +1,6 @@
 # Liste des tests
 
-Total: 210 tests
+Total: 211 tests
 
 ## tests.test_board.TestAgent
 - `test_apply_patch_places_and_logs`
@@ -327,6 +327,9 @@ Total: 210 tests
 
 ## tests.test_e2e.TestObjectResolutionE2E
 - `test_rules_accept_objects`
+
+## tests.test_e2e.TestPathfinderE2E
+- `test_pathfinder_multipass_crossing_nets`
 
 ## tests.test_e2e.TestPlacementGate
 - `test_route_all_refuse_si_placement_en_erreur`

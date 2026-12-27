@@ -1698,6 +1698,52 @@ class TestGerberStairSmoothingE2E(unittest.TestCase):
         self.assertEqual(fcu.count("G37*"), 4)
 
 
+class TestPathfinderE2E(unittest.TestCase):
+    """E2E : routage multi-passes PathFinder (route_all(use_pathfinder=True)) :
+    4 nets à appariement croisé sur carte étroite, congestion négociée en passes
+    -> tous les nets connectés, DRC net_clearance/net_connectivity clean."""
+
+    def test_pathfinder_multipass_crossing_nets(self):
+        import random
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from netgen_eda import new_schematic
+        from netgen_eda.board.project import BoardProject
+        from userlib.parts import Resistor0603_10k
+        N = 4
+        sch = new_schematic("x nets")
+        left, right, nets = [], [], []
+        for i in range(N):
+            L = Resistor0603_10k(value="10k")
+            R = Resistor0603_10k(value="10k")
+            d = sch.net("D%d" % i)
+            L.pin1 = d
+            R.pin1 = d
+            left.append(L)
+            right.append(R)
+            nets.append("D%d" % i)
+        p = BoardProject(sch, width_mm=50, height_mm=30, layers=2, grid_mm=0.5,
+                         auto_planes_from_schematic=False)
+        rng = random.Random(7)
+        ys = [6 + 6 * i for i in range(N)]
+        perm = list(range(N))
+        rng.shuffle(perm)  # croisement : D{i} relie gauche i a droite perm[i]
+        for i in range(N):
+            p.place(left[i].designator, 8, ys[i],
+                    footprint={"w_mm": 2, "h_mm": 2,
+                               "pads": [{"net": "D%d" % i, "x": 0, "y": 0, "size_mm": 1.0}]})
+            j = perm[i]
+            p.place(right[j].designator, 42, ys[j],
+                    footprint={"w_mm": 2, "h_mm": 2,
+                               "pads": [{"net": "D%d" % i, "x": 0, "y": 0, "size_mm": 1.0}]})
+        res = p.route_all(use_pathfinder=True, pathfinder_iter=12)
+        # tous les nets ont convergé (routés sans conflit)
+        for n in nets:
+            self.assertTrue(res.get(n), f"net {n} non routé: {res}")
+        errs = [v for v in p.check() if v.severity == "error"
+                and v.rule in ("net_clearance", "net_connectivity", "net_routed")]
+        self.assertEqual(errs, [], f"DRC: {errs}")
+
+
 class TestMaskSilkE2E(unittest.TestCase):
     """E2E : options langage masque/sérigraphie -> package fab vérifié."""
 
