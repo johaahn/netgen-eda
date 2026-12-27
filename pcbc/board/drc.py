@@ -428,6 +428,27 @@ def _segments_intersect(a, b):
     return False
 
 
+def _poly_distance(pa, pb):
+    """Distance between two polygons : 0 if they intersect/touch, otherwise the
+    min edge-to-edge distance."""
+    pa = [(float(x), float(y)) for x, y in pa]
+    pb = [(float(x), float(y)) for x, y in pb]
+    from .geometry import point_in_polygon
+    if any(point_in_polygon(x, y, pb) for x, y in pa) or \
+       any(point_in_polygon(x, y, pa) for x, y in pb):
+        return 0.0
+    best = None
+    na, nb = len(pa), len(pb)
+    for i in range(na):
+        a = (pa[i], pa[(i + 1) % na])
+        for j in range(nb):
+            b = (pb[j], pb[(j + 1) % nb])
+            d = _seg_seg_dist(a, b)
+            if best is None or d < best:
+                best = d
+    return best if best is not None else 0.0
+
+
 def _seg_seg_dist(a, b):
     if _segments_intersect(a, b):
         return 0.0

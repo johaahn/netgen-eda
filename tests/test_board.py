@@ -1638,8 +1638,11 @@ class TestHaloRefcount(unittest.TestCase):
         def halo_sum():
             return _json.loads(pcbc_rust.halo_info())["sum"]
 
+        from pcbc.board.router_rust import pcbc_rust as _pr
+        _pr.halo_clear()
         state = fresh_state()
-        sum0 = halo_sum()  # peut contenir des résidus d'autres tests (HALO global au process)
+        sum0 = halo_sum()
+        self.assertEqual(sum0, 0)
         # 8 segments du net A en etoile au centre (15,4), rayon 10 mm, 8 directions,
         # sur les 2 couches
         segs = []

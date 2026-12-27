@@ -776,13 +776,19 @@ fn halo_mark(payload: &str) -> PyResult<String> {
 }
 
 #[pyfunction]
+fn halo_clear() -> PyResult<String> {
+    *HALO.lock().unwrap() = None;
+    Ok("{}".to_string())
+}
+
+#[pyfunction]
 fn halo_info() -> PyResult<String> {
     let h = HALO.lock().unwrap();
     match h.as_ref() {
         Some((k, nx, ny, c, _, _)) => Ok(format!(
             "{{\"key\": \"{}\", \"nx\": {}, \"ny\": {}, \"cells\": {}, \"sum\": {}}}",
             k, nx, ny, c.len(), c.iter().map(|&x| x as u64).sum::<u64>())),
-        None => Ok("null".to_string()),
+        None => Ok("{\"key\": null, \"nx\": 0, \"ny\": 0, \"cells\": 0, \"sum\": 0}".to_string()),
     }
 }
 
@@ -830,6 +836,7 @@ fn pcbc_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(prefill_grid, m)?)?;
     m.add_function(wrap_pyfunction!(halo_mark, m)?)?;
     m.add_function(wrap_pyfunction!(halo_info, m)?)?;
+    m.add_function(wrap_pyfunction!(halo_clear, m)?)?;
     m.add_function(wrap_pyfunction!(grid_candidates, m)?)?;
     Ok(())
 }
