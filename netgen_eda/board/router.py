@@ -119,6 +119,14 @@ def _pad_components(state, net, pads):
     return [uf.find(f"p{k}") for k in range(len(pads))]
 
 
+
+def _astar_no_timeout(*a, **kw):
+    """astar_route sans lever RouteTimeout : un timeout rend None (échec simple)."""
+    try:
+        return astar_route(*a, **kw)
+    except RouteTimeout:
+        return None
+
 def _fanout_target_layers(state, net, pad_layer):
     """Couches candidates pour la via de fanout : ni la couche du pad, ni les
     plans servant d'autres nets. Couches médianes d'abord."""
@@ -163,7 +171,7 @@ def _fanout_route(state, a, b, net, grid_mm, soft, penalty, history,
                 tries += 1
                 if tries > max_tries:
                     return False
-                r1 = astar_route(state, (a["x"], a["y"]), (vx, vy), net=net,
+                r1 = _astar_no_timeout(state, (a["x"], a["y"]), (vx, vy), net=net,
                                  layer=a["layer"], goal_layer=order[t], grid_mm=grid_mm,
                                  allow_via=True, via_cost=8.0, soft=soft, penalty=penalty,
                                  history=history, max_expansions=max_expansions,
@@ -174,7 +182,7 @@ def _fanout_route(state, a, b, net, grid_mm, soft, penalty, history,
                     state.add_segment(net, seg)
                 for via in r1["vias"]:
                     state.add_via(net, via)
-                r2 = astar_route(state, (vx, vy), (b["x"], b["y"]), net=net,
+                r2 = _astar_no_timeout(state, (vx, vy), (b["x"], b["y"]), net=net,
                                  layer=order[t], goal_layer=b["layer"], grid_mm=grid_mm,
                                  allow_via=True, soft=soft, penalty=penalty, history=history,
                                  max_expansions=max_expansions, time_budget_ms=time_budget_ms,
@@ -447,7 +455,7 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
         for _dist, b in others:
             result = None
             for g in (grid_mm,):  # la grille ne change JAMAIS de taille
-                result = astar_route(state, (a["x"], a["y"]), (b["x"], b["y"]),
+                result = _astar_no_timeout(state, (a["x"], a["y"]), (b["x"], b["y"]),
                                     net=net, layer=a["layer"], goal_layer=b["layer"], grid_mm=g,
                                     soft=soft, penalty=penalty, history=history,
                                     max_expansions=max_expansions,
