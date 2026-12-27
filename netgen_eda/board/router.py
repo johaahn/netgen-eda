@@ -575,6 +575,16 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
     rules = ipc_rules(state.data["board"].get("ipc_class", "2"))
     net_ids = state.data.setdefault("_net_ids", {})
     jobs = []
+
+    def _escape_pt(net, pad, max_d=1.0):
+        """Point de départ effectif : la via d'escape posée à côté du pad si
+        elle existe (routage via->via, comme KiCad), sinon le pad lui-même."""
+        entry = state.data["routing"]["nets"].get(net) or {}
+        for v in entry.get("vias", []):
+            if math.hypot(v["x"] - pad["x"], v["y"] - pad["y"]) <= max_d:
+                return v["x"], v["y"]
+        return pad["x"], pad["y"]
+
     for net in nets:
         pads = [p for ref, e in state.data["placement"].items()
                 for p in _pad_positions(ref, e) if p["net"] == net]
@@ -584,7 +594,11 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
         if len(set(_pad_components(state, net, pads))) == 1:
             continue  # déjà fully connecté (ex. retouche manuelle) : on ne reroute pas
         a = pads[0]
-        pairs = [(a["x"], a["y"], p["x"], p["y"], a["layer"]) for p in pads[1:]]
+        ax, ay = _escape_pt(net, a)
+        pairs = []
+        for p in pads[1:]:
+            px, py = _escape_pt(net, p)
+            pairs.append((ax, ay, px, py, a["layer"]))
         nid = net_ids.setdefault(net, len(net_ids) + 2)
         jobs.append((net, nid, pairs))
     if not jobs:
