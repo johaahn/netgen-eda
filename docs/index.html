@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>pcbc — Python compiler for PCB design</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #0b3d2e; color: #e6ffec; }
+  main { max-width: 760px; margin: 4rem auto; padding: 0 1.5rem; }
+  img { width: 140px; }
+  code, pre { background: #08281e; border-radius: 6px; padding: .15rem .4rem; }
+  pre { padding: 1rem; overflow-x: auto; }
+  a { color: #7ee787; }
+  h1 { color: #ffd33d; }
+</style>
+</head>
+<body>
+<main>
+  <img src="../logo.svg" alt="pcbc logo"/>
+  <h1>pcbc</h1>
+  <p><strong>pcbc</strong> is a Python compiler for electronic designs: write a design in
+  Python (components, nets, board constraints), compile it, get a routed PCB with fab
+  exports — netlist, Gerber, IPC-2581, KiCad.</p>
+  <pre>design.py ──pcbc──▶ schematic ─▶ placement ─▶ routing ─▶ DRC ─▶ Gerber/IPC-2581/KiCad</pre>
+  <h2>Quickstart</h2>
+  <pre>pip install pcbc
+python -m pcbc design.py   # stage-by-stage report: @design / @placement / @routing</pre>
+  <h2>Links</h2>
+  <ul>
+    <li><a href="https://github.com/johaahn/netgen-eda">Repository &amp; README</a></li>
+    <li><a href="https://github.com/johaahn/netgen-eda/tree/main/examples">Examples</a></li>
+    <li><a href="https://pypi.org/project/pcbc/">PyPI package</a></li>
+  </ul>
+</main>
+</body>
+</html>
