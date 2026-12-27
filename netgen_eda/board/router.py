@@ -749,17 +749,41 @@ def add_trombone(state, net, extra_mm, amplitude_mm=1.0):
     n = max(2, int(math.ceil(extra_mm / (2 * amplitude_mm))))
     half = length / (2 * n)
 
-    def zigzag_length(a):
-        return 2 * math.hypot(half, a) + (2 * n - 2) * math.hypot(half, 2 * a)
+    # amplitude max autorisée : le zigzag ne doit pas sortir du contour de
+    # carte (marge = demi-largeur de piste) ; si la place manque, on augmente
+    # le nombre de dents (amplitude plus faible) plutôt que de déborder
+    from .geometry import outline_polygon, signed_dist_point_polygon
+    board = state.data["board"]
+    poly = outline_polygon(board) if board.get("outline") else None
+    w_half = float(seg.get("width_mm", 0.2)) / 2.0
+    if poly is not None:
+        steps = max(8, int(length / (2 * (board.get("grid_mm") or 0.05))))
+        room = min(signed_dist_point_polygon(ax + t * dx, ay + t * dy, poly)
+                   for t in (s / steps for s in range(steps + 1)))
+        a_max = max(0.0, room - w_half - 0.05)
+    else:
+        a_max = float("inf")
 
-    lo, hi = 0.0, length  # amplitude max plausible : un zigzag ne peut guere depasser la longueur du segment
-    for _ in range(60):
-        mid = (lo + hi) / 2
-        if zigzag_length(mid) < length + extra_mm:
-            lo = mid
-        else:
-            hi = mid
-    amplitude_mm = (lo + hi) / 2
+    def zigzag_length(a, n_teeth):
+        h = length / (2 * n_teeth)
+        return 2 * math.hypot(h, a) + (2 * n_teeth - 2) * math.hypot(h, 2 * a)
+
+    n_teeth = n
+    for _ in range(40):
+        lo, hi = 0.0, min(length, max(a_max, 1e-6))
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            if zigzag_length(mid, n_teeth) < length + extra_mm:
+                lo = mid
+            else:
+                hi = mid
+        amplitude_mm = (lo + hi) / 2
+        if (zigzag_length(amplitude_mm, n_teeth) >= length + extra_mm - 1e-6
+                and amplitude_mm <= a_max + 1e-9) or n_teeth >= 4096:
+            break
+        n_teeth = min(4096, n_teeth * 2)
+    n = n_teeth
+    half = length / (2 * n)
     pts = [(ax, ay)]
     for k in range(1, 2 * n):
         t = k / (2 * n)

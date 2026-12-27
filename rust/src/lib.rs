@@ -342,8 +342,14 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     let sidx = idx(sx, sy, p.start_layer as usize);
     wr!(s_g, gscore, sidx, 0.0);
     heap.push(Node { f: p.heuristic_weight * h(sx, sy), g: 0.0, x: sx, y: sy, l: p.start_layer });
-    // 4 directions uniquement : PAS de diagonale pour l'instant
-    let dirs: [(i64, i64, f64); 4] = [(1,0,1.0),(-1,0,1.0),(0,1,1.0),(0,-1,1.0)];
+    // 8 directions : les diagonales (coût √2) évitent l'escalier d'un segment
+    // par cellule de grille ; un diagonal est interdit si une des deux cases
+    // orthogonales adjacentes est bloquée (pas de coupe de coin, clearance OK)
+    let dirs: [(i64, i64, f64); 8] = [
+        (1,0,1.0),(-1,0,1.0),(0,1,1.0),(0,-1,1.0),
+        (1,1,std::f64::consts::SQRT_2),(-1,1,std::f64::consts::SQRT_2),
+        (1,-1,std::f64::consts::SQRT_2),(-1,-1,std::f64::consts::SQRT_2),
+    ];
     let mut expansions = 0usize;
     let t0 = std::time::Instant::now(); // deadline réel : time_budget_ms est un VRAI timeout
     let goal_node = loop {
@@ -360,8 +366,12 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
                 for &(dx, dy, cost) in &dirs {
                     let (jx, jy) = (n.x + dx, n.y + dy);
                     if jx < 0 || jy < 0 || jx >= nx || jy >= ny { continue; }
-                    let oj = rd_own!(idx(jx, jy, n.l as usize));
-                    if oj != 0 && oj != p.net_id && !(oj >= 1_000_000 && oj - 1_000_000 == p.net_id) { continue; } // case pleine d'un autre net (pad d'un autre net inclus)
+                    let blocked = |x: i64, y: i64| {
+                        let o = rd_own!(idx(x, y, n.l as usize));
+                        o != 0 && o != p.net_id && !(o >= 1_000_000 && o - 1_000_000 == p.net_id)
+                    };
+                    if blocked(jx, jy) { continue; } // case pleine d'un autre net (pad d'un autre net inclus)
+                    if dx != 0 && dy != 0 && (blocked(n.x + dx, n.y) || blocked(n.x, n.y + dy)) { continue; } // pas de coupe de coin
 
                     let k2 = idx(jx, jy, n.l as usize);
                     let ng = n.g + cost * p.grid * (1.0 + rd!(s_pen, pen, k2, 0.0));

@@ -800,6 +800,36 @@ class TestRouter(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertTrue(result["segments"])
 
+    def test_astar_diagonal_single_segment(self):
+        # 8 directions : une diagonale sur la grille produit UN segment,
+        # pas un escalier d'un segment par cellule
+        from netgen_eda.board import astar_route
+        state = self._board()
+        result = astar_route(state, (5.0, 5.0), (15.0, 15.0), net="IN", grid_mm=0.25)
+        self.assertIsNotNone(result)
+        self.assertEqual(len(result["segments"]), 1)
+        s = result["segments"][0]
+        self.assertAlmostEqual(s["from"][0], 5.0)
+        self.assertAlmostEqual(s["from"][1], 5.0)
+        self.assertAlmostEqual(s["to"][0], 15.0)
+        self.assertAlmostEqual(s["to"][1], 15.0)
+
+    def test_astar_diagonal_no_corner_cutting(self):
+        # mur vertical haut sur les 2 couches : aucune diagonale ne coupe le
+        # coin du mur en traversant x=10 dans la zone du mur (y>=6), le chemin
+        # passe dessous
+        from netgen_eda.board import astar_route
+        state = self._board()
+        for lay in ("top", "bottom"):
+            state.route_net(f"BLK_{lay}", segments=[{"from": [10, 8], "to": [10, 20], "layer": lay, "width_mm": 0.2}])
+        result = astar_route(state, (7.5, 10.5), (12.5, 9.5), net="IN", grid_mm=0.5)
+        self.assertIsNotNone(result)
+        for s in result["segments"]:
+            ax, ay = s["from"]; bx, by = s["to"]
+            if (ax - 10) * (bx - 10) < 0 and abs(ax - bx) > 1e-9 and abs(ay - by) > 1e-9:
+                y_cross = ay + (10 - ax) * (by - ay) / (bx - ax)
+                self.assertLess(y_cross, 6.0, f"diagonale coupant le coin du mur: {s}")
+
     def test_astar_detours_around_partial_wall(self):
         from netgen_eda.board import astar_route
         state = self._board()
