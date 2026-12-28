@@ -22,7 +22,7 @@ from .drc import (
 )
 from .render import render_svg, render_png, render_drawing_svg
 from .step_export import write_step
-from .router import add_trombone, astar_route, connect_net
+from .router import add_trombone, astar_route, connect_net, profile_failed_nets
 from .gerber_export import write_gerber
 from .ipc2581 import write_ipc2581
 from .footprint import Footprint, footprint

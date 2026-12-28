@@ -103,6 +103,16 @@ def main():
     render_png(state, os.path.join(OUT, "hackrf_drc.png"), scale=8.0, show_violations=True,
                highlight_nets=failed)
 
+    # --- profiling des nets non routés : pourquoi ils sont bloqués ---
+    from pcbc.board.router import profile_failed_nets
+    prof = profile_failed_nets(state, nets=[n for n in ng.expected_nets
+                                            if not nets.get(n, {}).get("segments")])
+    with open(os.path.join(OUT, "failed_nets_profile.json"), "w", encoding="utf-8") as f:
+        json.dump(prof, f, indent=1, ensure_ascii=False, default=str)
+    from collections import Counter
+    print("causes dominantes:", Counter(r["cause_dominante"] for r in prof).most_common(5),
+          flush=True)
+
     summary = {
         "components": n_comp, "nets": n_nets, "planes": n_planes,
         "nets_routed": len(routed), "failed_nets": failed,
