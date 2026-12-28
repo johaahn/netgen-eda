@@ -132,3 +132,30 @@ Before ALL evolution/feature of code, suivre imperatively :
    if a call bute on the 60 s, on investigue the SOURCE (obstacle, ordre of
    routing, escape manquant), not the budget. The runs longs vont in back-plan
    with output towards a file, and on not done that of lectures instantaneous then.
+
+## 5. Stratégie de routage apprise des cartes de référence (objectif : S3 à 100 %)
+
+S1 (référence routée à la main) et S2 (placement référence + routage auto)
+existent pour extraire la stratégie humaine ; à la fin seule S3 compte
+(placement + routage 100 % auto, sans référence). Règles extraites,
+génériques (aucun nom de carte/net/composant) :
+
+1. **Discipline de couches** : signaux uniquement sur les couches externes,
+   couches internes réservées aux plans ; les nets changent de couche par un
+   via au point de croisement, pas en zigzag.
+2. **Diagonales 45°** : sur un champ de pads, le couloir diagonal entre rangées
+   de pads est plus large (~p·√2/2) que le couloir droit — un routeur qui ne
+   fait que de l'orthogonal bloque là où l'humain passe en diagonale.
+3. **Couloir = p − pad_travers − 2·clearance − w** : si ≤ 0 à toute largeur
+   utile, AUCUNE piste droite ne tient entre les pads → via d'échappement
+   obligatoire par pad fine-pitch. La largeur de piste n'est PAS le levier
+   quand la clearance domine.
+4. **Ordre** : nets fine-pitch d'abord (carte encore ouverte), rails
+   d'alimentation ensuite, puis nets restants par HPWL croissant.
+5. **Stratégie globale, pas gloutonne** : un A* séquentiel qui route chaque
+   net contre les halos des précédents sature sur une carte dense 2 couches
+   signaux (« no path » alors qu'une solution globale existe). La référence
+   route à 100 % avec des passes de rip-up/reroute / congestion négociée
+   (PathFinder) — l'automate doit faire de même, pas augmenter le budget par net.
+6. **Mesure** : DRC = 0 erreur en sortie de routage ; sinon investiguer la
+   source (obstacle, ordre, escape manquant), pas le budget.

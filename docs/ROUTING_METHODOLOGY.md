@@ -63,6 +63,24 @@ From the routed state (segments, vias, planes, nets), compute:
 - After routing: DRC must be clean (0 errors); classify any residual error
   as tool-approximation (pad shape) vs. real, and fix the real ones.
 
+## 3b. Greedy vs negotiated routing (analysis recipe, generic)
+
+When comparing a human/reference route (S1) to the automatic one (S2) on the
+same placement, do not just count routed nets — compare WHAT each does:
+- layer distribution of segments (a reference often concentrates signals on
+  one outer layer + diagonals, not a balanced split);
+- share of 45° diagonals (pad fields are crossed diagonally, not orthogonally);
+- vias per net (escape vias near fine-pitch pads vs stitching vias on plane
+  nets — count them separately);
+- which nets got direct paths (critical nets routed while the board is open).
+
+Typical gap on a dense 2-signal-layer board: a sequential greedy A* routes
+each net against the halos of all previous ones and saturates after a
+fraction of the nets ("no path" even though a global solution exists). The
+reference route exists, so the failure is the STRATEGY, not the board. The
+fix is negotiated-congestion routing (PathFinder: rip-up/reroute iterations
+with history cost) rather than more per-net budget on the greedy pass.
+
 ## 4. Common residual failure modes
 
 | Symptom | Generic cause | Fix |
@@ -85,11 +103,18 @@ not admit a 0.025 mm cell if no cell fits fully inside it).
 Generic levers, in order:
 1. route fine-pitch nets FIRST (priority), while the board is still open —
    later nets' halos are what close the corridors;
-2. reduce the trace width under the fine-pitch field only (per-net width
-   option) — opens the corridor without refining the grid;
-3. refining the grid below ~p/10 explodes the cell count (memory) — avoid;
-   diagonal corridors between pad rows are wider (~p·√2/2 scale) and stay
-   usable at coarser grids.
+2. **Escape via fanout is mandatory when the corridor is negative.** If
+   `p − pad_across − 2·clearance − w ≤ 0` for every usable trace width w
+   (clearance usually dominates, so shrinking w cannot fix it), NO straight
+   trace fits between the pads: every fine-pitch pad must leave through an
+   escape via (or via-in-pad for PTH). Trace width is then NOT the lever —
+   do not waste budget narrowing traces under the field;
+3. refining the grid below ~p/10 explodes the cell count (memory/time) —
+   avoid; diagonal corridors between pad rows are wider (~p·√2/2 scale) and
+   stay usable at coarser grids.
+
+Rule of thumb: compute the corridor before choosing a lever; if it is
+negative, the fix is fanout + priority order, never width.
 
 Detect fine-pitch nets generically from the minimum pad-to-pad pitch of each
 component (no net/component names): pitch <= ~0.6 mm typically needs the
