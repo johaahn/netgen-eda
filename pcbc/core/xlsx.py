@@ -15,7 +15,7 @@ def write_xlsx(path, headers, rows):
     def sheet_xml():
         out = [
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
-            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/hand">',
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
             "<sheetData>",
         ]
         all_rows = [headers] + [list(r) for r in rows]
@@ -46,7 +46,7 @@ def write_xlsx(path, headers, rows):
     )
     workbook = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/hand" '
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
         '<sheets><sheet name="BOM" sheetId="1" r:id="rId1"/></sheets></workbook>'
     )
