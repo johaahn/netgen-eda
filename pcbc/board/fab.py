@@ -165,18 +165,21 @@ def _silkscreen_gerber(state, layer):
     return "\n".join(header + body + ["M02*", ""])
 
 
-def write_pnp_csv(state, path):
-    """File pick-and-place (centroid) CSV for the assembleuse."""
+def write_pnp_csv(state, path, schematic=None):
+    """File pick-and-place (centroid) CSV for the assembleuse.
+    `schematic` (ou `state.schematic`) fournit value/footprint/MPNs des composants."""
+    sch = schematic if schematic is not None else getattr(state, "schematic", None)
+    comps = list(getattr(sch, "components", None) or [])
     lines = ["Ref;Value;Footprint;X_mm;Y_mm;Rot;Side;MPNs"]
     for ref, entry in sorted(state.data["placement"].items()):
-        comp = getattr(getattr(state, "schematic", None), "components", None) or []
-        value, mpns = "", ""
-        for c in comp:
-            if getattr(c, "designator", None) == ref or c is getattr(state, "_comp_of", lambda r: None)(ref):
+        value, mpns, comp_fp = "", "", ""
+        for c in comps:
+            if getattr(c, "designator", None) == ref:
                 value = getattr(c, "value", "") or ""
                 mpns = ",".join(getattr(c, "mpns", []) or [])
+                comp_fp = getattr(c, "footprint", "") or ""
                 break
-        fp = (entry.get("footprint") or {}).get("name", "")
+        fp = (entry.get("footprint") or {}).get("name", "") or comp_fp
         side = "top" if entry.get("layer", "top") == "top" else "bottom"
         lines.append(f"{ref};{value};{fp};{entry['x']:.3f};{entry['y']:.3f};"
                      f"{entry.get('rot', 0):g};{side};{mpns}")
@@ -210,7 +213,7 @@ def fab_package(state, outdir, schematic=None):
             f.write(content)
         written.append(p)
     pnp = os.path.join(outdir, "pnp.csv")
-    write_pnp_csv(state, pnp)
+    write_pnp_csv(state, pnp, schematic=schematic)
     written.append(pnp)
     if schematic is not None:
         bom = os.path.join(outdir, "bom.csv")
