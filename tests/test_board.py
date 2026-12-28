@@ -2391,7 +2391,7 @@ class TestFabPackage(unittest.TestCase):
             for n in ("F.Cu.gbr", "B.Cu.gbr", "Edge.Cuts.gbr", "drill.drl",
                       "F.Paste.gbr", "B.Paste.gbr", "F.Mask.gbr", "B.Mask.gbr",
                       "F.SilkS.gbr", "B.SilkS.gbr", "pnp.csv", "board.xml",
-                      "board.kicad_pcb", "README.txt"):
+                      "board.kicad_pcb", "board.step", "drawing.svg", "README.txt"):
                 self.assertIn(n, names)
             paste = open(os.path.join(d, "F.Paste.gbr"), encoding="utf-8").read()
             self.assertEqual(paste.count("D03*"), 1)   # seul the pad SMD (not the THT)
@@ -2402,6 +2402,43 @@ class TestFabPackage(unittest.TestCase):
             pnp = open(os.path.join(d, "pnp.csv"), encoding="utf-8").read()
             self.assertIn("R1;", pnp)
             self.assertIn("top", pnp)
+
+    def test_fab_package_step_and_drawing(self):
+        from pcbc.board import fab_package
+        state = self._state()
+        with tempfile.TemporaryDirectory() as d:
+            fab_package(state, d)
+            step = open(os.path.join(d, "board.step"), encoding="utf-8").read()
+            self.assertIn("ISO-10303-21;", step)
+            self.assertIn("FILE_SCHEMA(('AUTOMOTIVE_DESIGN", step)
+            self.assertIn("MANIFOLD_SOLID_BREP('board'", step)      # solide carte
+            self.assertIn("MANIFOLD_SOLID_BREP('R1'", step)          # boîtier composant
+            self.assertIn("STYLED_ITEM", step)                       # couleurs façon KiCad
+            self.assertIn("COLOUR_RGB('board_green'", step)
+            self.assertEqual(step.count("CLOSED_SHELL"), 2)          # carte + R1
+            drawing = open(os.path.join(d, "drawing.svg"), encoding="utf-8").read()
+            self.assertIn("<svg", drawing)
+            self.assertIn("X = 40.00 mm", drawing)                    # cote X
+            self.assertIn("Y = 20.00 mm", drawing)                    # cote Y
+            self.assertIn("R1", drawing)
+
+    def test_step_export_holes(self):
+        from pcbc.board import write_step
+        state = self._state()  # R1 a un pad THT drill 1.0 + 1 via drill 0.3
+        state.add_npth(30, 15, shape={"type": "circle", "diameter_mm": 3.2})
+        with tempfile.TemporaryDirectory() as d:
+            p = write_step(state, os.path.join(d, "board.step"))
+            step = open(p, encoding="utf-8").read()
+            self.assertIn("MANIFOLD_SOLID_BREP('board'", step)
+            # 3 trous traversants -> 3 jeux de parois (FACE_BOUND) dans le solide carte
+            self.assertGreaterEqual(step.count("FACE_BOUND"), 3)
+
+    def test_drawing_svg_dimensions(self):
+        from pcbc.board import render_drawing_svg
+        state = self._state()
+        svg = render_drawing_svg(state, None)
+        self.assertIn("X = 40.00 mm", svg)
+        self.assertIn("Y = 20.00 mm", svg)
 
     def test_pnp_csv(self):
         from pcbc.board import write_pnp_csv

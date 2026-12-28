@@ -5,7 +5,9 @@ approvisionnement) :
   **F.Paste/B.Paste** (pads SMD only), **F.Mask/B.Mask** (ouvertures pads
   and vias), **F.SilkS/B.SilkS** (contours components + reference) ;
 - **pick-and-place** `pnp.csv` (ref, value, footprint, x, y, rot, side, mpns) ;
-- **BOM** `bom.csv` (from the schematic if provided) ;
+- **BOM** `bom.csv` (from the schematic if provided, colonne `datasheet`) ;
+- **STEP 3D** `board.step` (AP214 : carte extrudée + boîtiers composants, couleurs) ;
+- **dessin 2D coté** `drawing.svg` (vue de dessus, cotes X/Y) ;
 - IPC-2581 + .kicad_pcb + README.txt -> `fab_package(state, outdir, schematic)`.
 """
 
@@ -182,6 +184,8 @@ def fab_package(state, outdir, schematic=None):
     .kicad_pcb + pnp.csv + bom.csv + README.txt. Returns the list of files."""
     from .ipc2581 import write_ipc2581
     from .kicad_pcb import write_kicad_pcb
+    from .step_export import write_step
+    from .render import render_drawing_svg
     os.makedirs(outdir, exist_ok=True)
     written = write_gerber(state, outdir, check=False)
     extra = {
@@ -208,12 +212,17 @@ def fab_package(state, outdir, schematic=None):
     written.append(os.path.join(outdir, "board.xml"))
     write_kicad_pcb(state, os.path.join(outdir, "board.kicad_pcb"))
     written.append(os.path.join(outdir, "board.kicad_pcb"))
+    write_step(state, os.path.join(outdir, "board.step"))
+    written.append(os.path.join(outdir, "board.step"))
+    render_drawing_svg(state, os.path.join(outdir, "drawing.svg"))
+    written.append(os.path.join(outdir, "drawing.svg"))
     readme = os.path.join(outdir, "README.txt")
     with open(readme, "w", encoding="utf-8") as f:
         f.write("Package fabrication EMS (pcbc)\n"
                 "- Gerber: F.Cu/B.Cu/In*.Cu, Edge.Cuts, F.Mask/B.Mask, F.SilkS/B.SilkS, F.Paste/B.Paste\n"
                 "- drill.drl (Excellon, PTH + NPTH)\n"
                 "- board.xml (IPC-2581), board.kicad_pcb (KiCad 8)\n"
-                "- pnp.csv (pick-and-place), bom.csv (BOM)\n")
+                "- board.step (STEP AP214 3D, carte + composants), drawing.svg (vue de dessus cotée X/Y)\n"
+                "- pnp.csv (pick-and-place), bom.csv (BOM avec colonne datasheet)\n")
     written.append(readme)
     return written
