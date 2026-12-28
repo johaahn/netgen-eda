@@ -548,7 +548,9 @@ def _pad_positions(ref, entry):
         # un pad "circle" reste un cercle de diametre size_mm.
         if shape and shape != "circle":
             entry_pad["shape"] = shape
-            entry_pad["rot"] = rot  # la forme tourne avec le composant (OBB / capsule)
+            # rotation du pad : angle propre du pad s'il est stored (KiCad5 le
+            # stocke absolu), sinon rotation du composant
+            entry_pad["rot"] = float(pad.get("rot", rot)) % 360
             if "w_mm" in pad and "h_mm" in pad:
                 entry_pad["w_mm"] = float(pad["w_mm"])
                 entry_pad["h_mm"] = float(pad["h_mm"])
@@ -1550,7 +1552,7 @@ def _routing_payload(state):
             pads.append({"ref": ref, "net": pad["net"] or "", "x": pad["x"], "y": pad["y"],
                           "size": pad["size_mm"], "layer": layer_index(state, pad["layer"]),
                           "w": pad.get("w_mm"), "h": pad.get("h_mm"), "drill": pad.get("drill_mm"),
-                          "rot": float(entry.get("rot", 0)),
+                          "rot": float(pad.get("rot", entry.get("rot", 0))),
                           "oval": pad.get("shape") == "oval",
                           "shape": pad.get("shape")})
     return {

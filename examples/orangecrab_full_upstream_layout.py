@@ -1399,70 +1399,70 @@ ORANGE_FPS = {'U3': {'w_mm': 9.5, 'h_mm': 9.5, 'pads': [
             {'number': 'T18', 'x': 4.25, 'y': -3.25, 'net': 'SPI_CONFIG_MISO', 'w_mm': 0.23, 'h_mm': 0.23, 'size_mm': 0.23, 'shape': 'circle', 'type': 'smd'},
             {'number': 'U18', 'x': 4.25, 'y': -3.75, 'net': 'SPI_CONFIG_MOSI', 'w_mm': 0.23, 'h_mm': 0.23, 'size_mm': 0.23, 'shape': 'circle', 'type': 'smd'}
         ]}, 'R51': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/IO/A3', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'IO_A3', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/IO/A3', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'IO_A3', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'R50': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/IO/A2', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'IO_A2', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/IO/A2', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'IO_A2', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'R49': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/IO/A1', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'IO_A1', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/IO/A1', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'IO_A1', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'R48': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/IO/A0', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'IO_A0', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/IO/A0', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'IO_A0', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'R46': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ADC_CTRL0', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'ADC_SENSE_LO', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ADC_CTRL0', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'ADC_SENSE_LO', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'R45': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'ADC_SENSE_HI', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'ADC_SENSE_HI', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'R44': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(R44-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'ADC_SENSE_HI', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(R44-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'ADC_SENSE_HI', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'R43': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'SD0_DAT2', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'SD0_DAT2', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'R42': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'SD0_CMD', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'SD0_CMD', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'R41': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'SD0_DAT0', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'SD0_DAT0', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'R40': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'SD0_DAT1', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'SD0_DAT1', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'R39': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'FPGA_RESET', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'R38': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C18-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C18-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'R37': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
@@ -1474,125 +1474,125 @@ ORANGE_FPS = {'U3': {'w_mm': 9.5, 'h_mm': 9.5, 'pads': [
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'EN', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'VSYS', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'R35': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C10-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C10-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'R34': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C10-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C10-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'R33': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(R32-Pad2)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(R32-Pad2)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'R32': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'VBATT', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(R32-Pad2)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'VBATT', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(R32-Pad2)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'R31': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'SPI_CONFIG_SCK', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'SPI_CONFIG_SCK', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'R30': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'SPI_CONFIG_SS', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'R29': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'USB_D-', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': '/IO/_USB_D_N', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'USB_D-', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': '/IO/_USB_D_N', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'R28': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'SD0_CD', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'SD0_CD', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'R27': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'JTAG_TCK', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'JTAG_TCK', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'R26': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(R26-Pad2)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'R25': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'EN', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'VSYS', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'EN', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'VSYS', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'R24': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'LED_B', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(D1-Pad4)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'LED_B', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(D1-Pad4)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'R23': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'LED_G', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(D1-Pad3)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'LED_G', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(D1-Pad3)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'R22': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'LED_R', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(D1-Pad2)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'LED_R', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(D1-Pad2)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'R21': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/IO/_USB_D_P', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'USB_D+', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'R20': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'USB_D+', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'USB_PULLUP', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'USB_D+', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'USB_PULLUP', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'R18': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'EN', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'VSYS', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'R17': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C5-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C5-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'R16': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(J3-PadA5)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'R15': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C5-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C5-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'R14': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(J3-PadB5)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'R13': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C27-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'RAM_CK-', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C27-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'RAM_CK-', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'R12': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(R12-Pad2)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'R11': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(R11-Pad2)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(R11-Pad2)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'R10': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
@@ -1604,45 +1604,45 @@ ORANGE_FPS = {'U3': {'w_mm': 9.5, 'h_mm': 9.5, 'pads': [
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(R9-Pad2)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'R8': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(R8-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(D2-Pad2)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(R8-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(D2-Pad2)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'R7': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(R7-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(D2-Pad3)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(R7-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(D2-Pad3)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'R6': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/IO/A4', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'IO_A4', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/IO/A4', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'IO_A4', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'R5': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C27-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'RAM_CK+', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C27-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'RAM_CK+', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'R4': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'USER_BUTTON', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'USER_BUTTON', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'R3': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/IO/A5', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'IO_A5', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/IO/A5', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'IO_A5', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'R2': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'R1': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.36, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C76': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
@@ -1654,210 +1654,210 @@ ORANGE_FPS = {'U3': {'w_mm': 9.5, 'h_mm': 9.5, 'pads': [
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'C74': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'C71': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/IO/AREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'C70': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(C29-Pad2)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'Net-(C29-Pad2)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'C69': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'C68': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C67': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'C66': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'C65': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'C64': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C63': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C62': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'C61': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'C60': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C59': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'C58': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'C57': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'C56': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'C55': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P2.5V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P2.5V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C54': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'C53': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P2.5V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P2.5V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'C52': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C51': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P2.5V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P2.5V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'C50': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'C49': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P2.5V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P2.5V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'C48': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'C33': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C32': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'C31': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'C30': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C28': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ADC_SENSE_LO', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ADC_SENSE_LO', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'C27': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C27-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C27-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'C26': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'C25': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'C20': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C19': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C18': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C18-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'C10': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C10-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C10-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'C5': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C5-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'Net-(C5-Pad1)', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C4': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'C2': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'C1': {'w_mm': 1.65, 'h_mm': 1.0, 'pads': [
-            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '', 'x': -0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.325, 'y': -0.0, 'net': None, 'w_mm': 0.39, 'h_mm': 0.36, 'size_mm': 0.39, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.32, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 0.32, 'y': -0.0, 'net': 'GND', 'w_mm': 0.46, 'h_mm': 0.4, 'size_mm': 0.46, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'TP31': {'w_mm': 1.0, 'h_mm': 1.0, 'pads': [
             {'number': '1', 'x': 0.0, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.5, 'h_mm': 0.5, 'size_mm': 0.5, 'shape': 'circle', 'type': 'smd'}
         ]}, 'J5': {'w_mm': 7.6, 'h_mm': 6.5, 'pads': [
@@ -1866,116 +1866,116 @@ ORANGE_FPS = {'U3': {'w_mm': 9.5, 'h_mm': 9.5, 'pads': [
             {'number': '2', 'x': 1.0, 'y': -0.5, 'net': 'VBATT', 'w_mm': 0.8, 'h_mm': 3.8, 'size_mm': 3.8, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -1.0, 'y': -0.5, 'net': 'GND', 'w_mm': 0.8, 'h_mm': 3.8, 'size_mm': 3.8, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'U10': {'w_mm': 1.86, 'h_mm': 1.65, 'pads': [
-            {'number': '2', 'x': 0.0, 'y': -0.0, 'net': 'GND', 'w_mm': 0.58, 'h_mm': 0.58, 'size_mm': 0.58, 'shape': 'rect', 'type': 'smd'},
-            {'number': '', 'x': -0.43, 'y': -0.325, 'net': None, 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'type': 'smd'},
-            {'number': '', 'x': 0.43, 'y': -0.325, 'net': None, 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'type': 'smd'},
-            {'number': '', 'x': 0.43, 'y': 0.325, 'net': None, 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'type': 'smd'},
-            {'number': '', 'x': -0.43, 'y': 0.325, 'net': None, 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'type': 'smd'},
-            {'number': '2', 'x': -0.43, 'y': -0.325, 'net': 'GND', 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'type': 'smd'},
-            {'number': '3', 'x': 0.43, 'y': -0.325, 'net': 'EN', 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'type': 'smd'},
-            {'number': '4', 'x': 0.43, 'y': 0.325, 'net': 'P3.3V', 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'type': 'smd'},
-            {'number': '1', 'x': -0.43, 'y': 0.325, 'net': 'P2.5V', 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'type': 'smd'},
-            {'number': '', 'x': -0.43, 'y': -0.325, 'net': None, 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'type': 'smd'},
-            {'number': '', 'x': 0.43, 'y': -0.325, 'net': None, 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'type': 'smd'},
-            {'number': '', 'x': 0.43, 'y': 0.325, 'net': None, 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'type': 'smd'},
-            {'number': '', 'x': -0.43, 'y': 0.325, 'net': None, 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'type': 'smd'}
+            {'number': '2', 'x': 0.0, 'y': -0.0, 'net': 'GND', 'w_mm': 0.58, 'h_mm': 0.58, 'size_mm': 0.58, 'shape': 'rect', 'rot': 225.0, 'type': 'smd'},
+            {'number': '', 'x': -0.43, 'y': -0.325, 'net': None, 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.43, 'y': -0.325, 'net': None, 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.43, 'y': 0.325, 'net': None, 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': -0.43, 'y': 0.325, 'net': None, 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': -0.43, 'y': -0.325, 'net': 'GND', 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'rot': 180.0, 'type': 'smd'},
+            {'number': '3', 'x': 0.43, 'y': -0.325, 'net': 'EN', 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'rot': 180.0, 'type': 'smd'},
+            {'number': '4', 'x': 0.43, 'y': 0.325, 'net': 'P3.3V', 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.43, 'y': 0.325, 'net': 'P2.5V', 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': -0.43, 'y': -0.325, 'net': None, 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.43, 'y': -0.325, 'net': None, 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': 0.43, 'y': 0.325, 'net': None, 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'rot': 180.0, 'type': 'smd'},
+            {'number': '', 'x': -0.43, 'y': 0.325, 'net': None, 'w_mm': 0.148492, 'h_mm': 0.148492, 'size_mm': 0.1485, 'shape': 'custom', 'rot': 180.0, 'type': 'smd'}
         ]}, 'U4': {'w_mm': 7.4, 'h_mm': 13.0, 'pads': [
-            {'number': 'T9', 'x': 3.2, 'y': -6.0, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'T8', 'x': 2.4, 'y': -6.0, 'net': 'RAM_A8', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'T7', 'x': 1.6, 'y': -6.0, 'net': 'RAM_A14', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'T3', 'x': -1.6, 'y': -6.0, 'net': 'RAM_A13', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'T2', 'x': -2.4, 'y': -6.0, 'net': 'RAM_RESET#', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'T1', 'x': -3.2, 'y': -6.0, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'R9', 'x': 3.2, 'y': -5.2, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'R8', 'x': 2.4, 'y': -5.2, 'net': 'RAM_A6', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'R7', 'x': 1.6, 'y': -5.2, 'net': 'RAM_A11', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'R3', 'x': -1.6, 'y': -5.2, 'net': 'RAM_A9', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'R2', 'x': -2.4, 'y': -5.2, 'net': 'RAM_A7', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'R1', 'x': -3.2, 'y': -5.2, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'P9', 'x': 3.2, 'y': -4.4, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'P8', 'x': 2.4, 'y': -4.4, 'net': 'RAM_A4', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'P7', 'x': 1.6, 'y': -4.4, 'net': 'RAM_A1', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'P3', 'x': -1.6, 'y': -4.4, 'net': 'RAM_A2', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'P2', 'x': -2.4, 'y': -4.4, 'net': 'RAM_A5', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'P1', 'x': -3.2, 'y': -4.4, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'N9', 'x': 3.2, 'y': -3.6, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'N8', 'x': 2.4, 'y': -3.6, 'net': 'RAM_BA1', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'N7', 'x': 1.6, 'y': -3.6, 'net': 'RAM_A12', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'N3', 'x': -1.6, 'y': -3.6, 'net': 'RAM_A0', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'N2', 'x': -2.4, 'y': -3.6, 'net': 'RAM_A3', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'N1', 'x': -3.2, 'y': -3.6, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'M9', 'x': 3.2, 'y': -2.8, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'M8', 'x': 2.4, 'y': -2.8, 'net': 'ECP5_VREF', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'M7', 'x': 1.6, 'y': -2.8, 'net': 'RAM_A15', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'M3', 'x': -1.6, 'y': -2.8, 'net': 'RAM_BA2', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'M2', 'x': -2.4, 'y': -2.8, 'net': 'RAM_BA0', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'M1', 'x': -3.2, 'y': -2.8, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'L9', 'x': 3.2, 'y': -2.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'L8', 'x': 2.4, 'y': -2.0, 'net': '/DRAM/RAM_ZQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'L7', 'x': 1.6, 'y': -2.0, 'net': 'RAM_A10', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'L3', 'x': -1.6, 'y': -2.0, 'net': 'RAM_WE#', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'L2', 'x': -2.4, 'y': -2.0, 'net': 'RAM_CS#', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'L1', 'x': -3.2, 'y': -2.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'K9', 'x': 3.2, 'y': -1.2, 'net': 'RAM_CKE', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'K8', 'x': 2.4, 'y': -1.2, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'K7', 'x': 1.6, 'y': -1.2, 'net': 'RAM_CK-', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'K3', 'x': -1.6, 'y': -1.2, 'net': 'RAM_CAS#', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'K2', 'x': -2.4, 'y': -1.2, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'K1', 'x': -3.2, 'y': -1.2, 'net': 'RAM_ODT', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'J9', 'x': 3.2, 'y': -0.4, 'net': None, 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'J8', 'x': 2.4, 'y': -0.4, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'J7', 'x': 1.6, 'y': -0.4, 'net': 'RAM_CK+', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'J3', 'x': -1.6, 'y': -0.4, 'net': 'RAM_RAS#', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'J2', 'x': -2.4, 'y': -0.4, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'J1', 'x': -3.2, 'y': -0.4, 'net': None, 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'H9', 'x': 3.2, 'y': 0.4, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'H8', 'x': 2.4, 'y': 0.4, 'net': 'RAM_D5', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'H7', 'x': 1.6, 'y': 0.4, 'net': 'RAM_D7', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'H3', 'x': -1.6, 'y': 0.4, 'net': 'RAM_D4', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'H2', 'x': -2.4, 'y': 0.4, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'H1', 'x': -3.2, 'y': 0.4, 'net': 'ECP5_VREF', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'G9', 'x': 3.2, 'y': 1.2, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'G8', 'x': 2.4, 'y': 1.2, 'net': None, 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'G7', 'x': 1.6, 'y': 1.2, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'G3', 'x': -1.6, 'y': 1.2, 'net': 'RAM_UDQS-', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'G2', 'x': -2.4, 'y': 1.2, 'net': 'RAM_D6', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'G1', 'x': -3.2, 'y': 1.2, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'F9', 'x': 3.2, 'y': 2.0, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'F8', 'x': 2.4, 'y': 2.0, 'net': 'RAM_D3', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'F7', 'x': 1.6, 'y': 2.0, 'net': 'RAM_D1', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'F3', 'x': -1.6, 'y': 2.0, 'net': 'RAM_UDQS+', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'F2', 'x': -2.4, 'y': 2.0, 'net': 'RAM_D2', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'F1', 'x': -3.2, 'y': 2.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'E9', 'x': 3.2, 'y': 2.8, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'E8', 'x': 2.4, 'y': 2.8, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'E7', 'x': 1.6, 'y': 2.8, 'net': 'RAM_LDM', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'E3', 'x': -1.6, 'y': 2.8, 'net': 'RAM_D0', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'E2', 'x': -2.4, 'y': 2.8, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'E1', 'x': -3.2, 'y': 2.8, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'D9', 'x': 3.2, 'y': 3.6, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'D8', 'x': 2.4, 'y': 3.6, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'D7', 'x': 1.6, 'y': 3.6, 'net': 'RAM_D8', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'D3', 'x': -1.6, 'y': 3.6, 'net': 'RAM_UDM', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'D2', 'x': -2.4, 'y': 3.6, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'D1', 'x': -3.2, 'y': 3.6, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'C9', 'x': 3.2, 'y': 4.4, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'C8', 'x': 2.4, 'y': 4.4, 'net': 'RAM_D10', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'C7', 'x': 1.6, 'y': 4.4, 'net': 'RAM_LDQS+', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'C3', 'x': -1.6, 'y': 4.4, 'net': 'RAM_D9', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'C2', 'x': -2.4, 'y': 4.4, 'net': 'RAM_D11', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'C1', 'x': -3.2, 'y': 4.4, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'B9', 'x': 3.2, 'y': 5.2, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'B8', 'x': 2.4, 'y': 5.2, 'net': 'RAM_D14', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'B7', 'x': 1.6, 'y': 5.2, 'net': 'RAM_LDQS-', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'B3', 'x': -1.6, 'y': 5.2, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'B2', 'x': -2.4, 'y': 5.2, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'B1', 'x': -3.2, 'y': 5.2, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'A9', 'x': 3.2, 'y': 6.0, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'A8', 'x': 2.4, 'y': 6.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'A7', 'x': 1.6, 'y': 6.0, 'net': 'RAM_D12', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'A3', 'x': -1.6, 'y': 6.0, 'net': 'RAM_D15', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'A2', 'x': -2.4, 'y': 6.0, 'net': 'RAM_D13', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'},
-            {'number': 'A1', 'x': -3.2, 'y': 6.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'type': 'smd'}
+            {'number': 'T9', 'x': 3.2, 'y': -6.0, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'T8', 'x': 2.4, 'y': -6.0, 'net': 'RAM_A8', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'T7', 'x': 1.6, 'y': -6.0, 'net': 'RAM_A14', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'T3', 'x': -1.6, 'y': -6.0, 'net': 'RAM_A13', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'T2', 'x': -2.4, 'y': -6.0, 'net': 'RAM_RESET#', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'T1', 'x': -3.2, 'y': -6.0, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'R9', 'x': 3.2, 'y': -5.2, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'R8', 'x': 2.4, 'y': -5.2, 'net': 'RAM_A6', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'R7', 'x': 1.6, 'y': -5.2, 'net': 'RAM_A11', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'R3', 'x': -1.6, 'y': -5.2, 'net': 'RAM_A9', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'R2', 'x': -2.4, 'y': -5.2, 'net': 'RAM_A7', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'R1', 'x': -3.2, 'y': -5.2, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'P9', 'x': 3.2, 'y': -4.4, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'P8', 'x': 2.4, 'y': -4.4, 'net': 'RAM_A4', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'P7', 'x': 1.6, 'y': -4.4, 'net': 'RAM_A1', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'P3', 'x': -1.6, 'y': -4.4, 'net': 'RAM_A2', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'P2', 'x': -2.4, 'y': -4.4, 'net': 'RAM_A5', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'P1', 'x': -3.2, 'y': -4.4, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'N9', 'x': 3.2, 'y': -3.6, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'N8', 'x': 2.4, 'y': -3.6, 'net': 'RAM_BA1', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'N7', 'x': 1.6, 'y': -3.6, 'net': 'RAM_A12', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'N3', 'x': -1.6, 'y': -3.6, 'net': 'RAM_A0', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'N2', 'x': -2.4, 'y': -3.6, 'net': 'RAM_A3', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'N1', 'x': -3.2, 'y': -3.6, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'M9', 'x': 3.2, 'y': -2.8, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'M8', 'x': 2.4, 'y': -2.8, 'net': 'ECP5_VREF', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'M7', 'x': 1.6, 'y': -2.8, 'net': 'RAM_A15', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'M3', 'x': -1.6, 'y': -2.8, 'net': 'RAM_BA2', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'M2', 'x': -2.4, 'y': -2.8, 'net': 'RAM_BA0', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'M1', 'x': -3.2, 'y': -2.8, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'L9', 'x': 3.2, 'y': -2.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'L8', 'x': 2.4, 'y': -2.0, 'net': '/DRAM/RAM_ZQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'L7', 'x': 1.6, 'y': -2.0, 'net': 'RAM_A10', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'L3', 'x': -1.6, 'y': -2.0, 'net': 'RAM_WE#', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'L2', 'x': -2.4, 'y': -2.0, 'net': 'RAM_CS#', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'L1', 'x': -3.2, 'y': -2.0, 'net': None, 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'K9', 'x': 3.2, 'y': -1.2, 'net': 'RAM_CKE', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'K8', 'x': 2.4, 'y': -1.2, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'K7', 'x': 1.6, 'y': -1.2, 'net': 'RAM_CK-', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'K3', 'x': -1.6, 'y': -1.2, 'net': 'RAM_CAS#', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'K2', 'x': -2.4, 'y': -1.2, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'K1', 'x': -3.2, 'y': -1.2, 'net': 'RAM_ODT', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'J9', 'x': 3.2, 'y': -0.4, 'net': None, 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'J8', 'x': 2.4, 'y': -0.4, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'J7', 'x': 1.6, 'y': -0.4, 'net': 'RAM_CK+', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'J3', 'x': -1.6, 'y': -0.4, 'net': 'RAM_RAS#', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'J2', 'x': -2.4, 'y': -0.4, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'J1', 'x': -3.2, 'y': -0.4, 'net': None, 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'H9', 'x': 3.2, 'y': 0.4, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'H8', 'x': 2.4, 'y': 0.4, 'net': 'RAM_D5', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'H7', 'x': 1.6, 'y': 0.4, 'net': 'RAM_D7', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'H3', 'x': -1.6, 'y': 0.4, 'net': 'RAM_D4', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'H2', 'x': -2.4, 'y': 0.4, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'H1', 'x': -3.2, 'y': 0.4, 'net': 'ECP5_VREF', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'G9', 'x': 3.2, 'y': 1.2, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'G8', 'x': 2.4, 'y': 1.2, 'net': None, 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'G7', 'x': 1.6, 'y': 1.2, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'G3', 'x': -1.6, 'y': 1.2, 'net': 'RAM_UDQS-', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'G2', 'x': -2.4, 'y': 1.2, 'net': 'RAM_D6', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'G1', 'x': -3.2, 'y': 1.2, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'F9', 'x': 3.2, 'y': 2.0, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'F8', 'x': 2.4, 'y': 2.0, 'net': 'RAM_D3', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'F7', 'x': 1.6, 'y': 2.0, 'net': 'RAM_D1', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'F3', 'x': -1.6, 'y': 2.0, 'net': 'RAM_UDQS+', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'F2', 'x': -2.4, 'y': 2.0, 'net': 'RAM_D2', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'F1', 'x': -3.2, 'y': 2.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'E9', 'x': 3.2, 'y': 2.8, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'E8', 'x': 2.4, 'y': 2.8, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'E7', 'x': 1.6, 'y': 2.8, 'net': 'RAM_LDM', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'E3', 'x': -1.6, 'y': 2.8, 'net': 'RAM_D0', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'E2', 'x': -2.4, 'y': 2.8, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'E1', 'x': -3.2, 'y': 2.8, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'D9', 'x': 3.2, 'y': 3.6, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'D8', 'x': 2.4, 'y': 3.6, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'D7', 'x': 1.6, 'y': 3.6, 'net': 'RAM_D8', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'D3', 'x': -1.6, 'y': 3.6, 'net': 'RAM_UDM', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'D2', 'x': -2.4, 'y': 3.6, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'D1', 'x': -3.2, 'y': 3.6, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'C9', 'x': 3.2, 'y': 4.4, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'C8', 'x': 2.4, 'y': 4.4, 'net': 'RAM_D10', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'C7', 'x': 1.6, 'y': 4.4, 'net': 'RAM_LDQS+', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'C3', 'x': -1.6, 'y': 4.4, 'net': 'RAM_D9', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'C2', 'x': -2.4, 'y': 4.4, 'net': 'RAM_D11', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'C1', 'x': -3.2, 'y': 4.4, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'B9', 'x': 3.2, 'y': 5.2, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'B8', 'x': 2.4, 'y': 5.2, 'net': 'RAM_D14', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'B7', 'x': 1.6, 'y': 5.2, 'net': 'RAM_LDQS-', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'B3', 'x': -1.6, 'y': 5.2, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'B2', 'x': -2.4, 'y': 5.2, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'B1', 'x': -3.2, 'y': 5.2, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'A9', 'x': 3.2, 'y': 6.0, 'net': 'GND', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'A8', 'x': 2.4, 'y': 6.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'A7', 'x': 1.6, 'y': 6.0, 'net': 'RAM_D12', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'A3', 'x': -1.6, 'y': 6.0, 'net': 'RAM_D15', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'A2', 'x': -2.4, 'y': 6.0, 'net': 'RAM_D13', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'},
+            {'number': 'A1', 'x': -3.2, 'y': 6.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'circle', 'rot': 180.0, 'type': 'smd'}
         ]}, 'U6': {'w_mm': 6.725, 'h_mm': 4.81, 'pads': [
             {'number': '8', 'x': 2.8625, 'y': 1.905, 'net': 'P3.3V', 'w_mm': 0.775, 'h_mm': 0.5, 'size_mm': 0.775, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '7', 'x': 2.8625, 'y': 0.635, 'net': 'QSPI_D3', 'w_mm': 0.775, 'h_mm': 0.5, 'size_mm': 0.775, 'shape': 'roundrect', 'type': 'smd'},
@@ -1991,28 +1991,28 @@ ORANGE_FPS = {'U3': {'w_mm': 9.5, 'h_mm': 9.5, 'pads': [
             {'number': '', 'x': -0.85, 'y': 1.0, 'net': None, 'w_mm': 1.17, 'h_mm': 1.61, 'size_mm': 1.61, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '4', 'x': 0.0, 'y': -0.0, 'net': 'GND', 'w_mm': 3.1, 'h_mm': 4.0, 'size_mm': 4.0, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'J3': {'w_mm': 9.64, 'h_mm': 5.995, 'pads': [
-            {'number': 'B1', 'x': 3.25, 'y': 3.945, 'net': 'GND', 'w_mm': 0.6, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'A9', 'x': 2.45, 'y': 3.945, 'net': 'PUSB_VBUS', 'w_mm': 0.6, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'B9', 'x': -2.45, 'y': 3.945, 'net': 'PUSB_VBUS', 'w_mm': 0.6, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'B12', 'x': -3.25, 'y': 3.945, 'net': 'GND', 'w_mm': 0.6, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'A1', 'x': -3.25, 'y': 3.945, 'net': 'GND', 'w_mm': 0.6, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'A4', 'x': -2.45, 'y': 3.945, 'net': 'PUSB_VBUS', 'w_mm': 0.6, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'B4', 'x': 2.45, 'y': 3.945, 'net': 'PUSB_VBUS', 'w_mm': 0.6, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'A12', 'x': 3.25, 'y': 3.945, 'net': 'GND', 'w_mm': 0.6, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'B8', 'x': -1.75, 'y': 3.945, 'net': 'Net-(J3-PadB8)', 'w_mm': 0.3, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'A5', 'x': -1.25, 'y': 3.945, 'net': 'Net-(J3-PadA5)', 'w_mm': 0.3, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'B7', 'x': -0.75, 'y': 3.945, 'net': '/IO/_USB_D_N', 'w_mm': 0.3, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'A7', 'x': 0.25, 'y': 3.945, 'net': '/IO/_USB_D_N', 'w_mm': 0.3, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'B6', 'x': 0.75, 'y': 3.945, 'net': '/IO/_USB_D_P', 'w_mm': 0.3, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'A8', 'x': 1.25, 'y': 3.945, 'net': 'Net-(J3-PadA8)', 'w_mm': 0.3, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'B5', 'x': 1.75, 'y': 3.945, 'net': 'Net-(J3-PadB5)', 'w_mm': 0.3, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'A6', 'x': -0.25, 'y': 3.945, 'net': '/IO/_USB_D_P', 'w_mm': 0.3, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'S1', 'x': 4.32, 'y': 3.13, 'net': 'GND', 'w_mm': 1.0, 'h_mm': 1.9, 'drill_mm': 0.0, 'size_mm': 1.9, 'shape': 'oval', 'type': 'thru_hole'},
-            {'number': 'S1', 'x': -4.32, 'y': 3.13, 'net': 'GND', 'w_mm': 1.0, 'h_mm': 1.9, 'drill_mm': 0.0, 'size_mm': 1.9, 'shape': 'oval', 'type': 'thru_hole'},
-            {'number': '', 'x': -2.89, 'y': 2.6, 'net': None, 'w_mm': 0.65, 'h_mm': 0.65, 'drill_mm': 0.65, 'size_mm': 0.65, 'shape': 'circle', 'type': 'np_thru_hole'},
-            {'number': 'S1', 'x': -4.32, 'y': -1.05, 'net': 'GND', 'w_mm': 1.0, 'h_mm': 1.5, 'drill_mm': 0.0, 'size_mm': 1.5, 'shape': 'oval', 'type': 'thru_hole'},
-            {'number': '', 'x': 2.89, 'y': 2.6, 'net': None, 'w_mm': 0.65, 'h_mm': 0.65, 'drill_mm': 0.65, 'size_mm': 0.65, 'shape': 'circle', 'type': 'np_thru_hole'},
-            {'number': 'S1', 'x': 4.32, 'y': -1.05, 'net': 'GND', 'w_mm': 1.0, 'h_mm': 1.5, 'drill_mm': 0.0, 'size_mm': 1.5, 'shape': 'oval', 'type': 'thru_hole'}
+            {'number': 'B1', 'x': 3.25, 'y': 3.945, 'net': 'GND', 'w_mm': 0.6, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': 'A9', 'x': 2.45, 'y': 3.945, 'net': 'PUSB_VBUS', 'w_mm': 0.6, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': 'B9', 'x': -2.45, 'y': 3.945, 'net': 'PUSB_VBUS', 'w_mm': 0.6, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': 'B12', 'x': -3.25, 'y': 3.945, 'net': 'GND', 'w_mm': 0.6, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': 'A1', 'x': -3.25, 'y': 3.945, 'net': 'GND', 'w_mm': 0.6, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': 'A4', 'x': -2.45, 'y': 3.945, 'net': 'PUSB_VBUS', 'w_mm': 0.6, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': 'B4', 'x': 2.45, 'y': 3.945, 'net': 'PUSB_VBUS', 'w_mm': 0.6, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': 'A12', 'x': 3.25, 'y': 3.945, 'net': 'GND', 'w_mm': 0.6, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': 'B8', 'x': -1.75, 'y': 3.945, 'net': 'Net-(J3-PadB8)', 'w_mm': 0.3, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': 'A5', 'x': -1.25, 'y': 3.945, 'net': 'Net-(J3-PadA5)', 'w_mm': 0.3, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': 'B7', 'x': -0.75, 'y': 3.945, 'net': '/IO/_USB_D_N', 'w_mm': 0.3, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': 'A7', 'x': 0.25, 'y': 3.945, 'net': '/IO/_USB_D_N', 'w_mm': 0.3, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': 'B6', 'x': 0.75, 'y': 3.945, 'net': '/IO/_USB_D_P', 'w_mm': 0.3, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': 'A8', 'x': 1.25, 'y': 3.945, 'net': 'Net-(J3-PadA8)', 'w_mm': 0.3, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': 'B5', 'x': 1.75, 'y': 3.945, 'net': 'Net-(J3-PadB5)', 'w_mm': 0.3, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': 'A6', 'x': -0.25, 'y': 3.945, 'net': '/IO/_USB_D_P', 'w_mm': 0.3, 'h_mm': 1.25, 'size_mm': 1.25, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': 'S1', 'x': 4.32, 'y': 3.13, 'net': 'GND', 'w_mm': 1.0, 'h_mm': 1.9, 'drill_mm': 0.0, 'size_mm': 1.9, 'shape': 'oval', 'rot': 270.0, 'type': 'thru_hole'},
+            {'number': 'S1', 'x': -4.32, 'y': 3.13, 'net': 'GND', 'w_mm': 1.0, 'h_mm': 1.9, 'drill_mm': 0.0, 'size_mm': 1.9, 'shape': 'oval', 'rot': 270.0, 'type': 'thru_hole'},
+            {'number': '', 'x': -2.89, 'y': 2.6, 'net': None, 'w_mm': 0.65, 'h_mm': 0.65, 'drill_mm': 0.65, 'size_mm': 0.65, 'shape': 'circle', 'rot': 270.0, 'type': 'np_thru_hole'},
+            {'number': 'S1', 'x': -4.32, 'y': -1.05, 'net': 'GND', 'w_mm': 1.0, 'h_mm': 1.5, 'drill_mm': 0.0, 'size_mm': 1.5, 'shape': 'oval', 'rot': 270.0, 'type': 'thru_hole'},
+            {'number': '', 'x': 2.89, 'y': 2.6, 'net': None, 'w_mm': 0.65, 'h_mm': 0.65, 'drill_mm': 0.65, 'size_mm': 0.65, 'shape': 'circle', 'rot': 270.0, 'type': 'np_thru_hole'},
+            {'number': 'S1', 'x': 4.32, 'y': -1.05, 'net': 'GND', 'w_mm': 1.0, 'h_mm': 1.5, 'drill_mm': 0.0, 'size_mm': 1.5, 'shape': 'oval', 'rot': 270.0, 'type': 'thru_hole'}
         ]}, 'G***': {'w_mm': 2.0, 'h_mm': 2.0, 'pads': []}, 'U5': {'w_mm': 3.925, 'h_mm': 3.925, 'pads': [
             {'number': '16', 'x': -0.75, 'y': 1.4625, 'net': 'Net-(R12-Pad2)', 'w_mm': 0.25, 'h_mm': 0.775, 'size_mm': 0.775, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '15', 'x': -0.25, 'y': 1.4625, 'net': 'Net-(R9-Pad2)', 'w_mm': 0.25, 'h_mm': 0.775, 'size_mm': 0.775, 'shape': 'roundrect', 'type': 'smd'},
@@ -2086,35 +2086,35 @@ ORANGE_FPS = {'U3': {'w_mm': 9.5, 'h_mm': 9.5, 'pads': [
             {'number': '11', 'x': 11.43, 'y': 0.7, 'net': 'IO_SCL', 'w_mm': 2.0, 'h_mm': 1.5, 'size_mm': 2.0, 'shape': 'rect', 'type': 'smd'},
             {'number': '12', 'x': 13.97, 'y': 0.7, 'net': 'IO_SDA', 'w_mm': 2.0, 'h_mm': 1.5, 'size_mm': 2.0, 'shape': 'rect', 'type': 'smd'}
         ]}, 'U9': {'w_mm': 4.59, 'h_mm': 6.59, 'pads': [
-            {'number': '1', 'x': -0.75, 'y': -2.795, 'net': 'Net-(R44-Pad1)', 'w_mm': 0.28, 'h_mm': 0.71, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '24', 'x': 0.75, 'y': -2.795, 'net': 'P3.3V', 'w_mm': 0.28, 'h_mm': 0.71, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '23', 'x': 1.795, 'y': -2.25, 'net': 'P3.3V', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '22', 'x': 1.795, 'y': -1.75, 'net': 'GND', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '21', 'x': 1.795, 'y': -1.25, 'net': 'GND', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '20', 'x': 1.795, 'y': -0.75, 'net': 'GND', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '19', 'x': 1.795, 'y': -0.25, 'net': 'P1.35V', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '18', 'x': 1.795, 'y': 0.25, 'net': 'P2.5V', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '17', 'x': 1.795, 'y': 0.75, 'net': 'P1.1V', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '16', 'x': 1.795, 'y': 1.25, 'net': 'Net-(R32-Pad2)', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '15', 'x': 1.795, 'y': 1.75, 'net': 'ADC_CTRL1', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '14', 'x': 1.795, 'y': 2.25, 'net': 'ADC_MUX2', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '13', 'x': 0.75, 'y': 2.795, 'net': 'ADC_MUX3', 'w_mm': 0.28, 'h_mm': 0.71, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '12', 'x': -0.75, 'y': 2.795, 'net': 'GND', 'w_mm': 0.28, 'h_mm': 0.71, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '11', 'x': -1.795, 'y': 2.25, 'net': 'ADC_MUX1', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '10', 'x': -1.795, 'y': 1.75, 'net': 'ADC_MUX0', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '9', 'x': -1.795, 'y': 1.25, 'net': 'GND', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '8', 'x': -1.795, 'y': 0.75, 'net': '/IO/A0', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '7', 'x': -1.795, 'y': 0.28, 'net': '/IO/A1', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '6', 'x': -1.795, 'y': -0.25, 'net': '/IO/A2', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '5', 'x': -1.795, 'y': -0.75, 'net': '/IO/A3', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '4', 'x': -1.795, 'y': -1.25, 'net': '/IO/A4', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '3', 'x': -1.795, 'y': -1.75, 'net': '/IO/A5', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '2', 'x': -1.795, 'y': -2.25, 'net': '/IO/AREF', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'type': 'smd'},
-            {'number': '', 'x': 0.56, 'y': 0.81, 'net': None, 'w_mm': 0.82, 'h_mm': 1.32, 'size_mm': 1.32, 'shape': 'rect', 'type': 'smd'},
-            {'number': '', 'x': 0.56, 'y': -0.81, 'net': None, 'w_mm': 0.82, 'h_mm': 1.32, 'size_mm': 1.32, 'shape': 'rect', 'type': 'smd'},
-            {'number': '', 'x': -0.56, 'y': 0.81, 'net': None, 'w_mm': 0.82, 'h_mm': 1.32, 'size_mm': 1.32, 'shape': 'rect', 'type': 'smd'},
-            {'number': '', 'x': -0.56, 'y': -0.81, 'net': None, 'w_mm': 0.82, 'h_mm': 1.32, 'size_mm': 1.32, 'shape': 'rect', 'type': 'smd'},
-            {'number': '12', 'x': 0.0, 'y': -0.0, 'net': 'GND', 'w_mm': 2.05, 'h_mm': 3.1, 'size_mm': 3.1, 'shape': 'rect', 'type': 'smd'}
+            {'number': '1', 'x': -0.75, 'y': -2.795, 'net': 'Net-(R44-Pad1)', 'w_mm': 0.28, 'h_mm': 0.71, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '24', 'x': 0.75, 'y': -2.795, 'net': 'P3.3V', 'w_mm': 0.28, 'h_mm': 0.71, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '23', 'x': 1.795, 'y': -2.25, 'net': 'P3.3V', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '22', 'x': 1.795, 'y': -1.75, 'net': 'GND', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '21', 'x': 1.795, 'y': -1.25, 'net': 'GND', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '20', 'x': 1.795, 'y': -0.75, 'net': 'GND', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '19', 'x': 1.795, 'y': -0.25, 'net': 'P1.35V', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '18', 'x': 1.795, 'y': 0.25, 'net': 'P2.5V', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '17', 'x': 1.795, 'y': 0.75, 'net': 'P1.1V', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '16', 'x': 1.795, 'y': 1.25, 'net': 'Net-(R32-Pad2)', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '15', 'x': 1.795, 'y': 1.75, 'net': 'ADC_CTRL1', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '14', 'x': 1.795, 'y': 2.25, 'net': 'ADC_MUX2', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '13', 'x': 0.75, 'y': 2.795, 'net': 'ADC_MUX3', 'w_mm': 0.28, 'h_mm': 0.71, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '12', 'x': -0.75, 'y': 2.795, 'net': 'GND', 'w_mm': 0.28, 'h_mm': 0.71, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '11', 'x': -1.795, 'y': 2.25, 'net': 'ADC_MUX1', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '10', 'x': -1.795, 'y': 1.75, 'net': 'ADC_MUX0', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '9', 'x': -1.795, 'y': 1.25, 'net': 'GND', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '8', 'x': -1.795, 'y': 0.75, 'net': '/IO/A0', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '7', 'x': -1.795, 'y': 0.28, 'net': '/IO/A1', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '6', 'x': -1.795, 'y': -0.25, 'net': '/IO/A2', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '5', 'x': -1.795, 'y': -0.75, 'net': '/IO/A3', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '4', 'x': -1.795, 'y': -1.25, 'net': '/IO/A4', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '3', 'x': -1.795, 'y': -1.75, 'net': '/IO/A5', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': -1.795, 'y': -2.25, 'net': '/IO/AREF', 'w_mm': 0.71, 'h_mm': 0.28, 'size_mm': 0.71, 'shape': 'custom', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.56, 'y': 0.81, 'net': None, 'w_mm': 0.82, 'h_mm': 1.32, 'size_mm': 1.32, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': 0.56, 'y': -0.81, 'net': None, 'w_mm': 0.82, 'h_mm': 1.32, 'size_mm': 1.32, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': -0.56, 'y': 0.81, 'net': None, 'w_mm': 0.82, 'h_mm': 1.32, 'size_mm': 1.32, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '', 'x': -0.56, 'y': -0.81, 'net': None, 'w_mm': 0.82, 'h_mm': 1.32, 'size_mm': 1.32, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '12', 'x': 0.0, 'y': -0.0, 'net': 'GND', 'w_mm': 2.05, 'h_mm': 3.1, 'size_mm': 3.1, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'J6': {'w_mm': 1.0, 'h_mm': 11.16, 'pads': [
             {'number': '5', 'x': 0.0, 'y': -10.16, 'net': 'GND', 'w_mm': 1.7, 'h_mm': 1.7, 'drill_mm': 1.0, 'size_mm': 1.7, 'shape': 'oval', 'type': 'thru_hole'},
             {'number': '4', 'x': 0.0, 'y': -7.62, 'net': 'JTAG_TCK', 'w_mm': 1.7, 'h_mm': 1.7, 'drill_mm': 1.0, 'size_mm': 1.7, 'shape': 'oval', 'type': 'thru_hole'},
@@ -2122,56 +2122,56 @@ ORANGE_FPS = {'U3': {'w_mm': 9.5, 'h_mm': 9.5, 'pads': [
             {'number': '2', 'x': 0.0, 'y': -2.54, 'net': 'JTAG_TDI', 'w_mm': 1.7, 'h_mm': 1.7, 'drill_mm': 1.0, 'size_mm': 1.7, 'shape': 'oval', 'type': 'thru_hole'},
             {'number': '1', 'x': 0.0, 'y': -0.0, 'net': 'JTAG_TMS', 'w_mm': 1.7, 'h_mm': 1.7, 'drill_mm': 1.0, 'size_mm': 1.7, 'shape': 'roundrect', 'type': 'thru_hole'}
         ]}, 'U7': {'w_mm': 2.5, 'h_mm': 2.0, 'pads': [
-            {'number': '5', 'x': 0.75, 'y': -0.0, 'net': 'EN', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'},
-            {'number': '4', 'x': 0.75, 'y': -0.5, 'net': 'Net-(L3-Pad1)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'},
-            {'number': '2', 'x': -0.75, 'y': -0.0, 'net': 'GND', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'},
-            {'number': '6', 'x': 0.75, 'y': 0.5, 'net': 'Net-(U7-Pad6)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'},
-            {'number': '3', 'x': -0.75, 'y': -0.5, 'net': 'VSYS', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'},
-            {'number': '1', 'x': -0.75, 'y': 0.5, 'net': 'Net-(C18-Pad1)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'}
+            {'number': '5', 'x': 0.75, 'y': -0.0, 'net': 'EN', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '4', 'x': 0.75, 'y': -0.5, 'net': 'Net-(L3-Pad1)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': -0.75, 'y': -0.0, 'net': 'GND', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '6', 'x': 0.75, 'y': 0.5, 'net': 'Net-(U7-Pad6)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '3', 'x': -0.75, 'y': -0.5, 'net': 'VSYS', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.75, 'y': 0.5, 'net': 'Net-(C18-Pad1)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'U2': {'w_mm': 2.5, 'h_mm': 2.0, 'pads': [
-            {'number': '5', 'x': 0.75, 'y': -0.0, 'net': 'EN', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'},
-            {'number': '4', 'x': 0.75, 'y': -0.5, 'net': 'Net-(L2-Pad1)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'},
-            {'number': '2', 'x': -0.75, 'y': -0.0, 'net': 'GND', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'},
-            {'number': '6', 'x': 0.75, 'y': 0.5, 'net': 'Net-(U2-Pad6)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'},
-            {'number': '3', 'x': -0.75, 'y': -0.5, 'net': 'VSYS', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'},
-            {'number': '1', 'x': -0.75, 'y': 0.5, 'net': 'Net-(C10-Pad1)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'}
+            {'number': '5', 'x': 0.75, 'y': -0.0, 'net': 'EN', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '4', 'x': 0.75, 'y': -0.5, 'net': 'Net-(L2-Pad1)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '2', 'x': -0.75, 'y': -0.0, 'net': 'GND', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '6', 'x': 0.75, 'y': 0.5, 'net': 'Net-(U2-Pad6)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '3', 'x': -0.75, 'y': -0.5, 'net': 'VSYS', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.75, 'y': 0.5, 'net': 'Net-(C10-Pad1)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'U1': {'w_mm': 2.5, 'h_mm': 2.0, 'pads': [
-            {'number': '5', 'x': 0.75, 'y': -0.0, 'net': 'EN', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'},
-            {'number': '4', 'x': 0.75, 'y': -0.5, 'net': 'Net-(L1-Pad1)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'},
-            {'number': '2', 'x': -0.75, 'y': -0.0, 'net': 'GND', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'},
-            {'number': '6', 'x': 0.75, 'y': 0.5, 'net': 'Net-(U1-Pad6)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'},
-            {'number': '3', 'x': -0.75, 'y': -0.5, 'net': 'VSYS', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'},
-            {'number': '1', 'x': -0.75, 'y': 0.5, 'net': 'Net-(C5-Pad1)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'type': 'smd'}
+            {'number': '5', 'x': 0.75, 'y': -0.0, 'net': 'EN', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '4', 'x': 0.75, 'y': -0.5, 'net': 'Net-(L1-Pad1)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '2', 'x': -0.75, 'y': -0.0, 'net': 'GND', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '6', 'x': 0.75, 'y': 0.5, 'net': 'Net-(U1-Pad6)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '3', 'x': -0.75, 'y': -0.5, 'net': 'VSYS', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.75, 'y': 0.5, 'net': 'Net-(C5-Pad1)', 'w_mm': 0.7, 'h_mm': 0.4, 'size_mm': 0.7, 'shape': 'rect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'L3': {'w_mm': 2.875, 'h_mm': 1.0, 'pads': [
             {'number': '2', 'x': 0.9375, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.975, 'h_mm': 1.4, 'size_mm': 1.4, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.9375, 'y': -0.0, 'net': 'Net-(L3-Pad1)', 'w_mm': 0.975, 'h_mm': 1.4, 'size_mm': 1.4, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'L2': {'w_mm': 2.875, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.9375, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.975, 'h_mm': 1.4, 'size_mm': 1.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.9375, 'y': -0.0, 'net': 'Net-(L2-Pad1)', 'w_mm': 0.975, 'h_mm': 1.4, 'size_mm': 1.4, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.9375, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.975, 'h_mm': 1.4, 'size_mm': 1.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.9375, 'y': -0.0, 'net': 'Net-(L2-Pad1)', 'w_mm': 0.975, 'h_mm': 1.4, 'size_mm': 1.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'L1': {'w_mm': 2.875, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.9375, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.975, 'h_mm': 1.4, 'size_mm': 1.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.9375, 'y': -0.0, 'net': 'Net-(L1-Pad1)', 'w_mm': 0.975, 'h_mm': 1.4, 'size_mm': 1.4, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.9375, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.975, 'h_mm': 1.4, 'size_mm': 1.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.9375, 'y': -0.0, 'net': 'Net-(L1-Pad1)', 'w_mm': 0.975, 'h_mm': 1.4, 'size_mm': 1.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C16': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C14': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C11': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
             {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'VSYS', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'C9': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'C8': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'C7': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'VSYS', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'VSYS', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'C6': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'VSYS', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'VSYS', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C3': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
             {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'ECP5_VREF', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
@@ -2253,27 +2253,27 @@ ORANGE_FPS = {'U3': {'w_mm': 9.5, 'h_mm': 9.5, 'pads': [
         ]}, 'FID1': {'w_mm': 1.0, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': 0.0, 'y': -0.0, 'net': None, 'w_mm': 0.75, 'h_mm': 0.75, 'size_mm': 0.75, 'shape': 'circle', 'type': 'smd'}
         ]}, 'C29': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'Net-(C29-Pad2)', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'Net-(C29-Pad2)', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'J4': {'w_mm': 12.5, 'h_mm': 11.9, 'pads': [
-            {'number': 'MP', 'x': -3.7, 'y': -10.9, 'net': 'GND', 'w_mm': 1.9, 'h_mm': 1.35, 'size_mm': 1.9, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': 'MP', 'x': 2.2, 'y': -10.9, 'net': 'GND', 'w_mm': 1.9, 'h_mm': 1.35, 'size_mm': 1.9, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': 'MP', 'x': 5.7, 'y': -9.9, 'net': 'GND', 'w_mm': 1.2, 'h_mm': 1.0, 'size_mm': 1.2, 'shape': 'rect', 'type': 'smd'},
-            {'number': '9', 'x': 5.7, 'y': -6.2, 'net': 'SD0_CD', 'w_mm': 1.2, 'h_mm': 1.0, 'size_mm': 1.2, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'MP', 'x': 5.5, 'y': -0.1, 'net': 'GND', 'w_mm': 1.55, 'h_mm': 1.35, 'size_mm': 1.55, 'shape': 'rect', 'type': 'smd'},
-            {'number': 'MP', 'x': -5.8, 'y': -0.35, 'net': 'GND', 'w_mm': 1.17, 'h_mm': 1.8, 'size_mm': 1.8, 'shape': 'rect', 'type': 'smd'},
-            {'number': '8', 'x': -4.545, 'y': -0.1, 'net': 'SD0_DAT1', 'w_mm': 0.85, 'h_mm': 0.9, 'size_mm': 0.9, 'shape': 'rect', 'type': 'smd'},
-            {'number': '7', 'x': -3.495, 'y': -0.0, 'net': 'SD0_DAT0', 'w_mm': 0.75, 'h_mm': 1.1, 'size_mm': 1.1, 'shape': 'rect', 'type': 'smd'},
-            {'number': '6', 'x': -2.395, 'y': -0.0, 'net': 'GND', 'w_mm': 0.75, 'h_mm': 1.1, 'size_mm': 1.1, 'shape': 'rect', 'type': 'smd'},
-            {'number': '5', 'x': -1.295, 'y': -0.0, 'net': 'SD0_CLK', 'w_mm': 0.75, 'h_mm': 1.1, 'size_mm': 1.1, 'shape': 'rect', 'type': 'smd'},
-            {'number': '4', 'x': -0.195, 'y': -0.0, 'net': 'Net-(C29-Pad2)', 'w_mm': 0.75, 'h_mm': 1.1, 'size_mm': 1.1, 'shape': 'rect', 'type': 'smd'},
-            {'number': '3', 'x': 0.905, 'y': -0.0, 'net': 'SD0_CMD', 'w_mm': 0.75, 'h_mm': 1.1, 'size_mm': 1.1, 'shape': 'rect', 'type': 'smd'},
-            {'number': '2', 'x': 2.005, 'y': -0.0, 'net': 'SD0_DAT3', 'w_mm': 0.75, 'h_mm': 1.1, 'size_mm': 1.1, 'shape': 'rect', 'type': 'smd'},
-            {'number': '1', 'x': 3.105, 'y': -0.0, 'net': 'SD0_DAT2', 'w_mm': 0.75, 'h_mm': 1.1, 'size_mm': 1.1, 'shape': 'rect', 'type': 'smd'}
+            {'number': 'MP', 'x': -3.7, 'y': -10.9, 'net': 'GND', 'w_mm': 1.9, 'h_mm': 1.35, 'size_mm': 1.9, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': 'MP', 'x': 2.2, 'y': -10.9, 'net': 'GND', 'w_mm': 1.9, 'h_mm': 1.35, 'size_mm': 1.9, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': 'MP', 'x': 5.7, 'y': -9.9, 'net': 'GND', 'w_mm': 1.2, 'h_mm': 1.0, 'size_mm': 1.2, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '9', 'x': 5.7, 'y': -6.2, 'net': 'SD0_CD', 'w_mm': 1.2, 'h_mm': 1.0, 'size_mm': 1.2, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': 'MP', 'x': 5.5, 'y': -0.1, 'net': 'GND', 'w_mm': 1.55, 'h_mm': 1.35, 'size_mm': 1.55, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': 'MP', 'x': -5.8, 'y': -0.35, 'net': 'GND', 'w_mm': 1.17, 'h_mm': 1.8, 'size_mm': 1.8, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '8', 'x': -4.545, 'y': -0.1, 'net': 'SD0_DAT1', 'w_mm': 0.85, 'h_mm': 0.9, 'size_mm': 0.9, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '7', 'x': -3.495, 'y': -0.0, 'net': 'SD0_DAT0', 'w_mm': 0.75, 'h_mm': 1.1, 'size_mm': 1.1, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '6', 'x': -2.395, 'y': -0.0, 'net': 'GND', 'w_mm': 0.75, 'h_mm': 1.1, 'size_mm': 1.1, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '5', 'x': -1.295, 'y': -0.0, 'net': 'SD0_CLK', 'w_mm': 0.75, 'h_mm': 1.1, 'size_mm': 1.1, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '4', 'x': -0.195, 'y': -0.0, 'net': 'Net-(C29-Pad2)', 'w_mm': 0.75, 'h_mm': 1.1, 'size_mm': 1.1, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '3', 'x': 0.905, 'y': -0.0, 'net': 'SD0_CMD', 'w_mm': 0.75, 'h_mm': 1.1, 'size_mm': 1.1, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 2.005, 'y': -0.0, 'net': 'SD0_DAT3', 'w_mm': 0.75, 'h_mm': 1.1, 'size_mm': 1.1, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': 3.105, 'y': -0.0, 'net': 'SD0_DAT2', 'w_mm': 0.75, 'h_mm': 1.1, 'size_mm': 1.1, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'TP27': {'w_mm': 1.0, 'h_mm': 1.0, 'pads': [
-            {'number': '1', 'x': 0.0, 'y': -0.0, 'net': '/IO/_USB_D_N', 'w_mm': 1.5, 'h_mm': 1.5, 'size_mm': 1.5, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '1', 'x': 0.0, 'y': -0.0, 'net': '/IO/_USB_D_N', 'w_mm': 1.5, 'h_mm': 1.5, 'size_mm': 1.5, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'TP26': {'w_mm': 1.0, 'h_mm': 1.0, 'pads': [
-            {'number': '1', 'x': 0.0, 'y': -0.0, 'net': '/IO/_USB_D_P', 'w_mm': 1.5, 'h_mm': 1.5, 'size_mm': 1.5, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '1', 'x': 0.0, 'y': -0.0, 'net': '/IO/_USB_D_P', 'w_mm': 1.5, 'h_mm': 1.5, 'size_mm': 1.5, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'C77': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
             {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'PUSB_VBUS', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
@@ -2288,46 +2288,46 @@ ORANGE_FPS = {'U3': {'w_mm': 9.5, 'h_mm': 9.5, 'pads': [
         ]}, 'TP19': {'w_mm': 1.0, 'h_mm': 1.0, 'pads': [
             {'number': '1', 'x': 0.0, 'y': -0.0, 'net': 'EXT_PLL+', 'w_mm': 0.5, 'h_mm': 0.5, 'size_mm': 0.5, 'shape': 'circle', 'type': 'smd'}
         ]}, 'D1': {'w_mm': 1.65, 'h_mm': 1.65, 'pads': [
-            {'number': '2', 'x': -0.325, 'y': 0.325, 'net': 'Net-(D1-Pad2)', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
+            {'number': '2', 'x': -0.325, 'y': 0.325, 'net': 'Net-(D1-Pad2)', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
             {'number': '1', 'x': -0.325, 'y': -0.325, 'net': 'P3.3V', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '4', 'x': 0.325, 'y': -0.325, 'net': 'Net-(D1-Pad4)', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '3', 'x': 0.325, 'y': 0.325, 'net': 'Net-(D1-Pad3)', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '4', 'x': 0.325, 'y': -0.325, 'net': 'Net-(D1-Pad4)', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '3', 'x': 0.325, 'y': 0.325, 'net': 'Net-(D1-Pad3)', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'D2': {'w_mm': 1.65, 'h_mm': 1.65, 'pads': [
-            {'number': '2', 'x': -0.325, 'y': 0.325, 'net': 'Net-(D2-Pad2)', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
+            {'number': '2', 'x': -0.325, 'y': 0.325, 'net': 'Net-(D2-Pad2)', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
             {'number': '1', 'x': -0.325, 'y': -0.325, 'net': 'VSYS', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '4', 'x': 0.325, 'y': -0.325, 'net': 'Net-(D2-Pad4)', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '3', 'x': 0.325, 'y': 0.325, 'net': 'Net-(D2-Pad3)', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '4', 'x': 0.325, 'y': -0.325, 'net': 'Net-(D2-Pad4)', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '3', 'x': 0.325, 'y': 0.325, 'net': 'Net-(D2-Pad3)', 'w_mm': 0.4, 'h_mm': 0.4, 'size_mm': 0.4, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'SW1': {'w_mm': 5.15, 'h_mm': 3.15, 'pads': [
-            {'number': '1', 'x': -2.075, 'y': 1.075, 'net': 'GND', 'w_mm': 1.05, 'h_mm': 0.65, 'size_mm': 1.05, 'shape': 'rect', 'type': 'smd'},
-            {'number': '1', 'x': 2.075, 'y': 1.075, 'net': 'GND', 'w_mm': 1.05, 'h_mm': 0.65, 'size_mm': 1.05, 'shape': 'rect', 'type': 'smd'},
-            {'number': '2', 'x': 2.075, 'y': -1.075, 'net': 'USER_BUTTON', 'w_mm': 1.05, 'h_mm': 0.65, 'size_mm': 1.05, 'shape': 'rect', 'type': 'smd'},
-            {'number': '2', 'x': -2.075, 'y': -1.075, 'net': 'USER_BUTTON', 'w_mm': 1.05, 'h_mm': 0.65, 'size_mm': 1.05, 'shape': 'rect', 'type': 'smd'}
+            {'number': '1', 'x': -2.075, 'y': 1.075, 'net': 'GND', 'w_mm': 1.05, 'h_mm': 0.65, 'size_mm': 1.05, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': 2.075, 'y': 1.075, 'net': 'GND', 'w_mm': 1.05, 'h_mm': 0.65, 'size_mm': 1.05, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 2.075, 'y': -1.075, 'net': 'USER_BUTTON', 'w_mm': 1.05, 'h_mm': 0.65, 'size_mm': 1.05, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': -2.075, 'y': -1.075, 'net': 'USER_BUTTON', 'w_mm': 1.05, 'h_mm': 0.65, 'size_mm': 1.05, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'OSC1': {'w_mm': 3.05, 'h_mm': 2.45, 'pads': [
-            {'number': '4', 'x': -1.025, 'y': 0.725, 'net': 'P3.3V', 'w_mm': 0.8, 'h_mm': 0.9, 'size_mm': 0.9, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -1.025, 'y': -0.725, 'net': 'P3.3V', 'w_mm': 0.8, 'h_mm': 0.9, 'size_mm': 0.9, 'shape': 'rect', 'type': 'smd'},
-            {'number': '3', 'x': 1.025, 'y': 0.725, 'net': 'REF_CLK', 'w_mm': 0.8, 'h_mm': 0.9, 'size_mm': 0.9, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '2', 'x': 1.025, 'y': -0.725, 'net': 'GND', 'w_mm': 0.8, 'h_mm': 0.9, 'size_mm': 0.9, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '4', 'x': -1.025, 'y': 0.725, 'net': 'P3.3V', 'w_mm': 0.8, 'h_mm': 0.9, 'size_mm': 0.9, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -1.025, 'y': -0.725, 'net': 'P3.3V', 'w_mm': 0.8, 'h_mm': 0.9, 'size_mm': 0.9, 'shape': 'rect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '3', 'x': 1.025, 'y': 0.725, 'net': 'REF_CLK', 'w_mm': 0.8, 'h_mm': 0.9, 'size_mm': 0.9, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '2', 'x': 1.025, 'y': -0.725, 'net': 'GND', 'w_mm': 0.8, 'h_mm': 0.9, 'size_mm': 0.9, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'FB1': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'Net-(C29-Pad2)', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'Net-(C29-Pad2)', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'C47': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'P2.5V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'P2.5V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'C46': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'P3.3V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'C37': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C36': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}, 'C35': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
             {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.485, 'y': -0.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'C34': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'H3': {'w_mm': 1.0, 'h_mm': 1.0, 'pads': [
             {'number': '', 'x': 0.0, 'y': -0.0, 'net': None, 'w_mm': 2.54, 'h_mm': 2.54, 'drill_mm': 2.54, 'size_mm': 2.54, 'shape': 'circle', 'type': 'np_thru_hole'}
         ]}, 'H4': {'w_mm': 1.0, 'h_mm': 1.0, 'pads': [
@@ -2340,11 +2340,11 @@ ORANGE_FPS = {'U3': {'w_mm': 9.5, 'h_mm': 9.5, 'pads': [
             {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.485, 'y': -0.0, 'net': '/DRAM/RAM_ZQ', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'FB3': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'FB2': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'P1.35V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 270.0, 'type': 'smd'}
         ]}, 'C24': {'w_mm': 2.575, 'h_mm': 1.0, 'pads': [
             {'number': '2', 'x': 0.7875, 'y': -0.0, 'net': 'GND', 'w_mm': 0.875, 'h_mm': 0.95, 'size_mm': 0.95, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.7875, 'y': -0.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.875, 'h_mm': 0.95, 'size_mm': 0.95, 'shape': 'roundrect', 'type': 'smd'}
@@ -2352,11 +2352,11 @@ ORANGE_FPS = {'U3': {'w_mm': 9.5, 'h_mm': 9.5, 'pads': [
             {'number': '2', 'x': 0.7875, 'y': -0.0, 'net': 'GND', 'w_mm': 0.875, 'h_mm': 0.95, 'size_mm': 0.95, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.7875, 'y': -0.0, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.875, 'h_mm': 0.95, 'size_mm': 0.95, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'C22': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': '/DRAM/RAM_VDDQ', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C21': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': '/DRAM/RAM_VDD', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 180.0, 'type': 'smd'}
         ]}, 'C12': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
             {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'VSYS', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
@@ -2367,8 +2367,8 @@ ORANGE_FPS = {'U3': {'w_mm': 9.5, 'h_mm': 9.5, 'pads': [
             {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'P1.1V', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
             {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
         ]}, 'C13': {'w_mm': 1.97, 'h_mm': 1.0, 'pads': [
-            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'},
-            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'VBATT', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'type': 'smd'}
+            {'number': '2', 'x': 0.485, 'y': -0.0, 'net': 'GND', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'},
+            {'number': '1', 'x': -0.485, 'y': -0.0, 'net': 'VBATT', 'w_mm': 0.59, 'h_mm': 0.64, 'size_mm': 0.64, 'shape': 'roundrect', 'rot': 90.0, 'type': 'smd'}
         ]}}
 
 ORANGE_ROUTES = {'GND': {'segments': [
