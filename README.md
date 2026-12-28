@@ -85,9 +85,10 @@ design.py:
 
 ## Examples
 
-See [`examples/`](examples/): routing scenarios (one file per scenario in
-`examples/scenarios/`), hierarchical multi-file design (`examples/hier/`),
-OrangeCrab KiCad import (`examples/orangecrab.py`), and more.
+See [`examples/`](examples/): 3-scenario test harnesses on real upstream boards
+(`hackrf_scenarios.py`, `jetson_scenarios.py` — kicad/upstream DRC, pcbc_route,
+pcbc_full), hierarchical multi-file design (`examples/hier/`), OrangeCrab
+KiCad import (`orangecrab.py`), STM32 LED matrix (square + ring), and more.
 
 ## Tests
 

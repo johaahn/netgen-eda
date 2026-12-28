@@ -345,7 +345,7 @@ def scenario_pcbc_place_and_route():
     # mecanique avant le placement auto.
     for ref in EDGE_REFS:
         x, y, rot, side = ORANGE_POS[ref]
-        prj.fix_component(ref, x, y, rot=rot,
+        prj.fix_component(prj.schematic.find(ref), x, y, rot=rot,
                           layer="L1" if side == "top" else "L6")
     prj.auto_place(footprints=fps, init_positions=init, iterations=400)
     prj.plane_strategy("6L")
