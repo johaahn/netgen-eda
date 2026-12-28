@@ -747,7 +747,13 @@ fn halo_mark(payload: &str) -> PyResult<String> {
     let nx = (p.width / p.grid).round() as usize + 1; // meme formule que astar_core
     let ny = (p.height / p.grid).round() as usize + 1;
     let nl = p.n_layers.max(1);
-    let cells = nx * ny * nl;
+    let cells = nx.saturating_mul(ny).saturating_mul(nl);
+    // garde-fou anti-OOM (meme cap que prefill_grid) : la grille de halo suit
+    // la grille de routage ; une grille board en nm serait fatale ici
+    if cells > 256_000_000 {
+        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "halo_mark: grille too fine ({}x{}x{} cellules)", nx, ny, nl)));
+    }
     let key = if p.grid_key.is_empty() { p.board_uid.clone() } else { p.grid_key.clone() };
     let mut h = HALO.lock().unwrap();
     if h.as_ref().map(|(k, _, _, _, _, _)| k.as_str()) != Some(key.as_str())

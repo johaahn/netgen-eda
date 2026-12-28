@@ -7,6 +7,14 @@ edition = "2021"
 name = "pcbc_rust"
 crate-type = ["cdylib"]
 
+# Optimisations de calcul du routage A* / placement (profiling : le routage
+# de grosses cartes denses domine le temps total) : LTO fat + 1 unité de
+# codegen = binaire le plus rapide possible en release.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+
 [dependencies]
 pyo3 = { version = "0.22", features = ["extension-module"] }
 serde = { version = "1", features = ["derive"] }

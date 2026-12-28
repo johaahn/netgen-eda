@@ -9,7 +9,7 @@ Mapping : placement -> (footprint ... (pad ... (net N))), routing ->
 import math
 import os
 
-from .drc import _pad_positions, layer_order
+from .drc import layer_order
 from .geometry import arc_points, cutout_polygons, npth_absolute_points, outline_elements, slot_outline_points
 
 _PCB_VERSION = "20241229"
@@ -83,9 +83,12 @@ def _footprint_block(state, ref, entry, net_ids):
         f'    (fp_text reference {_q(ref)} (at 0 0) (layer {_q("F.SilkS" if front else "B.SilkS")}) '
         f'(effects (font (size 1 1) (thickness 0.15))))',
     ]
-    for pad in _pad_positions(ref, entry):
-        num = pad.get("number", "")
-        px, py = pad["x"] - x, pad["y"] - y
+    # Pads écrits avec leurs offsets D'ORIGINE du footprint (non pivotés) :
+    # the rotation `(at x y rot)` of the footprint les pivote ensuite dans KiCad
+    # (les écrire pivotés ferait double rotation, ex. 90° -> 180°).
+    for pad in fp.get("pads", []):
+        num = str(pad.get("number", ""))
+        px, py = float(pad["x"]), float(pad["y"])
         net_id = net_ids.get(pad.get("net"), 0)
         net_attr = f' (net {net_id} {_q(pad.get("net") or "")})' if net_id else ""
         if pad.get("shape") == "rect":
@@ -95,7 +98,7 @@ def _footprint_block(state, ref, entry, net_ids):
                 f' (layers {_q(cu)} {_q("F.Paste" if front else "B.Paste")} {_q("F.Mask" if front else "B.Mask")}){net_attr})'
             )
         else:
-            d = pad["size_mm"]
+            d = float(pad.get("size_mm", max(float(pad.get("w_mm", 1.0)), float(pad.get("h_mm", 1.0)))))
             if "drill_mm" in pad:
                 lines.append(
                     f'    (pad {_q(num)} thru_hole circle (at {_f(px)} {_f(py)}) (size {_f(d)} {_f(d)}) '
