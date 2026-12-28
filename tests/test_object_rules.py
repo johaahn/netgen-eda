@@ -189,3 +189,77 @@ class TestObjectOnlyAPI(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _decode_png_rgb(path):
+    """Décode un PNG RGB8 (stdlib) -> (w, h, bytes RGB)."""
+    import struct
+    import zlib
+    data = open(path, "rb").read()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    pos, w, h, idat = 8, None, None, b""
+    while pos < len(data):
+        (ln,) = struct.unpack(">I", data[pos:pos + 4])
+        tag = data[pos + 4:pos + 8]
+        payload = data[pos + 8:pos + 8 + ln]
+        if tag == b"IHDR":
+            w, h, depth, ctype = struct.unpack(">IIBB", payload[:10])
+            assert depth == 8 and ctype == 2
+        elif tag == b"IDAT":
+            idat += payload
+        pos += 12 + ln
+    raw = zlib.decompress(idat)
+    stride = w * 3
+    px = bytearray()
+    for y in range(h):
+        assert raw[y * (stride + 1)] == 0  # filtre None
+        px += raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)]
+    return w, h, bytes(px)
+
+
+class TestRenderViolations(unittest.TestCase):
+    def _board(self):
+        sch = new_schematic("render")
+        sig, gnd = sch.net("SIG"), sch.net("GND")
+        r1 = R2pin(sig, gnd)
+        r2 = R2pin(sig, gnd)
+        p = BoardProject(sch, None, width_mm=40, height_mm=20, grid_mm=0.5,
+                         auto_planes_from_schematic=False)
+        fp = {"w_mm": 2, "h_mm": 1, "pads": [
+            {"net": sig, "x": -0.5, "y": 0, "size_mm": 0.5},
+            {"net": gnd, "x": 0.5, "y": 0, "size_mm": 0.5}]}
+        r1.place(5, 10, footprint=fp)
+        r2.place(35, 10, footprint=fp)
+        p.route(sig, grid_mm=0.5)   # GND volontairement non routé -> violation
+        return p
+
+    def test_png_violation_markers_pixels(self):
+        import os
+        import tempfile
+        from pcbc.board.render import render_png
+        from pcbc.board.drc import run_drc
+        p = self._board()
+        viols = [v for v in run_drc(p.state) if v.severity == "error"]
+        self.assertTrue(any(v.rule in ("net_routed", "net_connectivity") for v in viols))
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "board.png")
+            render_png(p.state, out, scale=10, show_violations=True)
+            w, h, px = _decode_png_rgb(out)
+            red = sum(1 for i in range(0, len(px), 3)
+                      if px[i] > 180 and px[i + 1] < 80 and px[i + 2] < 80)
+            self.assertGreater(red, 10, "marqueurs de violation rouges absents du PNG")
+            # marqueur proche d'un pad GND (R1 à (5,10), pad gnd à +0.5mm)
+            gx, gy = int(5.5 * 10), int((20 - 10) * 10)
+            found_near = any(
+                abs(i // 3 % w - gx) < 30 and abs(i // 3 // w - gy) < 30
+                for i in range(0, len(px), 3)
+                if px[i] > 180 and px[i + 1] < 80 and px[i + 2] < 80)
+            self.assertTrue(found_near, "aucun marqueur rouge près du pad GND de R1")
+
+    def test_svg_violation_titles(self):
+        from pcbc.board.render import render_svg
+        p = self._board()
+        svg = render_svg(p.state, show_violations=True)
+        self.assertIn("net_connectivity", svg)
+        self.assertIn("<circle", svg)
+        self.assertIn("#dc1e1e", svg)   # erreur en rouge
