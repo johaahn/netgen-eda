@@ -20,6 +20,7 @@ class Component:
         object.__setattr__(self, "max_current_a", None)  # sum of currents nets of pins -> DRC component_current
         object.__setattr__(self, "silk_text", None)  # text silkscreened at the level of component -> F.SilkS
         object.__setattr__(self, "designator", None)
+        object.__setattr__(self, "sheet_path", ())
         from .schematic import current_schematic
         current_schematic().add(self)
 
@@ -54,6 +55,45 @@ class Component:
     @property
     def pins(self):
         return list(self._pinrefs.values())
+
+    @property
+    def hier_name(self):
+        """Nom hiérarchique dérivé ("STAGE1/R1") — debug/netlist/find() only."""
+        return "/".join(list(self.sheet_path) + [self.designator or ""])
+
+    def _board(self):
+        from ..board.project import current_board
+        return current_board()
+
+    @property
+    def x(self):
+        """Position X placée (board courante), None si pas encore placé."""
+        e = self._board().state.data["placement"].get(self.designator)
+        return float(e["x"]) if e else None
+
+    @property
+    def y(self):
+        e = self._board().state.data["placement"].get(self.designator)
+        return float(e["y"]) if e else None
+
+    def place(self, x=None, y=None, rot=None, **kw):
+        """Place le composant (board courante) : coordonnées absolues, composables
+        via les autres composants ex. `C1.place(R1.x + 2, R1.y)`."""
+        return self._board().place(self, x, y, rot=rot, **kw)
+
+    def preplace(self, x=None, y=None, rot=None, **kw):
+        return self._board().preplace(self, x, y, rot=rot, **kw)
+
+    def preplace_edge(self, t=0.5, **kw):
+        return self._board().preplace_edge(self, t=t, **kw)
+
+    def near(self, other, max_mm):
+        """Règle de proximité entre deux composants objets : `C1.near(R1, max_mm=2)`."""
+        return self._board().near(self, other, max_mm=max_mm)
+
+    def fix(self, **kw):
+        """Verrouille le composant à sa position courante."""
+        return self._board().fix_component(self, self.x, self.y, **kw)
 
     def __repr__(self):
         return f"{self.designator or self.__class__.__name__}"

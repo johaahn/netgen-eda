@@ -48,6 +48,62 @@ def _stage_functions(mod):
     return marked
 
 
+def _design_modules(root_mod):
+    """Tous les modules du design portant des marqueurs @design/@placement/@routing :
+    le module racine d'abord, puis les modules importés (composants hiérarchiques
+    multi-fichiers), en profondeur. Chaque fichier déclare ses consignes via les
+    mêmes marqueurs, relativement à sa feuille hiérarchique."""
+    import types
+    seen = set()
+    ordered = []
+
+    def _walk(mod, depth):
+        if id(mod) in seen:
+            return
+        seen.add(id(mod))
+        ordered.append((depth, mod))
+        for _, v in vars(mod).items():
+            if isinstance(v, types.ModuleType) and hasattr(v, "__file__") and v.__file__:
+                _walk(v, depth + 1)
+
+    _walk(root_mod, 0)
+    out = []
+    for depth, mod in sorted(ordered, key=lambda t: (t[0], t[1].__name__)):
+        fns = _stage_functions(mod)
+        if fns:
+            out.append((mod, fns))
+    return out
+
+
+def _all_stage_functions(root_mod):
+    """Aplatit les fonctions marquées de tous les modules du design, triées par
+    stage (design < placement < routing), racine d'abord puis sous-modules."""
+    flat = []
+    for depth, mod in _design_modules_ordered(root_mod):
+        for stage, fn in _stage_functions(mod):
+            flat.append((STAGE_ORDER.index(stage), depth, fn.__code__.co_firstlineno, stage, fn))
+    flat.sort(key=lambda t: (t[0], t[1], t[2]))
+    return [(t[3], t[4]) for t in flat]
+
+
+def _design_modules_ordered(root_mod):
+    import types
+    seen = set()
+    ordered = []
+
+    def _walk(mod, depth):
+        if id(mod) in seen:
+            return
+        seen.add(id(mod))
+        ordered.append((depth, mod))
+        for _, v in vars(mod).items():
+            if isinstance(v, types.ModuleType) and getattr(v, "__file__", None):
+                _walk(v, depth + 1)
+
+    _walk(root_mod, 0)
+    return sorted(ordered, key=lambda t: (t[0], t[1].__name__))
+
+
 def _hash(fn):
     return hashlib.sha256(inspect.getsource(fn).encode("utf-8")).hexdigest()[:16]
 
@@ -149,7 +205,7 @@ def run_design(path, only_stage=None, force=False, on_result=None):
         if on_result is not None:
             on_result(r)
 
-    for stage, fn in _stage_functions(mod):
+    for stage, fn in _all_stage_functions(mod):
         h = _hash(fn)
         prev = cache["stages"].get(stage)
         changed = prev is None or prev.get("hash") != h

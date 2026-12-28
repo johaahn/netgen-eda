@@ -29,6 +29,17 @@ from .state import BoardState
 PROGRESS_CB = None  # hook externe route_all : cb(done, total, net, ok) for a progression live
 PLACEMENT_PROGRESS_CB = None  # hook externe auto_place : cb(done, total, pct)
 
+
+def _require_object(obj, what):
+    """Garde-fou API 100 % objets : aucun nom en string n'est accepté comme
+    cible d'option. Retrouver l'objet par son nom hiérarchique via
+    `sch.find("STAGE1/VIN")` (seul point d'entrée string, pour le lookup)."""
+    if isinstance(obj, str):
+        raise TypeError(
+            f"API objet uniquement : passer l'objet {what}, pas le nom {obj!r} — "
+            f"utiliser sch.find({obj!r}) pour retrouver l'objet par son nom hiérarchique")
+    return obj
+
 _KICAD_LIB_ROOT = os.environ.get("KICAD_FOOTPRINTS_DIR", "kicad-footprints")
 
 
@@ -113,6 +124,85 @@ class BoardProject:
                                  grid_mm=grid_mm, design_rules=design_rules)
         if auto_planes_from_schematic and not self.state.data["planes"]:
             auto_planes(self.state, schematic)
+        self.sync_object_rules()
+        _register_current(self)
+
+    # --- synchro objets du schematic (Net/NetGroup/NetClass/DiffPair) -> rules du state ---
+
+    def sync_net_object(self, net):
+        """Pousse les consignes posées sur l'objet Net (width_mm, clearance_mm,
+        current_a, voltage_v, ...) vers rules.net_options (clé = nom hiérarchique)."""
+        from ..core.net import Net, PinRef
+        if isinstance(net, PinRef):
+            net = net.net
+        if not isinstance(net, Net):
+            return
+        key = self.resolve_net(net)
+        opts = {}
+        for attr in ("width_mm", "clearance_mm", "via_drill_mm", "via_pad_mm",
+                     "same_net_clearance_mm", "current_a", "voltage_v", "impedance"):
+            v = getattr(net, attr, None)
+            if v is not None:
+                opts[attr] = float(v)
+        if opts:
+            self.state.data["rules"]["net_options"].setdefault(key, {}).update(opts)
+        if net.length_tolerance_mm is not None or net.length_target_mm is not None:
+            groups = self.state.data["rules"]["length_groups"]
+            gname = f"len:{key}"
+            g = next((g for g in groups if g["name"] == gname), None)
+            if g is None:
+                g = self.state.add_length_group(gname, [key],
+                                                net.length_tolerance_mm or 0.5)
+            elif key not in g["nets"]:
+                g["nets"].append(key)
+
+    def sync_group_object(self, group):
+        """Pousse un objet NetGroup / NetClass / DiffPair vers les rules du state."""
+        from ..core.net import NetClass, DiffPair
+        keys = [self.resolve_net(n) for n in group.nets]
+        label = group.label or f"{group.kind}:{id(group):x}"
+        opts = group.options()
+        if isinstance(group, NetClass):
+            mapped = {}
+            if "width_mm" in opts:
+                mapped["trace_width_mm"] = opts.pop("width_mm")
+            mapped.update(opts)
+            self.state.add_net_class(label, **mapped)
+            for k in keys:
+                self.state.assign_net_class(k, label)
+            return
+        if isinstance(group, DiffPair):
+            self.state.diff_pair(label, keys[0], keys[1],
+                                 tolerance_mm=group.tolerance_mm or 0.25,
+                                 spacing_mm=group.gap_mm)
+            # width/impedance de la paire appliquées aux nets SAUF si le net a
+            # sa propre consigne width (l'individuel gagne sur le groupe/paire)
+            for n, k in zip(group.nets, keys):
+                existing = self.state.data["rules"]["net_options"].get(k, {})
+                if (group.width_mm is not None and getattr(n, "width_mm", None) is None
+                        and "width_mm" not in existing):
+                    self.state.net_options(k, width_mm=group.width_mm)
+                if (group.impedance is not None and getattr(n, "impedance", None) is None
+                        and "impedance" not in existing and "width_mm" not in existing):
+                    self.state.net_options(k, impedance=group.impedance)
+            group.label = label
+            return
+        self.state.set_net_group(label, keys, opts)
+        group.label = group.label or label
+        if group.length_tolerance_mm is not None:
+            self.state.add_length_group(label, keys, group.length_tolerance_mm)
+
+    def sync_object_rules(self):
+        """Re-lit tous les objets règles du schematic (nets, groupes, classes,
+        paires) et les pousse dans le state. Appelé à la création de la board
+        et avant le routing/check."""
+        sch = self.schematic
+        for net in getattr(sch, "nets", []):
+            self.sync_net_object(net)
+        self._sync_object_attrs()
+        for coll in ("net_classes", "groups", "diff_pairs"):
+            for g in getattr(sch, coll, []):
+                self.sync_group_object(g)
 
     @property
     def expected_nets(self):
@@ -205,6 +295,7 @@ class BoardProject:
         return None
 
     def place(self, ref, x=None, y=None, rot=None, angle=None, footprint=None, **kw):
+        _require_object(ref, "Component")
         if angle is not None:
             rot = angle
         if rot is None:
@@ -213,6 +304,7 @@ class BoardProject:
                                 footprint=self._footprint_for(ref, footprint), **kw)
 
     def preplace(self, ref, x=None, y=None, rot=None, angle=None, footprint=None, **kw):
+        _require_object(ref, "Component")
         if angle is not None:
             rot = angle
         if rot is None:
@@ -226,15 +318,23 @@ class BoardProject:
         return repair_near(self.state)
 
     def near(self, ref_a, ref_b, max_mm):
-        """RULE of placement `near` : maintient ref_a and ref_b to less of `max_mm`.
+        """RULE of placement `near` entre deux composants objets :
+        `C1.near(R1, max_mm=2.0)` / `p.near(C1, R1, max_mm=2.0)`.
         The placeur auto the attire fortement ; the DRC checks (max_component_distance)."""
+        _require_object(ref_a, "Component")
+        _require_object(ref_b, "Component")
         return self.state.add_near(self.resolve_ref(ref_a), self.resolve_ref(ref_b), max_mm)
 
     def priority(self, *nets):
-        """Priority of routing : `ng.priority("CLK", "USB_DP", "USB_DM")` route these
-        nets IN PREMIER, in the ordre declared (the more critiques of abord).
-        Applied by route_all."""
-        pr = [n if isinstance(n, str) else getattr(n, "name", str(n)) for n in nets]
+        """Priority of routing par objets : `ng.priority(clk, usb)` route ces
+        nets/objets EN PREMIER, dans l'ordre déclaré. Applied by route_all."""
+        from ..core.net import DiffPair
+        pr = []
+        for n in nets:
+            if isinstance(n, DiffPair):
+                pr.extend([self.resolve_net(n.net_p), self.resolve_net(n.net_m)])
+            else:
+                pr.append(self.resolve_net(_require_object(n, "Net/DiffPair")))
         self.state.data["rules"].setdefault("route_priority", []).extend(pr)
         return pr
 
@@ -245,6 +345,7 @@ class BoardProject:
         `near=(x, y)` : positionnement approximatif, snap magnetic on the edge
         the more close (all shape of outline). `offset_mm` : Overflow (+) or
         gap (-) by report at edge."""
+        _require_object(ref, "Component")
         if angle is not None:
             rot = angle
         return self.state.preplace_edge(self.resolve_ref(ref), t=t, cutout=cutout,
@@ -252,9 +353,13 @@ class BoardProject:
                                          footprint=self._footprint_for(ref, footprint), **kw)
 
     def fix_component(self, ref, *a, **kw):
+        _require_object(ref, "Component")
         return self.state.fix_component(self.resolve_ref(ref), *a, **kw)
 
     def net_options(self, net, **kw):
+        """Consignes posées sur l'objet Net : préférer `vcc.width_mm = 0.5` /
+        `vcc.route_options(...)` directement sur l'objet."""
+        _require_object(net, "Net")
         name = self.resolve_net(net)
         r = self.state.net_options(name, **kw)
         # the attribute is also placed on the object Net (PinRef -> .net)
@@ -270,6 +375,7 @@ class BoardProject:
     def waypoint(self, net, x, y, layer="top"):
         """Ajoute a point of passage (x, y, layer) at net : routing passera
         by this point (A* chained pad -> waypoints -> pads)."""
+        _require_object(net, "Net")
         name = self.resolve_net(net)
         opts = self.state.data["rules"].setdefault("net_options", {}).setdefault(name, {})
         opts.setdefault("waypoints", []).append({"x": float(x), "y": float(y), "layer": layer})
@@ -279,25 +385,62 @@ class BoardProject:
         """Nom of net : object Net/PinRef -> nom ; string (pattern) -> tel quel."""
         return x if isinstance(x, str) else self.resolve_net(x)
 
-    def assign_net_class(self, net, class_name):
-        return self.state.assign_net_class(self.resolve_net(net), class_name)
+    def assign_net_class(self, net, net_class):
+        """Affecte un net (objet) à une classe de nets (objet NetClass) :
+        `p.assign_net_class(vbus, pwr)` ou `pwr.add(vbus)`."""
+        _require_object(net, "Net")
+        from ..core.net import NetClass
+        if not isinstance(net_class, NetClass):
+            raise TypeError("assign_net_class: passer l'objet NetClass (sch.net_class(...)), pas un nom")
+        self.sync_group_object(net_class)
+        if net not in net_class.nets:
+            net_class.add(net)
+        return self.state.assign_net_class(self.resolve_net(net), net_class.label)
 
     def remove_net(self, net):
+        _require_object(net, "Net")
         return self.state.remove_net(self.resolve_net(net))
 
     def add_length_group(self, name, nets, tolerance_mm=0.5):
-        return self.state.add_length_group(name, [self._rn(n) for n in nets], tolerance_mm)
+        """Groupe de length-matching par objets : préférer un groupe objet
+        `bus = sch.group(); bus.add(n1, n2); bus.length_tolerance_mm = 0.5`."""
+        from ..core.net import NetGroup
+        if isinstance(name, NetGroup):
+            g = name
+            for n in nets:
+                g.add(n)
+            g.length_tolerance_mm = tolerance_mm
+            self.sync_group_object(g)
+            return self.state.add_length_group(g.label or f"group:{id(g)}",
+                                               [self.resolve_net(n) for n in g.nets], tolerance_mm)
+        return self.state.add_length_group(name, [self.resolve_net(_require_object(n, "Net")) for n in nets], tolerance_mm)
 
-    def add_impedance_rule(self, name, z0_ohm, net_pattern, tolerance_pct=10.0):
-        return self.state.add_impedance_rule(name, z0_ohm, self._rn(net_pattern), tolerance_pct)
+    def add_impedance_rule(self, name, z0_ohm, net, tolerance_pct=10.0):
+        _require_object(net, "Net")
+        return self.state.add_impedance_rule(name, z0_ohm, self.resolve_net(net), tolerance_pct)
 
     def add_custom_rule(self, name, kind, min_mm, net_a=None, net_b=None):
-        return self.state.add_custom_rule(
-            name, kind, min_mm,
-            net_a=None if net_a is None else self._rn(net_a),
-            net_b=None if net_b is None else self._rn(net_b))
+        return self.add_custom_rule_object(kind, min_mm, net_a=net_a, net_b=net_b, name=name)
+
+    def add_custom_rule_object(self, kind, min_mm, net_a=None, net_b=None, name=None):
+        """Règle custom par objets : `hv.clearance_to(gnd, 3.0)` ou
+        `p.add_custom_rule_object('clearance', 3.0, net_a=hv, net_b=gnd)`."""
+        from ..core.net import Rule
+        if isinstance(kind, Rule):
+            kind = kind.value
+        ka = None if net_a is None else self.resolve_net(_require_object(net_a, "Net"))
+        kb = None if net_b is None else self.resolve_net(_require_object(net_b, "Net"))
+        nm = name or f"{kind}:{ka}/{kb}"
+        return self.state.add_custom_rule(nm, kind, min_mm, net_a=ka, net_b=kb)
 
     def waive(self, rule, ref=None, net=None):
+        from ..core.net import Rule
+        _r = Rule.of(rule)
+        rule = _r.value if isinstance(_r, Rule) else _r
+        if ref is not None:
+            _require_object(ref, "Component")
+        if net is not None:
+            _require_object(net, "Net")
         return self.state.waive(
             rule,
             ref=None if ref is None else self.resolve_ref(ref),
@@ -340,24 +483,57 @@ class BoardProject:
                 if entry not in silk:
                     silk.append(entry)
 
-    def diff_pair(self, name, net_p, net_m, **kw):
-        """Declares a pair differential between deux nets (objects Net/PinRef
-        or noms) : length matching auto + DRC skew/width."""
-        return self.state.diff_pair(name, self.resolve_net(net_p),
-                                    self.resolve_net(net_m), **kw)
+    def diff_pair(self, net_p, net_m, label=None, **kw):
+        """Déclare une paire différentielle par objets : `usb = sch.diff_pair(dp, dm)`
+        (crée l'objet DiffPair), ou `p.diff_pair(dp, dm, gap_mm=0.15)` ici.
+        Length matching auto + DRC skew/width."""
+        _require_object(net_p, "Net")
+        _require_object(net_m, "Net")
+        pair = self.schematic.diff_pair(net_p, net_m, label=label)
+        if kw.get("gap_mm") is not None or kw.get("spacing_mm") is not None:
+            pair.gap_mm = kw.get("gap_mm", kw.get("spacing_mm"))
+        if kw.get("width_mm") is not None:
+            pair.width_mm = kw["width_mm"]
+        if kw.get("impedance") is not None:
+            pair.impedance = kw["impedance"]
+        if kw.get("tolerance_mm") is not None:
+            pair.tolerance_mm = kw["tolerance_mm"]
+        self.sync_group_object(pair)
+        return pair
 
-    def route_diff_pair(self, name, grid_mm=0.1):
-        """Route the deux nets of the pair then length-matche (trombone)."""
+    def route_diff_pair(self, pair, grid_mm=0.1):
+        """Route la paire (objet DiffPair) puis length-matche (trombone)."""
+        from ..core.net import DiffPair
+        if isinstance(pair, DiffPair):
+            return self.route_diff_pair_object(pair, grid_mm=grid_mm)
+        return self.route_diff_pair_object(self._pair_by_label(pair), grid_mm=grid_mm)
+
+    def _pair_by_label(self, label):
+        for p in getattr(self.schematic, "diff_pairs", []):
+            if p.label == label:
+                return p
+        raise KeyError(f"paire différentielle inconnue: {label!r} (utiliser sch.diff_pair(dp, dm))")
+
+    def route_diff_pair_object(self, pair, grid_mm=0.1):
+        """Route un objet DiffPair : enregistre la règle puis route P+M+trombone."""
         from .router import route_diff_pair as _rdp
-        return _rdp(self.state, name, grid_mm=grid_mm)
+        self.sync_group_object(pair)
+        label = pair.label or f"diff:{self.resolve_net(pair.net_p)}/{self.resolve_net(pair.net_m)}"
+        return _rdp(self.state, label, grid_mm=grid_mm)
 
-    def route(self, net, grid_mm=0.1):
-        return connect_net(self.state, self.resolve_net(net), grid_mm=grid_mm)
+    def route(self, net, grid_mm=None, max_attempts=50, time_budget_ms=2000):
+        """Route a net (objet Net/PinRef) (A* + vias), logged. `time_budget_ms` :
+        budget by call A* (timeout court Side Rust)."""
+        _require_object(net, "Net")
+        return connect_net(self.state, self.resolve_net(net), grid_mm=grid_mm,
+                           max_attempts=max_attempts, time_budget_ms=time_budget_ms)  # grid_mm=None -> board.grid_mm
 
     def route_net(self, net, **kw):
+        _require_object(net, "Net")
         return self.state.route_net(self.resolve_net(net), **kw)
 
     def add_plane(self, name, net, **kw):
+        _require_object(net, "Net")
         return self.state.add_plane(name, self.resolve_net(net), **kw)
 
     def plane_strategy(self, stackup="4L"):
@@ -396,12 +572,6 @@ class BoardProject:
                 f"auto_place: {len(bad)} erreur(s) DRC de placement — placement invalide "
                 f"(voir ci-dessus) ; corriger footprints/contraintes/preplace.")
         return placed
-
-    def route(self, net, grid_mm=None, max_attempts=50, time_budget_ms=2000):
-        """Route a net (A* + vias), logged. `time_budget_ms` : budget by
-        call A* (timeout court Side Rust)."""
-        return connect_net(self.state, net, grid_mm=grid_mm, max_attempts=max_attempts,
-                           time_budget_ms=time_budget_ms)  # grid_mm=None -> board.grid_mm
 
     def escape_fanout(self, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                       via_in_pad=False, nets=None, refs=None):
@@ -668,6 +838,8 @@ class BoardProject:
             if net.name and any(pin.io.type in (_IOT.POWER, _IOT.GROUND) and pin.io.plan
                                  for pin in net.pins):
                 plane_nets.add(net.name)
+        self.sync_object_rules()
+        by_name = {n.name: n for n in self.schematic.nets}
         pairs = [r for r in self.state.data["rules"]["custom_rules"]
                  if r.get("kind") == "diff_pair"]
         paired_nets = {n for r in pairs for n in r.get("nets", [])}
@@ -678,7 +850,7 @@ class BoardProject:
                 results[rule["name"]] = self.route_diff_pair(rule["name"], grid_mm=grid_mm)
             else:
                 for n in nets:
-                    results[n] = self.route(n, grid_mm=grid_mm)
+                    results[n] = self.route(by_name[n], grid_mm=grid_mm)
         singles = [net for net in self.expected_nets
                    if not (skip_plane_nets and net in plane_nets) and net not in paired_nets]
         # rails of alim/ground of abord : on a shape constraint (anneau) their traces
@@ -761,7 +933,7 @@ class BoardProject:
                 # on ripped d'abord the net (ses segments partiels bloquent), puis
                 # re-routage dur from zéro
                 self.state.route_net(net, segments=[], vias=[])
-                results[net] = self.route(net, grid_mm=grid_mm,
+                results[net] = self.route(by_name[net], grid_mm=grid_mm,
                                           max_attempts=6, time_budget_ms=3000)
         # passe of secours : congestion negotiated (PathFinder) for the derniers nets
         # still cut, with rip-up nets in conflit -> re-routing dur
@@ -806,7 +978,7 @@ class BoardProject:
                 _victim = min(_segs, key=lambda n: (_segs[n], n))
                 _seq = self.state.data["history"][-1]["seq"] if self.state.data["history"] else 0
                 self.state.route_net(_victim, segments=[], vias=[])
-                self.route(_victim, grid_mm=grid_mm, max_attempts=4, time_budget_ms=1500)
+                self.route(by_name[_victim], grid_mm=grid_mm, max_attempts=4, time_budget_ms=1500)
                 # garde-fou : si le rip-up + re-routage aggrave le DRC, on annule
                 _now = _err_count()
                 if _now > _best:
@@ -887,7 +1059,7 @@ class BoardProject:
     def check(self):
         """DRC complet ; prints the stats then returns the violations (errors +
         warnings) and the stocke."""
-        self._sync_object_attrs()
+        self.sync_object_rules()
         self.stats()
         violations = run_drc(self.state, expected_nets=self.expected_nets)
         self.state.record_violations(violations)
@@ -972,6 +1144,14 @@ def board(path="board_state.json", **board_kwargs):
 
 
 def current_board():
+    global _current
     if _current is None:
         raise RuntimeError("no board courante : appelez of abord board(...) after new_schematic(...)")
     return _current
+
+
+def _register_current(project):
+    """La dernière board créée devient la board courante (cohérent avec
+    current_schematic() : `R1.place(...)`/`sig.route()` visent cette board)."""
+    global _current
+    _current = project

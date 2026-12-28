@@ -261,9 +261,9 @@ def ring_routing():
     # escape fan-out du connecteur (pads J1 au pas de 2 mm) avant le batch
     # CC (R1.pin1) entre les pads VBUS et DP de J1 : on le route AVANT la paire
     # USB pour qu'il prenne son corridor avant J1.DM/DP
-    ng.priority("R1.pin1")
+    ng.priority(ng.current_schematic().find("R1.pin1"))
     # paire USB routée ensemble (P d'abord, M voit les traces de P : pas de croisement)
-    ng.diff_pair("USB_D", "J1.DP", "J1.DM", spacing_mm=0.3)
+    ng.diff_pair(J1.DP, J1.DM, spacing_mm=0.3)
     try:
         ng.route_all(grid_mm=0.1, time_budget_ms=1500, total_budget_ms=30000, retry_max_total_ms=5000,
                      rescue_max_total_ms=0)

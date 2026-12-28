@@ -76,21 +76,63 @@ p.place("R1", 10, 10, footprint=fp)
 - **Libraries KiCad-8 writables** : `ng.lib()` exporte footprints/symboles
   in `.kicad_mod` / `.kicad_sym` ouvrables in KiCad (§22).
 
-## 4. Routing and rules electrical
+## 4. Routing and rules electrical — 100 % objets (aucun nom en string)
+
+Toutes les consignes se posent **sur les objets** (`Net`, `NetGroup`,
+`DiffPair`, `NetClass`, `Component`) ; un string passé à l'API lève
+`TypeError`. Le seul point d'entrée string est le lookup hiérarchique
+`sch.find("STAGE1/VIN")`, qui retourne l'objet (pour surcharger une consigne
+depuis le parent). Les noms en slashes ne sont dérivés que pour la netlist,
+le debug et le Gerber.
 
 ```python
-p.route("SIG")                 # or route_all(), route_diff_pair(...)
-p.diff_pair("USB", usb_p, usb_m, gap_mm=0.15, width_mm=0.2)
-p.net_options("VCC", current_a=3.0, voltage_v=12.0)   # or attributes on the object net
-p.add_length_group("BUS", [n1, n2, n3], tolerance_mm=0.5)
-p.add_impedance_rule("USB", z0_ohm=90, net_pattern="USB*")
-p.add_custom_rule("HV", "clearance", 3.0, net_a="HV", net_b="GND")
-p.waive("clearance", net="SIG")                    # waiver documented
+# consignes direct on the fil (objet Net)
+vcc.width_mm = 0.5; vcc.clearance_mm = 0.3
+vcc.current_a = 3.0; vcc.voltage_v = 12.0
+sig.route_options(width_mm=0.25)     # idem, en une appel
+sig.route()                          # route ce net (board courante)
+sig.waive(Rule.CLEARANCE)             # waiver documenté (enum Rule)
+hv.clearance_to(gnd, min_mm=3.0)    # règle custom entre deux objets
+
+# groupe de nets = objet : membres par objets, consignes posées dessus
+power = sch.group()                  # NetGroup (label optionnel, lookup/debug)
+power.add(vbus, v3v3, gnd)            # objets Net
+power.width_mm = 0.5; power.clearance_mm = 0.3
+power.length_tolerance_mm = 0.5       # active le length-matching du groupe
+power.route()                        # route tous les nets du groupe
+
+# paire différentielle = objet
+usb = sch.diff_pair(dp, dm)          # DiffPair
+usb.impedance = 90.0; usb.gap_mm = 0.15; usb.tolerance_mm = 0.25
+usb.route()                          # DP + DM + trombone
+
+# classe de nets = objet
+pwr = sch.net_class("PWR"); pwr.add(vbus); pwr.clearance_mm = 0.5
+p.assign_net_class(vbus, pwr)       # ou pwr.add(vbus)
+
+p.priority(clk, usb)                 # objets Net / DiffPair, routes d'abord
+p.route_all()                        # découvre groupes/paires via sch (objets)
 ```
 
+- **Précédence** (board/IPC < classe de nets < groupe/paire < consigne du net)
+  applied by `class_rules` ; le routeur et le DRC lisent les mêmes règles.
 - `net.current_a` / `net.voltage_v` on the object Net → DRC ampacity, isolation
   (clearance dependent of the voltage, interne vs externe, tenue dielectric
   between layers, pression ambiante globale `ambient_pressure_hpa`).
+
+### 4.1 Feuilles hiérarchiques et marqueurs multi-fichiers
+
+```python
+with sch.sheet("STAGE1"):            # les nets créés dedans -> "STAGE1/..."
+    vin = sch.net("VIN")
+    stage = PowerStage(vin, ...)      # power_stage.py déclare SES consignes
+```
+
+Chaque fichier du design (racine + composants hiérarchiques) utilise les
+mêmes marqueurs `@design` / `@placement` / `@routing` ; le runner les exécute
+stage par stage, racine d'abord. Placement sur les objets Component :
+`R1.place(10, 10)`, `C1.place(R1.x + 2, R1.y)`, `C1.near(R1, max_mm=2.0)`,
+`U1.fix()` — coordonnées absolues, composables via `.x`/`.y`.
 
 ## 5. Masque, silkscreen, paste, logo
 

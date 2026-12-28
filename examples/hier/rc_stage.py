@@ -1,8 +1,10 @@
-"""Under-design RC, in its propre file : components of base + builder.
-Imported by power_stage.py (object hierarchical) then by hierarchical_demo.py.
+"""Sous-design RC, dans son propre fichier, appelé par le @design de
+power_stage.py (mêmes marqueurs côté racine). La feuille "RC" est imbriquée
+sous "STAGE1" : les nets créés ici ont un nom dérivé "STAGE1/RC/..."
+(debug/netlist/Gerber only).
 """
 
-from pcbc import Component, IO, IOType
+from pcbc import Component, IO, IOType, current_schematic
 
 
 class Resistor(Component):
@@ -26,7 +28,13 @@ class Capacitor(Component):
 
 
 def build_rc_stage(vin, vout, gnd):
-    """Construit the stage RC (R serial + C towards ground) in the schematic current."""
+    """Construit le stage RC (R série + C vers la masse) ; consignes du groupe
+    "RC_SIG" posées dans la sous-feuille "RC" (relative à ce fichier)."""
+    sch = current_schematic()
+    with sch.sheet("RC"):                     # sous-feuille -> "STAGE1/RC"
+        sig = sch.group("RC_SIG")
+        sig.add(vout)                         # vout devient "STAGE1/VOUT" côté racine
+        sig.width_mm = 0.25                   # consigne de groupe relative à cette feuille
     r = Resistor(vin, vout)
     c = Capacitor(vout, gnd)
     return r, c

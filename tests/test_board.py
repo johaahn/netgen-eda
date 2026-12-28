@@ -8,6 +8,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from pcbc.board import BoardState, Violation, ipc_rules, run_drc
 
 
+def _o(p, name):
+    """Lookup objet par nom hiérarchique (seul point d'entrée string des tests)."""
+    return p.schematic.find(name)
+
+
+
 def make_state(**board):
     state = BoardState()
     state.set_board(board.get("width_mm", 100), board.get("height_mm", 80),
@@ -488,7 +494,7 @@ class TestNetClassRules(unittest.TestCase):
 
     def test_custom_clearance_rule(self):
         state = make_state(ipc_class="2")
-        state.add_custom_rule("HV clearance", "clearance", 2.0, net_a="HV*", net_b="*")
+        state.add_custom_rule("HV clearance", "clearance", 2.0, net_a="HV*", net_b=None)
         state.route_net("HV1", segments=[{"from": [0, 0], "to": [10, 0], "layer": "top"}])
         state.route_net("SIG", segments=[{"from": [0, 0.5], "to": [10, 0.5], "layer": "top"}])
         violations = run_drc(state)
@@ -1213,7 +1219,7 @@ class TestRoutePriority(unittest.TestCase):
         prj.state.place("U1", 10, 20, footprint={"w_mm": 4, "h_mm": 6, "pads": pads})
         pads_j = [dict(p, x=-p["x"]) for p in pads]
         prj.state.place("J1", 50, 20, footprint={"w_mm": 4, "h_mm": 6, "pads": pads_j})
-        prj.priority("N_C", "N_A")
+        prj.priority(_o(prj, "N_C"), _o(prj, "N_A"))
         self.assertEqual(prj.state.data["rules"]["route_priority"], ["N_C", "N_A"])
         order = []
         import importlib as _il
@@ -1430,7 +1436,7 @@ class TestDiffPair(unittest.TestCase):
         prj.state.place("J1", 50, 20, footprint={"w_mm": 4, "h_mm": 4,
             "pads": [{"name": "1", "net": "USB_DP", "x": -2, "y": -2, "size_mm": 0.6},
                      {"name": "2", "net": "USB_DM", "x": -2, "y": 2, "size_mm": 0.6}]})
-        prj.diff_pair("USB", "USB_DP", "USB_DM", tolerance_mm=0.5, width_mm=0.2)
+        prj.diff_pair(_o(prj, "USB_DP"), _o(prj, "USB_DM"), label="USB", tolerance_mm=0.5, width_mm=0.2)
         res = prj.route_all(grid_mm=0.5)
         self.assertTrue(res["USB"])
         errs = [x for x in run_drc(prj.state) if x.severity == "error"]
@@ -1459,8 +1465,8 @@ class TestDiffPair(unittest.TestCase):
         prj.state.place("J1", 70, 30, footprint={"w_mm": 6, "h_mm": 4,
             "pads": [{"name": "1", "net": "N1", "x": -2, "y": -8, "size_mm": 0.6},
                      {"name": "2", "net": "N2", "x": -2, "y": 8, "size_mm": 0.6}]})
-        prj.net_options("N1", length_group="BUS", tolerance_mm=0.5)
-        prj.net_options("N2", length_group="BUS", tolerance_mm=0.5, impedance=50.0)
+        prj.net_options(_o(prj, "N1"), length_group="BUS", tolerance_mm=0.5)
+        prj.net_options(_o(prj, "N2"), length_group="BUS", tolerance_mm=0.5, impedance=50.0)
         # width auto calculee for Z0=50 : NOT of snap grille (2N+1) when a
         # regle of impedance applies — the width is imposee by Z0
         w = prj.state.data["rules"]["net_options"]["N2"]["width_mm"]
