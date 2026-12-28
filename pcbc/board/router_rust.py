@@ -5,6 +5,13 @@ Build : cd rust && cargo build --release && cp target/release/libpcbc_rust.so pc
 
 import json
 
+# board_uid pour lequel la grille ROUTED Rust de CE processus est peuplee.
+# None = processus frais : la grille ROUTED in-memory Rust est vide, il faut
+# renvoyer TOUS les segments existants (pas que le delta _routed_sent persisté
+# dans le JSON), sinon les pistes reprises depuis un state chargees du JSON
+# seraient invisibles pour l'A* et les nouveaux traces les traverseraient.
+_rust_routed_uid = None
+
 
 def _uid_str(data):
     uid = data.get("_board_uid")
@@ -129,15 +136,21 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
             vias_all.append([via["x"], via["y"], float(via.get("pad_mm", 0.6)) / 2 + clearance + own_w / 2, mask])
     # DELTA : seules the traces/vias routed from the dernier call are sent
     # (the marquage cumulatif ROUTED is preserved Side Rust between the calls)
-    sent = state.data.setdefault("_routed_sent", {"segs": 0, "vias": 0})
+    # MAIS si ce processus Rust n'a pas encore vu ce board_uid (reprise depuis un
+    # JSON sauvegarde), la grille ROUTED in-memory est vide : renvoyer ALL les
+    # segments existants, pas que le delta _routed_sent persiste dans le JSON.
+    global _rust_routed_uid
+    uid = _uid_str(state.data)
+    if _rust_routed_uid != uid:
+        _rust_routed_uid = uid
+        sent = {"segs": 0, "vias": 0}
+    else:
+        sent = state.data.setdefault("_routed_sent", {"segs": 0, "vias": 0})
     segs = segs_all[sent["segs"]:]
     vias = vias_all[sent["vias"]:]  # delta : written in the grid ROUTED Side Rust
-    sent["segs"] = len(segs_all)
-    sent["vias"] = len(vias_all)
+    state.data["_routed_sent"] = {"segs": len(segs_all), "vias": len(vias_all)}
     # the grid of occupation (prefill) is the SEULE representation of points interdits :
     # outline, cutouts, NPTH, components -> written in the grid, lus in base Side Rust
-    import uuid as _uuid
-    uid = _uid_str(state.data)
     occ = state.data.get("_occupancy_grid")
     if (state.data.get("_grid_uid") != uid or occ is None
             or abs(float(occ.get("grid_mm", 0)) - float(grid_mm)) > 1e-9):
