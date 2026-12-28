@@ -13,6 +13,18 @@ import json
 _rust_routed_uid = None
 
 
+def reset_rust_routed(state):
+    """Vide la grille ROUTED in-memory (après un rip-up) et force le prochain
+    build_base_payload à renvoyer TOUS les segments courants au Rust."""
+    global _rust_routed_uid
+    if HAS_RUST:
+        try:
+            pcbc_rust.routed_reset(json.dumps({"board_uid": _uid_str(state.data)}))
+        except AttributeError:
+            pass  # .so ancien sans routed_reset : le resend seul ne suffit pas
+    _rust_routed_uid = None
+
+
 def _uid_str(data):
     uid = data.get("_board_uid")
     if uid is None:

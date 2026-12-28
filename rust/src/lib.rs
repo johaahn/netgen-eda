@@ -852,6 +852,23 @@ fn halo_clear() -> PyResult<String> {
     Ok("{}".to_string())
 }
 
+/// Vide la grille ROUTED si elle correspond au board_uid donné : le prochain
+/// appel astar recrée une grille vierge pour ce uid et le payload Python
+/// renvoie alors TOUS les segments courants (resend complet, voir
+/// router_rust._rust_routed_uid). Utilisé après un rip-up.
+#[pyfunction]
+fn routed_reset(payload: &str) -> PyResult<String> {
+    #[derive(Deserialize)]
+    struct P { #[serde(default)] board_uid: String }
+    let p: P = serde_json::from_str(payload)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let mut r = ROUTED.lock().unwrap();
+    if r.as_ref().map(|(u, _)| u.as_str()) == Some(p.board_uid.as_str()) {
+        *r = None;
+    }
+    Ok("{}".to_string())
+}
+
 #[pyfunction]
 fn halo_info() -> PyResult<String> {
     let h = HALO.lock().unwrap();
@@ -908,6 +925,7 @@ fn pcbc_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(halo_mark, m)?)?;
     m.add_function(wrap_pyfunction!(halo_info, m)?)?;
     m.add_function(wrap_pyfunction!(halo_clear, m)?)?;
+    m.add_function(wrap_pyfunction!(routed_reset, m)?)?;
     m.add_function(wrap_pyfunction!(grid_candidates, m)?)?;
     Ok(())
 }
