@@ -57,6 +57,17 @@ class Net:
         from ..board.project import current_board
         return current_board().route(self, **kw)
 
+    def waypoint(self, x, y, layer="top"):
+        """Point de passage obligé : `sig.waypoint(20, 12)` — le routage
+        rechaîne pad -> waypoints -> pads (A* chaîné)."""
+        from ..board.project import current_board
+        return current_board().waypoint(self, x, y, layer=layer)
+
+    def rip_up(self):
+        """Retire tout le routage de ce net (pour le refaire autrement)."""
+        from ..board.project import current_board
+        return current_board().remove_net(self)
+
     def waive(self, rule):
         """Waive documenté sur ce net : `sig.waive(Rule.CLEARANCE)`."""
         from ..board.project import current_board
