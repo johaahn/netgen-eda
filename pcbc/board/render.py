@@ -364,3 +364,118 @@ def render_png(state, path, scale=10.0, highlight_nets=None, show_planes=True,
             cv.circle(X(float(p["x"])), Y(float(p["y"])), ps * s / 2.0, (212, 168, 42), fill=True)
     cv.save(path)
     return path
+
+
+def render_drawing_svg(state, path=None, scale=5.0, margin_mm=18.0):
+    """Dessin 2D coté de la carte vue de dessus (plan) : contour, découpes,
+    trous NPTH, composants avec leur référence, et cotes X (largeur) et Y
+    (hauteur) de l'encombrement de la carte avec flèches et cotes en mm.
+
+    Pur stdlib. Retourne le SVG ; l'écrit dans `path` si fourni."""
+    from .geometry import cutout_polygons, outline_polygon, polygon_bbox, npth_absolute_points
+    board = state.data["board"]
+    poly = outline_polygon(board)
+    minx, miny, maxx, maxy = polygon_bbox(poly)
+    dim_x = maxx - minx
+    dim_y = maxy - miny
+    m = margin_mm
+    W = (maxx - minx + 2 * m) * scale
+    H = (maxy - miny + 2 * m) * scale
+
+    def X(px):
+        return (px - minx + m) * scale
+
+    def Y(py):
+        return (py - miny + m) * scale
+
+    def esc(s):
+        return html.escape(str(s))
+
+    dim_c = "#0a6cff"
+    txt_c = "#222222"
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{W:.0f}" height="{H:.0f}" '
+        f'viewBox="0 0 {W:.1f} {H:.1f}">',
+        f'<rect x="0" y="0" width="{W:.1f}" height="{H:.1f}" fill="#ffffff"/>',
+        f'<text x="{W / 2:.1f}" y="{m * scale * 0.55:.1f}" font-size="{scale * 1.6:.1f}" '
+        f'text-anchor="middle" fill="{txt_c}" font-family="monospace">Vue de dessus — cotes en mm</text>',
+    ]
+    d = "M" + " L".join(f"{X(px):.1f},{Y(py):.1f}" for px, py in poly) + " Z"
+    parts.append(f'<path d="{d}" fill="#e8f5e9" stroke="#222222" stroke-width="{scale * 0.25:.1f}"/>')
+    for cut in cutout_polygons(board):
+        cd = "M" + " L".join(f"{X(px):.1f},{Y(py):.1f}" for px, py in cut) + " Z"
+        parts.append(f'<path d="{cd}" fill="#ffffff" stroke="#222222" stroke-width="{scale * 0.2:.1f}"/>')
+    for hole in board.get("npth") or []:
+        hx, hy = X(float(hole["x"])), Y(float(hole["y"]))
+        shape = hole.get("shape", {})
+        stype = shape.get("type", "circle")
+        if stype == "circle":
+            r = float(shape["diameter_mm"]) * scale / 2.0
+            parts.append(f'<circle cx="{hx:.1f}" cy="{hy:.1f}" r="{r:.1f}" fill="#ffffff" '
+                         f'stroke="#222222" stroke-width="{scale * 0.2:.1f}"/>')
+        elif stype == "slot":
+            sw = float(shape["width_mm"]) * scale
+            sl = float(shape["length_mm"]) * scale
+            ang = float(shape.get("angle", 0.0))
+            parts.append(f'<rect x="{hx - sl / 2:.1f}" y="{hy - sw / 2:.1f}" width="{sl:.1f}" '
+                         f'height="{sw:.1f}" rx="{sw / 2:.1f}" fill="#ffffff" stroke="#222222" '
+                         f'stroke-width="{scale * 0.2:.1f}" transform="rotate({ang:.1f} {hx:.1f} {hy:.1f})"/>')
+        else:
+            pts = npth_absolute_points(hole) or []
+            if pts:
+                pstr = " ".join(f"{X(px):.1f},{Y(py):.1f}" for px, py in pts)
+                parts.append(f'<polygon points="{pstr}" fill="#ffffff" stroke="#222222" '
+                             f'stroke-width="{scale * 0.2:.1f}"/>')
+    for ref, entry in sorted(state.data["placement"].items()):
+        if entry.get("layer", "top") != "top":
+            continue
+        fp = entry.get("footprint") or {}
+        fw, fh = float(fp.get("w_mm", 2.0)), float(fp.get("h_mm", 2.0))
+        rot = float(entry.get("rot", 0)) % 360
+        if rot % 90 == 0 and rot % 180 != 0:
+            fw, fh = fh, fw
+        x = X(float(entry["x"])) - fw * scale / 2
+        y = Y(float(entry["y"])) - fh * scale / 2
+        parts.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{fw * scale:.1f}" height="{fh * scale:.1f}" '
+                     f'fill="#eeeeee" stroke="#2a2a2a" stroke-width="{scale * 0.15:.1f}"/>')
+        parts.append(f'<text x="{X(float(entry["x"])):.1f}" y="{Y(float(entry["y"])):.1f}" '
+                     f'font-size="{scale * 0.7:.1f}" text-anchor="middle" dominant-baseline="middle" '
+                     f'fill="#2a2a2a" font-family="monospace">{esc(ref)}</text>')
+
+    # --- cotes X (en dessous) et Y (à gauche) ---
+    aw = scale * 1.2  # demi-longueur de la flèche
+    y_dim = Y(maxy) + m * scale * 0.55
+    x_dim = X(minx) - m * scale * 0.55
+    parts.append(f'<line x1="{X(minx):.1f}" y1="{Y(maxy):.1f}" x2="{X(minx):.1f}" y2="{y_dim + aw:.1f}" '
+                 f'stroke="{dim_c}" stroke-width="{scale * 0.12:.1f}"/>')
+    parts.append(f'<line x1="{X(maxx):.1f}" y1="{Y(maxy):.1f}" x2="{X(maxx):.1f}" y2="{y_dim + aw:.1f}" '
+                 f'stroke="{dim_c}" stroke-width="{scale * 0.12:.1f}"/>')
+    parts.append(f'<line x1="{X(minx):.1f}" y1="{y_dim:.1f}" x2="{X(maxx):.1f}" y2="{y_dim:.1f}" '
+                 f'stroke="{dim_c}" stroke-width="{scale * 0.12:.1f}"/>')
+    for xx, sgn in ((X(minx), 1), (X(maxx), -1)):
+        parts.append(f'<polygon points="{xx:.1f},{y_dim:.1f} '
+                     f'{xx + sgn * aw:.1f},{y_dim - aw * 0.35:.1f} {xx + sgn * aw:.1f},{y_dim + aw * 0.35:.1f}" '
+                     f'fill="{dim_c}"/>')
+    parts.append(f'<text x="{(X(minx) + X(maxx)) / 2:.1f}" y="{y_dim + scale * 1.5:.1f}" '
+                 f'font-size="{scale * 1.1:.1f}" text-anchor="middle" fill="{dim_c}" '
+                 f'font-family="monospace">X = {dim_x:.2f} mm</text>')
+    parts.append(f'<line x1="{X(minx):.1f}" y1="{Y(miny):.1f}" x2="{x_dim - aw:.1f}" y2="{Y(miny):.1f}" '
+                 f'stroke="{dim_c}" stroke-width="{scale * 0.12:.1f}"/>')
+    parts.append(f'<line x1="{X(minx):.1f}" y1="{Y(maxy):.1f}" x2="{x_dim - aw:.1f}" y2="{Y(maxy):.1f}" '
+                 f'stroke="{dim_c}" stroke-width="{scale * 0.12:.1f}"/>')
+    parts.append(f'<line x1="{x_dim:.1f}" y1="{Y(miny):.1f}" x2="{x_dim:.1f}" y2="{Y(maxy):.1f}" '
+                 f'stroke="{dim_c}" stroke-width="{scale * 0.12:.1f}"/>')
+    for yy, sgn in ((Y(miny), 1), (Y(maxy), -1)):
+        parts.append(f'<polygon points="{x_dim:.1f},{yy:.1f} '
+                     f'{x_dim - aw * 0.35:.1f},{yy + sgn * aw:.1f} {x_dim + aw * 0.35:.1f},{yy + sgn * aw:.1f}" '
+                     f'fill="{dim_c}"/>')
+    parts.append(f'<text x="{x_dim - scale * 1.5:.1f}" y="{(Y(miny) + Y(maxy)) / 2:.1f}" '
+                 f'font-size="{scale * 1.1:.1f}" text-anchor="middle" fill="{dim_c}" '
+                 f'font-family="monospace" transform="rotate(-90 {x_dim - scale * 1.5:.1f} '
+                 f'{(Y(miny) + Y(maxy)) / 2:.1f})">Y = {dim_y:.2f} mm</text>')
+    parts.append("</svg>")
+    svg = "\n".join(parts)
+    if path is not None:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(svg)
+    return svg

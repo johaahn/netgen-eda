@@ -6,7 +6,8 @@ class Component:
     ref_prefix = None
 
     def __init__(self, ios, value=None, tol=None, vrating=None, footprint=None,
-                 mpns=None, mounted=True, current_ma=None, current_ma_max=None):
+                 mpns=None, mounted=True, current_ma=None, current_ma_max=None,
+                 datasheet=None):
         object.__setattr__(self, "_ios", {io.name: io for io in ios})
         object.__setattr__(self, "_pinrefs", {io.name: PinRef(self, io) for io in ios})
         object.__setattr__(self, "value", value)
@@ -18,6 +19,7 @@ class Component:
         object.__setattr__(self, "current_ma", current_ma)
         object.__setattr__(self, "current_ma_max", current_ma_max)
         object.__setattr__(self, "max_current_a", None)  # sum of currents nets of pins -> DRC component_current
+        object.__setattr__(self, "datasheet", datasheet)  # URL of the datasheet fabricant
         object.__setattr__(self, "silk_text", None)  # text silkscreened at the level of component -> F.SilkS
         object.__setattr__(self, "designator", None)
         object.__setattr__(self, "sheet_path", ())

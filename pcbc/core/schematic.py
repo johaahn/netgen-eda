@@ -338,23 +338,28 @@ class Schematic:
             )
             g = groups.setdefault(key, {"qty": 0, "designators": [], "class": c.__class__.__name__,
                                        "value": c.value, "tol": c.tol, "vrating": c.vrating,
-                                       "footprint": c.footprint, "mpns": list(c.mpns)})
+                                       "footprint": c.footprint, "mpns": list(c.mpns),
+                                       "datasheets": []})
             g["qty"] += 1
             g["designators"].append(c.designator)
+            if c.datasheet and c.datasheet not in g["datasheets"]:
+                g["datasheets"].append(c.datasheet)
         return list(groups.values())
 
     def display_bom(self):
-        print("qty;designators;class;value;tol;vrating;footprint;mpns")
+        print("qty;designators;class;value;tol;vrating;footprint;mpns;datasheet")
         for g in self.bom():
             des = g["designators"]
             des_str = des[0] if len(des) == 1 else f"{des[0]}..{des[-1]}"
             print(
                 f"{g['qty']};{des_str};{g['class']};{g['value']};{g['tol']};"
-                f"{g['vrating']};{g['footprint']};{' | '.join(g['mpns'])}"
+                f"{g['vrating']};{g['footprint']};{' | '.join(g['mpns'])};"
+                f"{' | '.join(g['datasheets'])}"
             )
 
     def _bom_rows(self):
-        headers = ["qty", "designators", "class", "value", "tol", "vrating", "footprint", "mpns"]
+        headers = ["qty", "designators", "class", "value", "tol", "vrating", "footprint", "mpns",
+                   "datasheet"]
         rows = []
         for g in self.bom():
             des = g["designators"]
@@ -362,6 +367,7 @@ class Schematic:
             rows.append([
                 g["qty"], des_str, g["class"], g["value"], g["tol"],
                 g["vrating"], g["footprint"], " | ".join(g["mpns"]),
+                " | ".join(g["datasheets"]),
             ])
         return headers, rows
 
