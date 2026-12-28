@@ -58,6 +58,16 @@ def main():
     lg = hs.detect_and_apply_length_groups(ng)
     fine_nets = hs.apply_routing_methodology(ng)
     print(f"groupes length-matching: {[g['name'] for g in lg]}", flush=True)
+
+    # stratégie S1 appliquée : via d'échappement sur CHAQUE pad fine-pitch
+    # AVANT le batch (le couloir entre pads est négatif, la piste droite est
+    # impossible) ; via_in_pad pour les PTH. Best-effort (non bloquant).
+    try:
+        made = ng.escape_fanout(grid_mm=0.1, fine_pitch_mm=0.65, max_dist_mm=4.0,
+                                via_in_pad=True, nets=fine_nets)
+        print(f"escape fanout: {made} pads équipés d'un via d'échappement", flush=True)
+    except RuntimeError as e:
+        print(f"escape fanout partiel: {str(e)[:120]}", flush=True)
     print(f"fine-pitch nets en priorité: {len(fine_nets)}, groupes de largeur: {wg}", flush=True)
 
     # --- routage 100% pcbc (aucune piste amont) ---

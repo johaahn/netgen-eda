@@ -132,3 +132,28 @@ Before ALL evolution/feature of code, suivre imperatively :
    if a call bute on the 60 s, on investigue the SOURCE (obstacle, ordre of
    routing, escape manquant), not the budget. The runs longs vont in back-plan
    with output towards a file, and on not done that of lectures instantaneous then.
+
+## 5. Stratégie de routage apprise des cartes de référence (objectif : S3 à 100 %)
+
+S1 (référence routée à la main) et S2 (placement référence + routage auto)
+existent pour extraire la stratégie humaine ; à la fin seule S3 compte
+(placement + routage 100 % auto, sans référence). Règles extraites,
+génériques (aucun nom de carte/net/composant) :
+
+1. **Discipline de couches** : signaux uniquement sur les couches externes,
+   couches internes réservées aux plans ; changement de couche par un via
+   au croisement.
+2. **Diagonales 45°** : couloir diagonal entre rangées de pads ~p·√2/2, plus
+   large que le couloir droit.
+3. **Couloir = p − pad_travers − 2·clearance − w** : si ≤ 0, AUCUNE piste
+   droite ne tient entre les pads → **via d'échappement obligatoire par pad
+   fine-pitch, posé AVANT le batch** (passe d'escape fanout, via_in_pad pour
+   les PTH). La largeur de piste n'est PAS le levier quand la clearance domine.
+4. **Ordre** : escape fanout d'abord, puis nets fine-pitch (priorité), rails,
+   puis nets restants par HPWL croissant ; routage avec passage sur plans
+   autorisé si blocage (pénalité dans l'A*), plans remplis à la fin (antipads
+   auto), raccordement par vias de stitching si un plan est isolé.
+5. **Stratégie globale, pas gloutonne** : un A* séquentiel sature sur une
+   carte dense 2 couches signaux ; il faut des passes de rip-up/reroute /
+   congestion négociée, pas plus de budget par net.
+6. **Mesure** : DRC = 0 erreur en sortie de routage.
