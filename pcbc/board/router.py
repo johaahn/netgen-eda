@@ -488,6 +488,29 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
     return made
 
 
+def _pad_stub_segments(cur, goal, leg, grid_mm):
+    """Moignons exacts pad -> grille when a pad is hors grille (composant tourné
+    en degrés, ex. 45°). Returns (pre, post) : segments to add before/after the
+    segments of the leg A* (whose extrémités are snapped on the grid)."""
+    segs = leg.get("segments", [])
+    if not segs:
+        return [], []
+    pre, post = [], []
+    sx, sy = round(cur[0] / grid_mm) * grid_mm, round(cur[1] / grid_mm) * grid_mm
+    if math.hypot(cur[0] - sx, cur[1] - sy) > 1e-9:
+        first = segs[0]
+        if first.get("layer", cur[2]) == cur[2]:
+            pre.append({"from": [cur[0], cur[1]], "to": list(first["from"]),
+                        "layer": cur[2], "width_mm": first.get("width_mm", 0.2)})
+    gx, gy = round(goal[0] / grid_mm) * grid_mm, round(goal[1] / grid_mm) * grid_mm
+    if math.hypot(goal[0] - gx, goal[1] - gy) > 1e-9:
+        last = segs[-1]
+        if last.get("layer", goal[2]) == goal[2]:
+            post.append({"from": list(last["to"]), "to": [goal[0], goal[1]],
+                         "layer": goal[2], "width_mm": last.get("width_mm", 0.2)})
+    return pre, post
+
+
 def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3.0, history=None,
                 max_expansions=200000, time_budget_ms=2000, fanout=None, pth_multilayer=None):
     """Connecte between them all pads of a net (A* Rust + vias), logged.
@@ -545,7 +568,8 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
                     if leg is None:
                         ok_chain = False
                         break
-                    for seg in leg["segments"]:
+                    pre, post = _pad_stub_segments(cur, (gx_, gy_, gl), leg, g)
+                    for seg in pre + leg["segments"] + post:
                         state.add_segment(net, seg)
                     for via in leg["vias"]:
                         state.add_via(net, via)

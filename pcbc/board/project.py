@@ -428,13 +428,15 @@ class BoardProject:
             print("PLACEMENT[%s] %s (ref=%s) : %s" % (v.rule, v.type, v.ref, v.message[:100]))
         return bad
 
-    def _stitch_plane_pads(self):
+    def _stitch_plane_pads(self, grid_mm=None):
         """Via of stitching : each pad of a net servi by a plan and located on a
         other layer receives a via crossing -> the DRC the connecte at plan. The via
         is posed AT the pad if the pad is in the region of the plan, otherwise at the
         point of the region the more close of the pad (plans découpés en zones :
         a via on a pad hors zone traverserait the cuivre of a autre net) ; the routing
-        of the net then connects pad -> via."""
+        of the net then connects pad -> via.
+        `grid_mm` : grille de routage (celle de route_all) — jamais la grille board
+        en nm (anti-OOM dans astar_core)."""
         from .drc import _pad_positions, layer_index, layer_order, ipc_rules
         from .geometry import inside_board
         from .planes import plane_contains
@@ -442,7 +444,8 @@ class BoardProject:
         order = layer_order(state)
         rules = board_rules(state.data["board"])
         board = state.data["board"]
-        g = float(board.get("grid_mm") or 0.05)
+        from .placement import occupancy_grid_mm
+        g = float(grid_mm) if grid_mm else occupancy_grid_mm(board)
         for pname, plane in state.data.get("planes", {}).items():
             if plane.get("layer") not in order:
                 continue
@@ -651,7 +654,7 @@ class BoardProject:
                 f"(auto_place/preplace/move).")
         plane_nets = {p["net"] for p in self.state.data["planes"].values()}
         if skip_plane_nets:
-            self._stitch_plane_pads()  # pads of rails -> via towards the layer of plan
+            self._stitch_plane_pads(grid_mm=grid_mm)  # pads of rails -> via towards the layer of plan
         # a net is also "servi by a plan" he contient a pin set_power :
         # the nommage tardif nets peut not not match at nom Stored in the
         # plan (otherwise a rail integer serait routed in traces, grille refined at pitch

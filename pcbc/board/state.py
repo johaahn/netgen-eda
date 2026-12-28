@@ -498,7 +498,7 @@ class BoardState:
     # ------------------------------------------------------------------
 
     def preplace_edge(self, ref, t=0.5, cutout=None, offset_mm=0.0, rot=None,
-                      layer="top", footprint=None, near=None):
+                      layer="top", footprint=None, near=None, snap_rot=True):
         """Connector in edge of board : placed on the outline to the fraction `t` of
         perimeter (0..1), oriented according to the normale sortante (except `rot` explicit),
         locked and marked `on_edge`. `cutout=i` cible the internal cutout n°i ;
@@ -506,7 +506,10 @@ class BoardState:
         towards the external, negative = gap entered in the board).
         `near=(x, y)` : positionnement APPROXIMATIF + effet magnetic — the component
         is snapped on the point of outline the more close of (x, y) (generic : all
-        shape of outline, rectangle/polygon/anneau)."""
+        shape of outline, rectangle/polygon/anneau).
+        `snap_rot=True` (default) : rotation snapped at multiple of 90° (pads on the
+        grid) ; `snap_rot=False` : rotation degré exacte conservée (pads hors grille,
+        support rotation quelconque)."""
         from .geometry import outline_point_at, nearest_outline_point
         if near is not None:
             (x, y), normal = nearest_outline_point(self.data["board"], near[0], near[1],
@@ -515,9 +518,10 @@ class BoardState:
             (x, y), normal = outline_point_at(self.data["board"], t=t, cutout=cutout)
         if rot is None:
             rot = normal
-        # rotations in multiples of 90° only : pads remain aligned
-        # on the grid common (not of rotation quelconque)
-        rot = round(float(rot) / 90.0) * 90.0
+        if snap_rot:
+            # rotations in multiples of 90° only : pads remain aligned
+            # on the grid common (not of rotation quelconque)
+            rot = round(float(rot) / 90.0) * 90.0
         r = math.radians(normal)
         g = board_grid_mm(self.data["board"])
         px = x + offset_mm * math.cos(r)
@@ -550,19 +554,22 @@ class BoardState:
             footprint = copy.deepcopy(footprint)
             # golden rule : the reference colle to a point of grille (round) and the
             # offsets of pads are snapped at CEIL -> pads fall always on
-            # the grid, same if the footprint not is not a multiple of the grid
-            for pad in footprint.get("pads", []):
-                for k in ("x", "y"):
-                    if k in pad:
-                        pad[k] = snap_pad_offset_ceil(float(pad[k]), g)
-                # size of pad = multiple IMPAIR 2N+1 of the grid (error of
-                # fabrication of footprint otherwise) : snap at ceil+impair, never
-                # under the size declared — only if the grid is placed
-                if self.data["board"].get("grid_operator") is not None:
-                    from .geometry import snap_width_2n1
-                    for k in ("size_mm", "w_mm", "h_mm"):
+            # the grid, same if the footprint not is not a multiple of the grid.
+            # Exception : rotation en degrés (non multiple of 90°) — the offsets
+            # sont conservés tels quels, the pads restent hors grille by design.
+            if float(rot) % 90 == 0:
+                for pad in footprint.get("pads", []):
+                    for k in ("x", "y"):
                         if k in pad:
-                            pad[k] = snap_width_2n1(float(pad[k]), g, float(pad[k]))
+                            pad[k] = snap_pad_offset_ceil(float(pad[k]), g)
+                    # size of pad = multiple IMPAIR 2N+1 of the grid (error of
+                    # fabrication of footprint otherwise) : snap at ceil+impair, never
+                    # under the size declared — only if the grid is placed
+                    if self.data["board"].get("grid_operator") is not None:
+                        from .geometry import snap_width_2n1
+                        for k in ("size_mm", "w_mm", "h_mm"):
+                            if k in pad:
+                                pad[k] = snap_width_2n1(float(pad[k]), g, float(pad[k]))
             entry["footprint"] = footprint
         elif old is not None and "footprint" in old:
             entry["footprint"] = old["footprint"]
@@ -665,7 +672,13 @@ class BoardState:
         if not HAS_RUST:
             return
         board = self.data["board"]
-        g = float(board.get("grid_mm") or 0.05)
+        # meme grille que the buffer Rust actif (prefill/astar) : la grille board
+        # peut être bien plus fine (nm) que la grille de routage -> anti-OOM
+        occ = self.data.get("_occupancy_grid") or {}
+        g = float(occ.get("grid_mm") or 0.05)
+        if not occ:
+            from .placement import occupancy_grid_mm
+            g = occupancy_grid_mm(board)
         a, b = segment["from"], segment["to"]
         net_ids = self.data.setdefault("_net_ids", {})
         nid = net_ids.setdefault(net, len(net_ids) + 2)

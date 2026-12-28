@@ -542,13 +542,11 @@ def _pad_positions(ref, entry):
             "size_mm": float(pad.get("size_mm", max(float(pad.get("w_mm", 1.0)), float(pad.get("h_mm", 1.0))))),
             "layer": entry.get("layer", "top"),
         }
-        if pad.get("shape") == "rect":
-            entry_pad["shape"] = "rect"
-            w_mm, h_mm = float(pad["w_mm"]), float(pad["h_mm"])
-            if rot % 180 != 0:
-                w_mm, h_mm = h_mm, w_mm  # the rectangle tourne with the component
-            entry_pad["w_mm"] = w_mm
-            entry_pad["h_mm"] = h_mm
+        if pad.get("shape") in ("rect", "oval"):
+            entry_pad["shape"] = pad["shape"]
+            entry_pad["rot"] = rot  # la forme tourne avec le composant (OBB / capsule)
+            entry_pad["w_mm"] = float(pad["w_mm"])
+            entry_pad["h_mm"] = float(pad["h_mm"])
         if "drill_mm" in pad:
             entry_pad["drill_mm"] = float(pad["drill_mm"])
         if pad.get("mask") is False:
@@ -601,9 +599,13 @@ def _pad_plane_connected(pad, plane, board):
     poly = [(float(px), float(py)) for px, py in poly]
     if pad.get("w_mm") and pad.get("h_mm"):
         hw, hh = pad["w_mm"] / 2, pad["h_mm"] / 2
-        corners = [(pad["x"] - hw, pad["y"] - hh), (pad["x"] + hw, pad["y"] - hh),
-                   (pad["x"] + hw, pad["y"] + hh), (pad["x"] - hw, pad["y"] + hh)]
+        rot = math.radians(float(pad.get("rot", 0.0)))
+        c, s = math.cos(rot), math.sin(rot)
+        corners = [(pad["x"] + lx * c - ly * s, pad["y"] + lx * s + ly * c)
+                   for lx, ly in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh))]
         if any(point_in_polygon(cx, cy, poly) for cx, cy in corners):
+            return True
+        if any(point_in_polygon(px, py, corners) for px, py in poly):
             return True
         n = len(poly)
         for k in range(n):
@@ -651,7 +653,9 @@ def _check_connectivity(state, expected_nets):
                                  "x": pad["x"], "y": pad["y"], "size": pad["size_mm"],
                                  "layer": layer_index(state, pad["layer"]),
                                  "drill": pad.get("drill_mm"),
-                                 "w": pad.get("w_mm"), "h": pad.get("h_mm")})
+                                 "w": pad.get("w_mm"), "h": pad.get("h_mm"),
+                                 "rot": float(pad.get("rot", 0.0)),
+                                 "oval": pad.get("shape") == "oval"})
             segs = []
             vias = []
             for name, entry in state.data["routing"]["nets"].items():
@@ -788,7 +792,13 @@ def _check_connectivity(state, expected_nets):
                 if layer_index(state, layer) != layer_index(state, pad["layer"]) and not pad.get("drill_mm"):
                     continue
                 if pad.get("w_mm") and pad.get("h_mm"):
-                    d = _seg_rect_dist(ab[0][0], ab[0][1], ab[1][0], ab[1][1],
+                    # pad rect tourné (rotation degré) : segment ramené dans le repère du pad
+                    _r = math.radians(-float(pad.get("rot", 0.0)))
+                    _c, _s = math.cos(_r), math.sin(_r)
+                    _tr = lambda x, y: (pad["x"] + (x - pad["x"]) * _c - (y - pad["y"]) * _s,
+                                         pad["y"] + (x - pad["x"]) * _s + (y - pad["y"]) * _c)
+                    _a = _tr(ab[0][0], ab[0][1]); _b = _tr(ab[1][0], ab[1][1])
+                    d = _seg_rect_dist(_a[0], _a[1], _b[0], _b[1],
                                        pad["x"], pad["y"], pad["w_mm"] / 2, pad["h_mm"] / 2)
                     thresh = w / 2
                 else:
@@ -1157,7 +1167,12 @@ def _check_routing_python(state, violations):
     grid = board_grid_mm(board)
     if grid > 0:
         for ref in sorted(placement):
-            for pad in _pad_positions(ref, placement[ref]):
+            entry = placement[ref]
+            if float(entry.get("rot", 0)) % 90 != 0:
+                # rotation en degrés (ex. 45°) : the pads sont volontairement
+                # hors grille, the router les atteint by moignon exact
+                continue
+            for pad in _pad_positions(ref, entry):
                 for coord in (pad["x"], pad["y"]):
                     if abs(coord / grid - round(coord / grid)) > 1e-6:
                         violations.append(
@@ -1166,7 +1181,7 @@ def _check_routing_python(state, violations):
                                 severity="error",
                                 message=(f"pad of {ref} off grid {grid} mm "
                                          f"(coord {coord:.4f} mm) — not of footprint "
-                                         f"compatible or rotation no multiple of 90°"),
+                                         f"compatible (rotation multiple of 90° attendue)"),
                                 rule="pad_grid_alignment",
                                 ref=ref,
                                 x=pad["x"],
@@ -1184,6 +1199,8 @@ def _check_routing_python(state, violations):
     if grid_x:
         grid = float(grid_x)
         for ref in sorted(placement):
+            if float(placement[ref].get("rot", 0)) % 90 != 0:
+                continue  # rotation en degrés : pads hors grille volontaires, tailles libres
             for pad in _pad_positions(ref, placement[ref]):
                 if pad.get("w_mm") and pad.get("h_mm"):
                     dims = (pad["w_mm"], pad["h_mm"])
@@ -1524,7 +1541,9 @@ def _routing_payload(state):
         for pad in _pad_positions(ref, entry):
             pads.append({"ref": ref, "net": pad["net"] or "", "x": pad["x"], "y": pad["y"],
                           "size": pad["size_mm"], "layer": layer_index(state, pad["layer"]),
-                          "w": pad.get("w_mm"), "h": pad.get("h_mm"), "drill": pad.get("drill_mm")})
+                          "w": pad.get("w_mm"), "h": pad.get("h_mm"), "drill": pad.get("drill_mm"),
+                          "rot": float(entry.get("rot", 0)),
+                          "oval": pad.get("shape") == "oval"})
     return {
         "board": {"w": float(board["width_mm"]), "h": float(board["height_mm"]),
                   "grid": board_grid_mm(board), "thickness": float(board.get("thickness_mm", 1.6)),

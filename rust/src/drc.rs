@@ -228,6 +228,10 @@ struct PadIn {
     drill: Option<f64>,
     w: Option<f64>,
     h: Option<f64>,
+    #[serde(default)]
+    rot: f64, // rotation du composant (pads rect tournés = OBB)
+    #[serde(default)]
+    oval: bool, // pad ovale KiCad = capsule (stade), pas un rect
 }
 
 fn orient(px: f64, py: f64, qx: f64, qy: f64, rx: f64, ry: f64) -> f64 {
@@ -254,6 +258,66 @@ fn segs_intersect(ax1: f64, ay1: f64, ax2: f64, ay2: f64,
     if o3.abs() < 1e-12 && on_seg(bx1, by1, ax1, ay1, bx2, by2) { return true; }
     if o4.abs() < 1e-12 && on_seg(bx1, by1, ax2, ay2, bx2, by2) { return true; }
     false
+}
+
+/// squelette d'une capsule (pad ovale) : segment central le long du grand axe
+fn capsule_spine(cx: f64, cy: f64, w: f64, h: f64, rot: f64) -> ((f64, f64), (f64, f64)) {
+    let r = w.min(h) / 2.0;
+    let l = (w.max(h) - 2.0 * r).max(0.0);
+    let ang = if w >= h { rot } else { rot + 90.0 };
+    let a = ang.to_radians();
+    let (c, s) = (a.cos(), a.sin());
+    ((cx - l / 2.0 * c, cy - l / 2.0 * s), (cx + l / 2.0 * c, cy + l / 2.0 * s))
+}
+
+/// distance segment -> capsule (pad ovale) = distance au squelette - rayon
+fn seg_capsule_dist(x1: f64, y1: f64, x2: f64, y2: f64,
+                    cx: f64, cy: f64, w: f64, h: f64, rot: f64) -> f64 {
+    let (a, b) = capsule_spine(cx, cy, w, h, rot);
+    seg_seg_dist(x1, y1, x2, y2, a.0, a.1, b.0, b.1) - w.min(h) / 2.0
+}
+
+/// distance segment -> OBB : segment ramené dans le repère du pad (AABB), puis seg_rect_dist
+/// (obb_corners / obb_overlap sont définis plus bas dans ce fichier)
+fn seg_obb_dist(x1: f64, y1: f64, x2: f64, y2: f64,
+                cx: f64, cy: f64, w: f64, h: f64, rot: f64) -> f64 {
+    let r = (-rot).to_radians();
+    let (c, s) = (r.cos(), r.sin());
+    let tr = |x: f64, y: f64| (cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c);
+    let (ax, ay) = tr(x1, y1);
+    let (bx, by) = tr(x2, y2);
+    seg_rect_dist(ax, ay, bx, by, cx, cy, w / 2.0, h / 2.0)
+}
+
+/// distance point -> OBB
+fn point_obb_dist(px: f64, py: f64, cx: f64, cy: f64, w: f64, h: f64, rot: f64) -> f64 {
+    let r = (-rot).to_radians();
+    let (c, s) = (r.cos(), r.sin());
+    let qx = cx + (px - cx) * c - (py - cy) * s;
+    let qy = cy + (px - cx) * s + (py - cy) * c;
+    let dx = (qx - cx).abs() - w / 2.0;
+    let dy = (qy - cy).abs() - h / 2.0;
+    if dx <= 0.0 && dy <= 0.0 { 0.0 } else { dx.max(0.0).hypot(dy.max(0.0)) }
+}
+
+/// distance OBB -> OBB ; -1.0 si chevauchement (coût : arêtes sommet-arc, exact pour polygones convexes disjoints)
+fn obb_obb_dist(ax: f64, ay: f64, wa: f64, ha: f64, ra: f64,
+                bx: f64, by: f64, wb: f64, hb: f64, rb: f64) -> f64 {
+    if obb_overlap(ax, ay, wa, ha, ra, bx, by, wb, hb, rb) {
+        return -1.0;
+    }
+    let ca = obb_corners(ax, ay, wa, ha, ra);
+    let cb = obb_corners(bx, by, wb, hb, rb);
+    let mut d = f64::INFINITY;
+    for i in 0..4 {
+        let e = ca[i];
+        let f = ca[(i + 1) % 4];
+        d = d.min(seg_obb_dist(e.0, e.1, f.0, f.1, bx, by, wb, hb, rb));
+        let e = cb[i];
+        let f = cb[(i + 1) % 4];
+        d = d.min(seg_obb_dist(e.0, e.1, f.0, f.1, ax, ay, wa, ha, ra));
+    }
+    d
 }
 
 /// distance segment -> rectangle (demi-extents hw, hh) ; 0 if intersection
@@ -374,10 +438,8 @@ fn pad_plane_connected(pad: &PadIn, pl: &PlaneIn, bw: f64, bh: f64) -> bool {
     let Some(poly) = &pl.polygon else { return false };
     match (pad.w, pad.h) {
         (Some(w), Some(h)) => {
-            let hw = w / 2.0;
-            let hh = h / 2.0;
-            let corners = [(pad.x - hw, pad.y - hh), (pad.x + hw, pad.y - hh),
-                           (pad.x + hw, pad.y + hh), (pad.x - hw, pad.y + hh)];
+            // pad rectangulaire éventuellement tourné (rotation degré) : coins OBB
+            let corners = obb_corners(pad.x, pad.y, w, h, pad.rot);
             for &(cx, cy) in &corners {
                 if point_in_poly(cx, cy, poly) {
                     return true;
@@ -386,9 +448,7 @@ fn pad_plane_connected(pad: &PadIn, pl: &PlaneIn, bw: f64, bh: f64) -> bool {
             for k in 0..poly.len() {
                 let (px, py) = poly[k];
                 let (qx, qy) = poly[(k + 1) % poly.len()];
-                let dx = (px - pad.x).abs() - hw;
-                let dy = (py - pad.y).abs() - hh;
-                if dx <= 0.0 && dy <= 0.0 {
+                if point_in_poly(px, py, &corners) {
                     return true;
                 }
                 for i in 0..4 {
@@ -560,7 +620,16 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
             }
             for &k in &pads {
                 let pad = &p.pads[k];
-                if ((pad.x - v.x).hypot(pad.y - v.y)) <= pad.size / 2.0 + r + eps {
+                let d = match pad.w {
+                    Some(w) if pad.oval => {
+                        let (s1, s2) = capsule_spine(pad.x, pad.y, w, pad.h.unwrap_or(pad.size), pad.rot);
+                        seg_seg_dist(v.x, v.y, v.x, v.y, s1.0, s1.1, s2.0, s2.1)
+                            - w.min(pad.h.unwrap_or(pad.size)) / 2.0
+                    }
+                    Some(w) => point_obb_dist(v.x, v.y, pad.x, pad.y, w, pad.h.unwrap_or(pad.size), pad.rot),
+                    None => (pad.x - v.x).hypot(pad.y - v.y) - pad.size / 2.0,
+                };
+                if d <= r + eps {
                     uf.union(&format!("p{k}"), &format!("v{j}"));
                 }
             }
@@ -584,9 +653,13 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
                 if sg.layer != pad.layer && pad.drill.is_none() {
                     continue;
                 }
-                let (d, thresh) = match (pad.w, pad.h) {
-                    (Some(w), Some(h)) => (seg_rect_dist(sg.x1, sg.y1, sg.x2, sg.y2, pad.x, pad.y, w / 2.0, h / 2.0), sg.w / 2.0),
-                    _ => (seg_seg_dist(pad.x, pad.y, pad.x, pad.y, sg.x1, sg.y1, sg.x2, sg.y2), pad.size / 2.0 + sg.w / 2.0),
+                let (d, thresh) = match pad.w {
+                    Some(w) if pad.oval => (seg_capsule_dist(sg.x1, sg.y1, sg.x2, sg.y2, pad.x, pad.y,
+                                                            w, pad.h.unwrap_or(pad.size), pad.rot), sg.w / 2.0),
+                    Some(w) => (seg_obb_dist(sg.x1, sg.y1, sg.x2, sg.y2, pad.x, pad.y,
+                                             w, pad.h.unwrap_or(pad.size), pad.rot), sg.w / 2.0),
+                    None => (seg_seg_dist(pad.x, pad.y, pad.x, pad.y, sg.x1, sg.y1, sg.x2, sg.y2),
+                             pad.size / 2.0 + sg.w / 2.0),
                 };
                 if d <= thresh + eps {
                     uf.union(&format!("p{k}"), &format!("s{i}a"));
@@ -841,6 +914,10 @@ struct PadSimple {
     w: Option<f64>,
     h: Option<f64>,
     drill: Option<f64>,
+    #[serde(default)]
+    rot: f64, // rotation of the composant : non multiple of 90° = pads hors grille volontaires
+    #[serde(default)]
+    oval: bool, // pad ovale = capsule
 }
 
 #[derive(Deserialize)]
@@ -925,6 +1002,7 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
     // pad_grid_alignment
     if b.grid > 0.0 {
         for pad in &p.pads {
+            if pad.rot % 90.0 != 0.0 { continue; } // rotation en degrés : pads hors grille volontaires
             for coord in [pad.x, pad.y] {
                 if (coord / b.grid - (coord / b.grid).round()).abs() > 1e-6 {
                     { let mut v = Viol::new("pad_grid_alignment", pad.net.clone(), pad.x, pad.y, format!("pad of {} off grid {:.4} mm (coord {:.4} mm)", pad.ref_, b.grid, coord)); v.ref_ = Some(pad.ref_.clone()); out.push(v); }
@@ -938,6 +1016,7 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
     let grid_x = b.grid_explicit.unwrap_or(0.0);
     if grid_x > 0.0 {
         for pad in &p.pads {
+            if pad.rot % 90.0 != 0.0 { continue; } // rotation en degrés : tailles de pads libres
             let dims: Vec<f64> = match (pad.w, pad.h) {
                 (Some(w), Some(h)) => vec![w, h],
                 _ => vec![pad.size],
@@ -1169,21 +1248,40 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
         }
         // pad (nets different) vs pad : clearance pad-to-pad (meme layer, or PTH traversant)
         fn pad_pad_gap(a: &PadSimple, b: &PadSimple) -> f64 {
-            let rect = |p: &PadSimple| p.w.map(|w| (w / 2.0, p.h.unwrap_or(p.size) / 2.0));
-            match (rect(a), rect(b)) {
+            // pads rect/capsule éventuellement tournés (rotation degré) : OBB / capsule exacts
+            match (a.w, b.w) {
+                (Some(wa), Some(wb)) => {
+                    if a.oval && b.oval {
+                        // capsule-capsule = distance entre squelettes - rayons
+                        let (a1, a2) = capsule_spine(a.x, a.y, wa, a.h.unwrap_or(a.size), a.rot);
+                        let (b1, b2) = capsule_spine(b.x, b.y, wb, b.h.unwrap_or(b.size), b.rot);
+                        seg_seg_dist(a1.0, a1.1, a2.0, a2.1, b1.0, b1.1, b2.0, b2.1)
+                            - wa.min(a.h.unwrap_or(a.size)) / 2.0
+                            - wb.min(b.h.unwrap_or(b.size)) / 2.0
+                    } else if a.oval {
+                        // capsule vs rect : conservateur = bbox de la capsule
+                        obb_obb_dist(a.x, a.y, wa, a.h.unwrap_or(a.size), a.rot,
+                                     b.x, b.y, wb, b.h.unwrap_or(b.size), b.rot)
+                    } else if b.oval {
+                        obb_obb_dist(a.x, a.y, wa, a.h.unwrap_or(a.size), a.rot,
+                                     b.x, b.y, wb, b.h.unwrap_or(b.size), b.rot)
+                    } else {
+                        obb_obb_dist(a.x, a.y, wa, a.h.unwrap_or(a.size), a.rot,
+                                     b.x, b.y, wb, b.h.unwrap_or(b.size), b.rot)
+                    }
+                }
+                (Some(wa), None) => {
+                    if a.oval {
+                        let (s1, s2) = capsule_spine(a.x, a.y, wa, a.h.unwrap_or(a.size), a.rot);
+                        seg_seg_dist(b.x, b.y, b.x, b.y, s1.0, s1.1, s2.0, s2.1)
+                            - wa.min(a.h.unwrap_or(a.size)) / 2.0 - b.size / 2.0
+                    } else {
+                        point_obb_dist(b.x, b.y, a.x, a.y, wa, a.h.unwrap_or(a.size), a.rot)
+                            - b.size / 2.0
+                    }
+                }
+                (None, Some(wb)) => pad_pad_gap(b, a),
                 (None, None) => (a.x - b.x).hypot(a.y - b.y) - a.size / 2.0 - b.size / 2.0,
-                (Some((haw, hah)), Some((hbw, hbh))) => {
-                    let dx = (a.x - b.x).abs() - haw - hbw;
-                    let dy = (a.y - b.y).abs() - hah - hbh;
-                    if dx <= 0.0 && dy <= 0.0 { -1.0 } else { dx.max(0.0).hypot(dy.max(0.0)) }
-                }
-                (Some((hw, hh)), None) => {
-                    let dx = (a.x - b.x).abs() - hw;
-                    let dy = (a.y - b.y).abs() - hh;
-                    let d = if dx <= 0.0 && dy <= 0.0 { 0.0 } else { dx.max(0.0).hypot(dy.max(0.0)) };
-                    d - b.size / 2.0
-                }
-                (None, Some(_)) => pad_pad_gap(b, a),
             }
         }
         let mut pp_done: std::collections::HashSet<(usize, usize)> = std::collections::HashSet::new();
@@ -1220,7 +1318,14 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
                             if b.net == pad.net || !pad_done.insert((pi, j)) {
                                 continue;
                             }
-                            let d = seg_rect_dist(b.x1, b.y1, b.x2, b.y2, pad.x, pad.y, hw, hh);
+                            let d = match pad.w {
+                                Some(w) if pad.oval => seg_capsule_dist(b.x1, b.y1, b.x2, b.y2,
+                                                                        pad.x, pad.y, w, pad.h.unwrap_or(pad.size), pad.rot),
+                                Some(w) => seg_obb_dist(b.x1, b.y1, b.x2, b.y2,
+                                                        pad.x, pad.y, w, pad.h.unwrap_or(pad.size), pad.rot),
+                                // pad circulaire : distance point-segment - rayon (pas un carré !)
+                                None => seg_seg_dist(pad.x, pad.y, pad.x, pad.y, b.x1, b.y1, b.x2, b.y2) - pad.size / 2.0,
+                            };
                             let gap = d - b.w / 2.0;
                             if gap < p.clearance - 1e-4 {
                                 out.push(Viol::new("net_clearance", pad.net.clone(), pad.x, pad.y, format!(

@@ -11,7 +11,8 @@ Working rules for any schematic design with this library (spec: `SPECIFICATION.m
 ║  pitch = min center-to-center distance between pads of a     ║
 ║  same footprint.                                             ║
 ║                                                              ║
-║  • rotations = multiples of 90° only                         ║
+║  • rotations = multiples of 90°, ou degré quelconque         ║
+║    (composant tourné : pads hors grille, atteint by moignon)  ║
 ║  • pads on the grid: NO-GO if off grid (DRC error)           ║
 ║  • component with incompatible pitch → REPLACED, pads never  ║
 ║    modified (fixed by the footprint)                         ║
@@ -22,8 +23,12 @@ Working rules for any schematic design with this library (spec: `SPECIFICATION.m
 
 > **The routing grid aligns with the minimum pad pitch of the board's
 > components: `grid_mm <= pitch_min / 2` (ideally a common divisor of all
-> pitches). Rotations are multiples of 90° only, so pads land
+> pitches). Rotations are multiples of 90° by default, so pads land
 > exactly on the grid (checked by the DRC rule `pad_grid_alignment`).
+> **Degree rotations (ex. 45°) are supported**: the component's pads are
+> then voluntarily off-grid — `pad_grid_alignment`/`pad_size_grid` skip them,
+> `place()` keeps their offsets as-is, and the router reaches them with an
+> exact stub (pad center -> nearest grid cell).
 >
 > **BIG FORMULA: `grid = GCD(pad_pitches, clearance_mm, trace_width_mm)`**
 > Common divisor of all. The grid must make **clearance and trace width

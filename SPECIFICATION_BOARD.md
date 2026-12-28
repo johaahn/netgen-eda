@@ -13,7 +13,7 @@ routing → DRC → plans → export Gerber**, pilotable by a LLM orchestrateur.
 ║  pitch = distance center-to-center min between pads of a       ║
 ║  same footprint.                                              ║
 ║                                                              ║
-║  • rotations = multiples of 90° only                   ║
+║  • rotations = multiples of 90°, ou degré quelconque     ║
 ║  • pads on the grid : NO-GO if off grid (DRC error)      ║
 ║  • component at not incompatible → REPLACED, pads never     ║
 ║    modified (fixed by the footprint)                           ║
@@ -27,7 +27,8 @@ routing → DRC → plans → export Gerber**, pilotable by a LLM orchestrateur.
 - **Determinism** : state identique → Gerber identique (golden tests).
 - **GOLDEN RULE — Grille = not minimum of pads** : the grid of routing aligns on
   the pitch minimum components (`grid_mm <= pitch_min/2`, divisor common of not) ;
-  rotations in multiples of 90° only ; pads doivent to be on the grid
+  rotations in multiples of 90° by default ; rotations en degrés
+  supportées (pads hors grille volontaires, stub exact du routeur)
   (check DRC `pad_grid_alignment` = ERROR no-go, `board.grid_mm`, default 0,05 mm). A component at
   not incompatible is replaced by a package compatible — on not touche never
   at pads (fixed by the footprint).
