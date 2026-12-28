@@ -1088,6 +1088,11 @@ class BoardProject:
         from .render import render_png
         return render_png(self.state, path, **kw)
 
+    def render_svg(self, path=None, **kw):
+        """Rendu SVG de l'état courant (placement ou routage), retourne le SVG."""
+        from .render import render_svg
+        return render_svg(self.state, path, **kw)
+
     def gerber(self, outdir, check=True):
         self._sync_object_attrs()
         return write_gerber(self.state, outdir, check=check)
