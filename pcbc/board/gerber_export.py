@@ -254,16 +254,21 @@ def _fmt_mm(v):
 def _drill_file(state):
     """File of drill Excellon (metric) : vias metallized (PTH) then
     holes no metallized (NPTH, ronds or oblongs in G85)."""
+    from .drc import _pad_positions as _pp
     plated = sorted({float(v.get("drill_mm", 0.3))
                      for entry in state.data["routing"]["nets"].values()
                      for v in entry.get("vias", [])} |
                     {float(p["drill_mm"])
                      for entry in state.data["placement"].values()
                      for p in (entry.get("footprint") or {}).get("pads", [])
-                     if "drill_mm" in p})
+                     if "drill_mm" in p and p.get("plated", True)})
     holes = state.data["board"].get("npth") or []
     npth_circles = []  # (tool_d, x, y)
     npth_slots = []    # (tool_w, x, y, i, j)
+    for ref, entry in sorted(state.data["placement"].items()):
+        for pad in _pp(ref, entry):
+            if pad.get("drill_mm") is not None and pad.get("plated") is False:
+                npth_circles.append((float(pad["drill_mm"]), pad["x"], pad["y"]))
     for hole in holes:
         shape = hole.get("shape", {})
         if shape.get("type") == "slot":
@@ -305,10 +310,9 @@ def _drill_file(state):
             for v in state.data["routing"]["nets"][name].get("vias", []):
                 if float(v.get("drill_mm", 0.3)) == d:
                     lines.append(f"X{_fmt_mm(v['x'])}Y{_fmt_mm(v['y'])}")
-        from .drc import _pad_positions
         for ref, entry in sorted(state.data["placement"].items()):
-            for pad in _pad_positions(ref, entry):
-                if pad.get("drill_mm") == d:
+            for pad in _pp(ref, entry):
+                if pad.get("drill_mm") == d and pad.get("plated", True):
                     lines.append(f"X{_fmt_mm(pad['x'])}Y{_fmt_mm(pad['y'])}")
     base = len(plated)
     for i, d in enumerate(npth_tools):

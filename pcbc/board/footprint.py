@@ -23,9 +23,10 @@ class Footprint:
 
     def pad(self, number, net=None, x=0.0, y=0.0, size_mm=None,
             shape="circle", w_mm=None, h_mm=None, drill_mm=None,
-            mask=True, mask_opening_mm=None):
+            mask=True, mask_opening_mm=None, plated=True):
         """Ajoute a pad (chainable). Rond : `size_mm` ; rectangulaire :
-        `shape="rect", w_mm=..., h_mm=...`. `drill_mm` = pad crossing (THT)."""
+        `shape="rect", w_mm=..., h_mm=...`. `drill_mm` = pad crossing (THT) ;
+        `plated=False` = trou non métallisé (NPTH, ex. trou de fixation)."""
         if shape == "circle":
             if size_mm is None:
                 size_mm = 1.0
@@ -45,6 +46,8 @@ class Footprint:
             if float(drill_mm) <= 0 or float(drill_mm) >= pad.get("size_mm", pad.get("w_mm", 1.0)):
                 raise ValueError("Footprint.pad: 0 < drill_mm < diameter of pad required")
             pad["drill_mm"] = float(drill_mm)
+            if not plated:
+                pad["plated"] = False
         if mask is False:
             pad["mask"] = False          # pad exposed : ouverture masque forced
         if mask_opening_mm is not None:

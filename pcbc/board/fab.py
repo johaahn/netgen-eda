@@ -61,15 +61,14 @@ def _paste_gerber(state, layer):
     return "\n".join(header + body + ["M02*", ""])
 
 
-def _mask_gerber(state, layer):
-    """Masque of solder (F.Mask/B.Mask) : ouvertures = pads + vias, pad + 2*mask_swell_mm
-    (pad exposed mask=False : +0.2 mm of more ; mask_opening_mm explicit otherwise),
-    zones mask_openings (ouvertures forced), zones mask_keep_out (not of masque)."""
+def _mask_opening_circles(state, layer):
+    """Ouvertures du masque de soudure pour une face : liste de (x, y, diamètre_mm)
+    couvrant pads + vias (pad + 2*mask_swell_mm ; pad exposé mask=False : +0.2 mm ;
+    mask_opening_mm explicite sinon)."""
     board = state.data["board"]
     swell = float(board.get("mask_swell_mm", 0.1))
-    apertures = {}
-    body = []
     front = layer == "top"
+    circles = []
     for ref, entry in sorted(state.data["placement"].items()):
         if (entry.get("layer", "top") == "top") != front:
             continue
@@ -80,19 +79,28 @@ def _mask_gerber(state, layer):
             else:
                 base = pad.get("w_mm", pad["size_mm"]) if pad.get("shape") == "rect" else pad["size_mm"]
                 d = base + 2 * swell + (0.2 if pad.get("mask") is False else 0.0)
-            num = _aperture_number(apertures, "C", d)
-            body.append(f"D{num}*")
-            body.append(f"X{_coord(pad['x'])}Y{_coord(pad['y'])}D03*")
+            circles.append((pad["x"], pad["y"], d))
     for name in sorted(state.data["routing"]["nets"]):
         for via in state.data["routing"]["nets"][name].get("vias", []):
-            num = _aperture_number(apertures, "C", float(via.get("pad_mm", 0.6)) + 2 * swell)
-            body.append(f"D{num}*")
-            body.append(f"X{_coord(via['x'])}Y{_coord(via['y'])}D03*")
+            circles.append((via["x"], via["y"], float(via.get("pad_mm", 0.6)) + 2 * swell))
+    return circles
+
+
+def _mask_gerber(state, layer):
+    """Masque of solder (F.Mask/B.Mask) : ouvertures = pads + vias (voir
+    `_mask_opening_circles`), zones mask_openings (ouvertures forced),
+    zones mask_keep_out (not of masque)."""
+    apertures = {}
+    body = []
+    for x, y, d in _mask_opening_circles(state, layer):
+        num = _aperture_number(apertures, "C", d)
+        body.append(f"D{num}*")
+        body.append(f"X{_coord(x)}Y{_coord(y)}D03*")
     for zone in state.data["constraints"].get("mask_openings", []):
         _region(body, zone, apertures, clear=False)
     for zone in state.data["constraints"].get("mask_keep_out", []):
         _region(body, zone, apertures, clear=True)
-    header = _gerber_header(apertures, "mask", "SolderMask,Top" if front else "SolderMask,Bot")
+    header = _gerber_header(apertures, "mask", "SolderMask,Top" if layer == "top" else "SolderMask,Bot")
     return "\n".join(header + body + ["M02*", ""])
 
 
@@ -222,7 +230,8 @@ def fab_package(state, outdir, schematic=None):
                 "- Gerber: F.Cu/B.Cu/In*.Cu, Edge.Cuts, F.Mask/B.Mask, F.SilkS/B.SilkS, F.Paste/B.Paste\n"
                 "- drill.drl (Excellon, PTH + NPTH)\n"
                 "- board.xml (IPC-2581), board.kicad_pcb (KiCad 8)\n"
-                "- board.step (STEP AP214 3D, carte + composants), drawing.svg (vue de dessus cotée X/Y)\n"
+                "- board.step (STEP AP214 3D : carte + pistes cuivre top/bottom + vernis + composants),\n"
+                "  drawing.svg (vue de dessus cotée X/Y)\n"
                 "- pnp.csv (pick-and-place), bom.csv (BOM avec colonne datasheet)\n")
     written.append(readme)
     return written

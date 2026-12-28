@@ -4,16 +4,25 @@ de couleur) :
 - la carte est un prisme extrudé du contour (Edge.Cuts) sur `thickness_mm`
   (défaut 1.6), les trous PTH (vias + pads traversants) et NPTH (cercles,
   slots, polygones) et les découpes internes sont des cavités traversantes ;
+- avec `traces=True` : les pistes des couches top/bottom sont des volumes
+  cuivre (épaisseur 35 µm, couleur cuivre — visible en impression 3D couleur
+  ou comme texture), les vias sont des cylindres cuivre traversants ;
+- avec `solder_mask=True` (vernis) : une fine couche de vernis (verte) recouvre
+  chaque face avec les ouvertures de masque (pads + vias) ; `solder_mask=False`
+  laisse le cuivre des pistes apparent (carte "sans vernis") ;
 - chaque composant placé est un boîtier parallélépipédique (w_mm x h_mm x
   height_mm du footprint, défaut 1.5) posé sur la face top (z = épaisseur)
   ou bottom (z négatif), tourné de `rot` ;
-- les faces recoivent une couleur via STYLED_ITEM (carte verte, composants
-  gris), comme l'export STEP de KiCad.
+- les faces recoivent une couleur via STYLED_ITEM (carte verte, cuivre,
+  composants gris), comme l'export STEP de KiCad.
 
 Pur stdlib, déterministe. -> `write_step(state, path)`.
 """
 
 import math
+
+_CU_MM = 0.035      # épaisseur cuivre standard
+_MASK_MM = 0.02     # épaisseur de vernis (solder mask)
 
 
 def _f(v):
@@ -175,6 +184,55 @@ def _hole_loops(state):
     return loops
 
 
+def _rect_at(cx, cy, w, l, angle_deg):
+    """Rectangle CCW de w x l centré en (cx, cy), tourné de angle_deg."""
+    a = math.radians(angle_deg)
+    c, s = math.cos(a), math.sin(a)
+    rect = []
+    for dx, dy in ((-w / 2, -l / 2), (w / 2, -l / 2), (w / 2, l / 2), (-w / 2, l / 2)):
+        rect.append((cx + dx * c - dy * s, cy + dx * s + dy * c))
+    return _ccw(rect)
+
+
+def _trace_solids(b, state, thickness, copper):
+    """Solides cuivre : pistes top/bottom (boîtes de largeur width_mm) + vias."""
+    solids = []
+    for name in sorted(state.data["routing"]["nets"]):
+        entry = state.data["routing"]["nets"][name]
+        for seg in entry.get("segments", []):
+            layer = seg.get("layer", "top")
+            if layer not in ("top", "bottom"):
+                continue
+            (x1, y1), (x2, y2) = seg["from"], seg["to"]
+            w = float(seg.get("width_mm", entry.get("width_mm", 0.2)))
+            length = math.hypot(x2 - x1, y2 - y1) + w
+            ang = math.degrees(math.atan2(y2 - y1, x2 - x1))
+            rect = _rect_at((x1 + x2) / 2, (y1 + y2) / 2, w, length, ang)
+            if layer == "top":
+                solids.append(b.prism(rect, thickness, thickness + _CU_MM, (), copper, f"trace_{name}"))
+            else:
+                solids.append(b.prism(rect, -_CU_MM, 0.0, (), copper, f"trace_{name}"))
+        for via in entry.get("vias", []):
+            r = float(via.get("pad_mm", 0.6)) / 2.0
+            loop = _circle_polygon(float(via["x"]), float(via["y"]), r)
+            solids.append(b.prism(loop, 0.0, thickness, (), copper, f"via_{name}"))
+    return solids
+
+
+def _mask_solids(b, state, thickness, mask_style):
+    """Couches de vernis (solder mask) top/bottom avec ouvertures pads + vias."""
+    from .fab import _mask_opening_circles
+    from .geometry import outline_polygon
+    outer = outline_polygon(state.data["board"])
+    solids = []
+    for layer, z0, z1 in (("top", thickness + _CU_MM, thickness + _CU_MM + _MASK_MM),
+                           ("bottom", -_CU_MM - _MASK_MM, -_CU_MM)):
+        holes = [_circle_polygon(x, y, d / 2.0)
+                 for x, y, d in _mask_opening_circles(state, layer)]
+        solids.append(b.prism(outer, z0, z1, holes, mask_style, f"mask_{layer}"))
+    return solids
+
+
 def _component_box(entry):
     """Rectangle (CCW) du boîtier + plage z, d'après le placement."""
     fp = entry.get("footprint") or {}
@@ -192,17 +250,26 @@ def _component_box(entry):
     return _ccw(rect), None, height  # z0/z1 relatifs : top -> [épaisseur, épaisseur+height]
 
 
-def write_step(state, path, include_components=True):
+def write_step(state, path, include_components=True, traces=True, solder_mask=True):
     """Écrit le modèle STEP AP214 3D de la carte dans `path`.
+    `traces` : pistes cuivre top/bottom + vias en volumes cuivre couleur cuivre.
+    `solder_mask` : couche de vernis par face (avec ouvertures pads/vias) ;
+    à False le cuivre des pistes reste apparent (carte sans vernis).
     Retourne le chemin écrit."""
     from .geometry import outline_polygon
     board = state.data["board"]
     thickness = float(board.get("thickness_mm", 1.6))
     b = _StepBuilder()
     green = b.style("board_green", 0.0, 0.35, 0.10)
+    mask_green = b.style("mask_green", 0.0, 0.27, 0.08)
+    copper = b.style("copper", 0.72, 0.45, 0.20)
     gray = b.style("component_gray", 0.65, 0.65, 0.65)
     outer = outline_polygon(board)
     solids = [b.prism(outer, 0.0, thickness, _hole_loops(state), green, "board")]
+    if solder_mask:
+        solids += _mask_solids(b, state, thickness, mask_green)
+    if traces:
+        solids += _trace_solids(b, state, thickness, copper)
     if include_components:
         for ref, entry in sorted(state.data["placement"].items()):
             rect, z0, z1 = _component_box(entry)

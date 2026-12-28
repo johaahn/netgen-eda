@@ -20,6 +20,7 @@ class Component:
         object.__setattr__(self, "current_ma_max", current_ma_max)
         object.__setattr__(self, "max_current_a", None)  # sum of currents nets of pins -> DRC component_current
         object.__setattr__(self, "datasheet", datasheet)  # URL of the datasheet fabricant
+        object.__setattr__(self, "default_footprint", None)  # footprint dict/Footprint par défaut (ex. MountingHole)
         object.__setattr__(self, "silk_text", None)  # text silkscreened at the level of component -> F.SilkS
         object.__setattr__(self, "designator", None)
         object.__setattr__(self, "sheet_path", ())

@@ -571,6 +571,8 @@ def _pad_positions(ref, entry):
                 entry_pad["h_mm"] = float(pad["h_mm"])
         if "drill_mm" in pad:
             entry_pad["drill_mm"] = float(pad["drill_mm"])
+        if pad.get("plated") is False:
+            entry_pad["plated"] = False
         if pad.get("type"):
             entry_pad["type"] = pad["type"]
         if pad.get("mask") is False:

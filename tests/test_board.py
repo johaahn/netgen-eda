@@ -2415,7 +2415,12 @@ class TestFabPackage(unittest.TestCase):
             self.assertIn("MANIFOLD_SOLID_BREP('R1'", step)          # boîtier composant
             self.assertIn("STYLED_ITEM", step)                       # couleurs façon KiCad
             self.assertIn("COLOUR_RGB('board_green'", step)
-            self.assertEqual(step.count("CLOSED_SHELL"), 2)          # carte + R1
+            self.assertIn("COLOUR_RGB('copper'", step)               # pistes en cuivre
+            self.assertIn("MANIFOLD_SOLID_BREP('mask_top'", step)     # vernis
+            self.assertIn("MANIFOLD_SOLID_BREP('trace_SIG'", step)   # piste top
+            self.assertIn("MANIFOLD_SOLID_BREP('via_SIG'", step)      # via cuivre
+            # carte + 2 masques + 1 piste + 1 via + R1
+            self.assertEqual(step.count("CLOSED_SHELL"), 6)
             drawing = open(os.path.join(d, "drawing.svg"), encoding="utf-8").read()
             self.assertIn("<svg", drawing)
             self.assertIn("X = 40.00 mm", drawing)                    # cote X
@@ -2446,6 +2451,58 @@ class TestFabPackage(unittest.TestCase):
         content = write_pnp_csv(state, None)
         self.assertIn("Ref;Value;Footprint;X_mm;Y_mm;Rot;Side", content)
         self.assertIn("R1;", content)
+
+    def test_step_sans_vernis(self):
+        from pcbc.board import write_step
+        state = self._state()
+        with tempfile.TemporaryDirectory() as d:
+            with_mask = open(write_step(state, os.path.join(d, "a.step")), encoding="utf-8").read()
+            without = open(write_step(state, os.path.join(d, "b.step"), solder_mask=False),
+                           encoding="utf-8").read()
+            bare = open(write_step(state, os.path.join(d, "c.step"), traces=False, solder_mask=False),
+                        encoding="utf-8").read()
+        self.assertIn("mask_top", with_mask)
+        self.assertNotIn("mask_top", without)          # sans vernis : cuivre apparent
+        self.assertIn("trace_SIG", without)
+        self.assertNotIn("trace_", bare)                # sans pistes
+        self.assertLess(bare.count("MANIFOLD_SOLID_BREP"), without.count("MANIFOLD_SOLID_BREP"))
+
+
+class TestMountingHole(unittest.TestCase):
+    def _project(self):
+        from pcbc import new_schematic
+        from pcbc.components import MountingHole, Resistor
+        from pcbc.board.project import BoardProject
+        sch = new_schematic("mh")
+        h1 = MountingHole(diameter_mm=3.2)                  # métallisé -> composant BOM
+        h2 = MountingHole(diameter_mm=4.0, plated=False)   # NPTH -> placement seul
+        r1 = Resistor(value="10k")
+        p = BoardProject(sch, width_mm=40, height_mm=30)
+        p.place(h1, 5, 5)
+        p.place(h2, 35, 25)
+        p.place(r1, 20, 15)
+        return sch, p
+
+    def test_plated_in_bom_npth_not(self):
+        sch, _p = self._project()
+        boms = {(g["class"], tuple(g["designators"])) for g in sch.bom()}
+        self.assertIn(("MountingHole", ("H1",)), boms)   # métallisé : dans la BOM
+        self.assertNotIn(("MountingHole", ("H2",)), boms)  # NPTH : hors BOM
+
+    def test_drill_plated_vs_npth(self):
+        _sch, p = self._project()
+        with tempfile.TemporaryDirectory() as d:
+            p.fab(d)
+            drl = open(os.path.join(d, "drill.drl"), encoding="utf-8").read()
+            plated_part, npth_part = drl.split(";TYPE=NON_PLATED")
+            self.assertIn("C3.200", plated_part)   # H1 métallisé -> PLATED
+            self.assertIn("C4.000", npth_part)      # H2 non métallisé -> NON_PLATED
+            step = open(os.path.join(d, "board.step"), encoding="utf-8").read()
+            self.assertIn("MANIFOLD_SOLID_BREP('H1'", step)
+            self.assertIn("MANIFOLD_SOLID_BREP('H2'", step)
+            pnp = open(os.path.join(d, "pnp.csv"), encoding="utf-8").read()
+            self.assertIn("H1;", pnp)              # les deux au placement
+            self.assertIn("H2;", pnp)
 
 
 class TestMaskSilkPasteOptions(unittest.TestCase):

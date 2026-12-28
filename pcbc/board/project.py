@@ -15,6 +15,7 @@ Usage in the script of design (same file, contexte current) :
     b.gerber("gerber/")       # Gerber (refused if DRC no clean)
 """
 
+import copy
 import math
 import os
 from .geometry import board_grid_mm
@@ -284,6 +285,11 @@ class BoardProject:
                 return self._resolve_footprint(fp)
             return self._resolve_footprint(footprint)
         if comp is not None:
+            df = getattr(comp, "default_footprint", None)
+            if df is not None:  # footprint propre au composant (ex. MountingHole)
+                if hasattr(df, "to_dict"):
+                    df = df.to_dict()
+                return self._resolve_footprint(copy.deepcopy(df))
             from .kicad_lib import footprint_from_component
             try:
                 raw = footprint_from_component(comp, kicad_lib_root())
