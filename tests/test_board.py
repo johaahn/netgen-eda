@@ -1231,6 +1231,56 @@ class TestRoutePriority(unittest.TestCase):
         self.assertIn("N_B", order)
 
 
+class TestFootprintPinChecks(unittest.TestCase):
+    """check_footprint_matches_component : nb pads == nb pins, numéros/nets cohérents."""
+
+    def _prj(self):
+        from pcbc import new_schematic, Component, IO, IOType
+        from pcbc.board.project import BoardProject
+
+        class U(Component):
+            ref_prefix = "U"
+            def __init__(self):
+                super().__init__(ios=[IO("A", IOType.PASSIVE, number="1"),
+                                      IO("B", IOType.PASSIVE, number="2")])
+
+        sch = new_schematic("fp_check")
+        u = U(); u.A = "N_A"; u.B = "N_B"
+        return BoardProject(sch, None, width_mm=60, height_mm=40,
+                            auto_planes_from_schematic=False), u
+
+    def test_ok_when_pads_match_pins(self):
+        prj, u = self._prj()
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"number": "1", "x": -1, "y": 0, "size_mm": 1.0},
+            {"number": "2", "x": 1, "y": 0, "size_mm": 1.0}]}
+        prj.place(u, 10, 10, footprint=fp)  # ne doit pas lever
+        pads = prj.state.data["placement"]["U1"]["footprint"]["pads"]
+        self.assertEqual({p["net"] for p in pads}, {"N_A", "N_B"})
+
+    def test_raises_when_pad_count_mismatch(self):
+        prj, u = self._prj()
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [{"number": "1", "x": 0, "y": 0, "size_mm": 1.0}]}
+        with self.assertRaises(ValueError):
+            prj.place(u, 10, 10, footprint=fp)
+
+    def test_raises_when_numbers_mismatch(self):
+        prj, u = self._prj()
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"number": "1", "x": -1, "y": 0, "size_mm": 1.0},
+            {"number": "9", "x": 1, "y": 0, "size_mm": 1.0}]}  # pin "2" sans pad
+        with self.assertRaises(ValueError):
+            prj.place(u, 10, 10, footprint=fp)
+
+    def test_raises_when_net_names_mismatch(self):
+        prj, u = self._prj()
+        fp = {"w_mm": 4, "h_mm": 2, "pads": [
+            {"net": "N_A", "x": -1, "y": 0, "size_mm": 1.0},
+            {"net": "N_X", "x": 1, "y": 0, "size_mm": 1.0}]}  # N_B sans pad
+        with self.assertRaises(ValueError):
+            prj.place(u, 10, 10, footprint=fp)
+
+
 class TestKicadLib(unittest.TestCase):
     def test_parse_and_load_footprint(self):
         import tempfile, os
