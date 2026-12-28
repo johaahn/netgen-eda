@@ -51,8 +51,10 @@ def run_hackrf(which):
         if key == "S0":
             out[key] = {"routed": None, "total": r["nets"], "drc_errors": r["drc_errors"]}
         else:
-            out[key] = {"routed": r["nets_routed"], "total": r["nets"],
-                        "drc_errors": r["drc_errors"], "failed": r.get("failed_nets")}
+            out[key] = {"routed": r.get("nets_routed"), "total": r["nets"],
+                        "drc_errors": r.get("drc_errors"),
+                        "failed": r.get("failed_nets"),
+                        "placement_ok": r.get("placement_ok", True)}
     return out
 
 
@@ -70,8 +72,10 @@ def run_jetson(which):
         if key == "S0":
             out[key] = {"routed": None, "total": r["nets"], "drc_errors": r["placement_errors"]}
         else:
-            out[key] = {"routed": r["nets_routed"], "total": r["nets"],
-                        "drc_errors": r["drc_errors"], "failed": r.get("failed_nets")}
+            out[key] = {"routed": r.get("nets_routed"), "total": r["nets"],
+                        "drc_errors": r.get("drc_errors"),
+                        "failed": r.get("failed_nets"),
+                        "placement_ok": r.get("placement_ok", True)}
     return out
 
 
@@ -98,7 +102,55 @@ def run_orangecrab(which):
     return out
 
 
-EXAMPLES = {"hackrf": run_hackrf, "jetson": run_jetson, "orangecrab": run_orangecrab}
+def _run_subprocess_s2(script, board_json, use_runner=False):
+    """S2 (pcbc_full) d'un exemple en sous-processus, dans un répertoire
+    temporaire : placement auto + routage, puis lecture du board JSON produit.
+    Retourne {"S2": {routed, total, drc_errors}}."""
+    import shutil
+    import subprocess
+    import tempfile
+    from pcbc.board.state import BoardState
+    from pcbc.board import run_drc
+    repo = os.path.abspath(os.path.join(HERE, ".."))
+    with tempfile.TemporaryDirectory() as d:
+        work = os.path.join(d, "examples")   # copie : le cache runner du dépôt ne fausse pas la mesure
+        shutil.copytree(HERE, work, ignore=shutil.ignore_patterns("__pycache__", "out", "*.pcbc.json"))
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join([repo, work]))
+        cmd = ([sys.executable, "-m", "pcbc", os.path.join(work, script)] if use_runner
+               else [sys.executable, os.path.join(work, script)])
+        r = subprocess.run(cmd, cwd=work, env=env, capture_output=True, text=True, timeout=560)
+        bp = os.path.join(work, board_json)
+        if not os.path.exists(bp):
+            tail = (r.stderr or r.stdout).strip().splitlines()[-3:]
+            return {"S2": {"error": f"rc={r.returncode}, board JSON introuvable ({board_json})",
+                           "detail": " | ".join(tail)[-200:]}}
+        state = BoardState(bp)
+        nets = state.data["routing"]["nets"]
+        routed = sum(1 for v in nets.values() if v.get("segments") or v.get("vias"))
+        errs = [v for v in run_drc(state) if v.severity == "error"]
+        return {"S2": {"routed": routed, "total": len(nets), "drc_errors": len(errs),
+                      "returncode": r.returncode}}
+
+
+def run_stm32_ring(which):
+    return _run_subprocess_s2("stm32_led_matrix_ring_board.py",
+                              "stm32_led_matrix_ring_board.json", use_runner=True)
+
+
+def run_stm32_square(which):
+    return _run_subprocess_s2("stm32_led_matrix_board.py",
+                              "stm32_led_matrix_board.json")
+
+
+def run_hier(which):
+    # via le runner pcbc : il sauve le board JSON après chaque stage
+    return _run_subprocess_s2(os.path.join("hier", "hierarchical_demo.py"),
+                              "hier_board.json", use_runner=True)
+
+
+EXAMPLES = {"hackrf": run_hackrf, "jetson": run_jetson, "orangecrab": run_orangecrab,
+            "stm32_ring": run_stm32_ring, "stm32_square": run_stm32_square,
+            "hier": run_hier}
 
 
 def main():
@@ -130,7 +182,10 @@ def main():
             elif "error" in r:
                 cells.append(f"ERR ({r['error']})")
             elif r["routed"] is None:
-                cells.append(f"{r['total']} nets, DRC {r['drc_errors']} err")
+                if r.get("placement_ok") is False:
+                    cells.append("placement KO")
+                else:
+                    cells.append(f"{r['total']} nets, DRC {r['drc_errors']} err")
             else:
                 extra = f", {r['failed']} non routés" if r.get("failed") else ""
                 cells.append(f"**{r['routed']}/{r['total']}** nets{extra}, DRC {r['drc_errors']} err")

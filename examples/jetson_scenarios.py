@@ -174,8 +174,17 @@ def scenario_pcbc_full():
     ng, mod = build_project(os.path.join(HERE, "out", "jetson_scenarios", "pcbc_full.json"))
     for ref, near in EDGE.items():
         comp = getattr(mod, ref, None)
-        if comp is not None:
-            ng.preplace_edge(comp, near=near, footprint=UPSTREAM_FPS[ref])
+        if comp is None:
+            continue
+        # empreinte amont réelle, nets des pads résolus par numéro -> IO
+        fp = {"w_mm": UPSTREAM_FPS[ref]["w_mm"], "h_mm": UPSTREAM_FPS[ref]["h_mm"],
+              "pads": [dict(p) for p in UPSTREAM_FPS[ref]["pads"]]}
+        by_number = {str(io.number): comp._pinrefs[io.name]
+                     for io in comp._ios.values() if io.number is not None}
+        for pad in fp["pads"]:
+            pinref = by_number.get(str(pad.get("number")))
+            pad["net"] = ng.resolve_net(pinref) if (pinref is not None and pinref.net is not None) else None
+        ng.state.preplace_edge(comp.designator, near=near, footprint=fp)
     declare_diff_pairs(ng, mod)
     t0 = time.perf_counter()
     place_error = None
