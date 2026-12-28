@@ -1002,6 +1002,7 @@ fn auto_place(payload: &str, progress: PyObject) -> PyResult<String> {
          (x, y - hh), (x + hw, y), (x, y + hh), (x - hw, y)]
             .iter().all(|&(cx, cy)| {
                 point_in_poly(cx, cy, &p.outline)
+                    && dist_point_poly(cx, cy, &p.outline) >= p.clearance
                     && p.cutouts.iter().all(|cut| {
                         !point_in_poly(cx, cy, cut) && dist_point_poly(cx, cy, cut) >= p.clearance
                     })
@@ -1373,6 +1374,25 @@ fn auto_place(payload: &str, progress: PyObject) -> PyResult<String> {
     }
     separation(&mut pos, &rots);
     repair_overlaps(&mut pos, &rots);
+
+    // Phase 4 : application stricte de l'outline (la phase 3 de rotation et la
+    // separation peuvent avoir pousse un composant hors outline / dans un cutout).
+    for _ in 0..3 {
+        for i in 0..n {
+            if fixed.contains(&i) { continue; }
+            let (x, y) = keep_inside(i, pos[i].0, pos[i].1, rots[i]);
+            pos[i] = ((x / p.grid).round() * p.grid, (y / p.grid).round() * p.grid);
+            let (x, y) = keep_inside(i, pos[i].0, pos[i].1, rots[i]);
+            pos[i] = (x, y);
+        }
+        separation(&mut pos, &rots);
+        for i in 0..n {
+            if fixed.contains(&i) { continue; }
+            let (x, y) = keep_inside(i, pos[i].0, pos[i].1, rots[i]);
+            pos[i] = (x, y);
+        }
+        repair_overlaps(&mut pos, &rots);
+    }
 
     Ok(serde_json::to_string(&PlaceOut { pos, rots }).unwrap())
 }

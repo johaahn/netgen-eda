@@ -559,7 +559,7 @@ class BoardProject:
                 # retry with budget strict (the deadline Rust is a true timeout) :
                 # the derniers nets (often petits goal enclaved) pass then
                 results[net] = self.route(net, grid_mm=grid_mm,
-                                          max_attempts=4, time_budget_ms=250)
+                                          max_attempts=6, time_budget_ms=3000)
         # passe of secours : congestion negotiated (PathFinder) for the derniers nets
         # still cut, with rip-up nets in conflit -> re-routing dur
         # budgets stricts : max_iter capped, time_budget_ms real, deadline global
@@ -568,13 +568,36 @@ class BoardProject:
         if failing:
             from .router import pathfinder_rescue
             pathfinder_rescue(self.state, failing, grid_mm=grid_mm,
-                              max_iter=4, time_budget_ms=250,
+                              max_iter=4, time_budget_ms=1500,
                               max_total_ms=rescue_max_total_ms)
             # not marquer OK that this which is really connected (checked by DRC)
             still = {v.net for v in run_drc(self.state, expected_nets=self.expected_nets)
                      if v.rule == "net_connectivity" and v.severity == "error"}
             for net in failing:
                 results[net] = net not in still
+        # nettoyage des violations of clearance residuelles (croisements laisses
+        # par la passe soft de secours) : on rip-up the nets impliqués and on
+        # re-route en dur (bloquant) un par un — un net non re-routable reste
+        # non route (connectivite), mais ne croise plus les autres.
+        if strict:
+            import time as _t2
+            _clean_deadline = _t2.time() + min(rescue_max_total_ms, 8000) / 1000.0
+            for _round in range(6):
+                if _t2.time() > _clean_deadline:
+                    break
+                _viol_pairs = [(v.net, v.message) for v in run_drc(self.state, expected_nets=self.expected_nets)
+                               if v.rule in ("net_clearance", "voltage_clearance")
+                               and v.severity == "error" and v.net in self.expected_nets
+                               and v.net not in plane_nets]
+                if not _viol_pairs:
+                    break
+                # on ne rip-up qu'UN SEUL net par passe : the plus court (moins of
+                # segments) — l'autre reste en place et bloque dur le re-routage
+                _segs = {n: len(self.state.data["routing"]["nets"].get(n, {}).get("segments", []))
+                         for n, _m in _viol_pairs}
+                _victim = min(_segs, key=lambda n: (_segs[n], n))
+                self.state.route_net(_victim, segments=[], vias=[])
+                self.route(_victim, grid_mm=grid_mm, max_attempts=4, time_budget_ms=1500)
         results["_length_matched"] = length_match_groups(self.state)
         from .router import ROUTE_STATS as _RS
         failed = _RS.get("failed_nets", [])
@@ -592,7 +615,7 @@ class BoardProject:
                 raise ValueError(
                     f"route_all: {len(remaining)} erreur(s) DRC persistante(s) après "
                     f"routage : " + "; ".join(
-                        f"{v.rule}({v.net or v.ref})" for v in remaining[:8]))
+                        f"{v.rule}({v.net or v.ref})" for v in remaining))
         return results
 
     def suggest_layers(self, utilization_max=0.45):
@@ -672,6 +695,11 @@ class BoardProject:
         """Violations of severity error only (bloquent the export Gerber)."""
         return [v for v in run_drc(self.state, expected_nets=self.expected_nets)
                 if v.severity == "error"]
+
+    def render_png(self, path, **kw):
+        """Rendu PNG de l'état courant (placement seul ou routage incomplet)."""
+        from .render import render_png
+        return render_png(self.state, path, **kw)
 
     def gerber(self, outdir, check=True):
         self._sync_object_attrs()

@@ -95,6 +95,9 @@ def ring_design():
     FT232.decoupling_alimentation(U3)
     U3.VCC = J1.VBUS
     U3.VCCIO = U2.VOUT
+    # FT232 en LDO interne : V3V3OUT est relie a VCCIO (sinon la capa de
+    # decoupling de V3V3OUT formerait un net flottant parasite)
+    U3.V3V3OUT = U3.VCCIO
     U3.GND = J1.GND
     U3.AGND = J1.GND
     U3.TEST = J1.GND
@@ -220,12 +223,18 @@ def ring_placement():
     state = ng.current_board().state
     for pname, plane in state.data["planes"].items():
         net = plane["net"]
+        # vias aveugles L1 -> couche du plan : ne bloquent pas L4 (les signaux
+        # gardent L4 libre) ; marge cutout = pad via + clearance + 0.4
         ng.route_net(net,
-                     vias=[{"x": p["x"], "y": p["y"], "drill_mm": 0.3, "pad_mm": 0.6}
+                     vias=[{"x": p["x"], "y": p["y"], "drill_mm": 0.3, "pad_mm": 0.6,
+                            "type": "blind", "from_layer": "L1", "to_layer": plane["layer"]}
                            for ref, e in state.data["placement"].items()
                            for p in _pad_positions(ref, e)
-                           if p["net"] == net and inside_board(state, p["x"], p["y"], margin=0.4)
+                           if p["net"] == net and inside_board(state, p["x"], p["y"], margin=0.9)
                            and plane_contains(plane, state.data["board"], p["x"], p["y"])])
+
+    # rendu PNG de l'état après placement (inspection visuelle, même sans routage)
+    ng.render_png("ring_placement.png", scale=10.0)
 
 
 @routing
@@ -238,8 +247,17 @@ def ring_routing():
     # route_all trie the nets by HPWL croissant : the courts maillons of the chaîne
     # LED (DOUT->DIN) are routed first, then the rest. Budget global ~30 s : au-delà,
     # il y a un problème. DRC bloquant en sortie (strict=True par défaut).
-    ng.route_all(time_budget_ms=300, total_budget_ms=20000, retry_max_total_ms=5000,
-                 rescue_max_total_ms=5000)
+    try:
+        ng.route_all(time_budget_ms=800, total_budget_ms=24000, retry_max_total_ms=3000,
+                     rescue_max_total_ms=3000)
+    finally:
+        # rendu PNG même si le routage échoue : ratsnest des nets non routés +
+        # surbrillance des nets en erreur DRC
+        from pcbc.board.drc import run_drc
+        _err_nets = {v.net for v in run_drc(ng.current_board().state)
+                     if v.severity == "error" and v.net}
+        ng.render_png("ring_routing.png", scale=10.0, ratsnest=True,
+                      highlight_nets=_err_nets)
     print("route_all: %.1fs, calls A*: %d, echecs: %d, ms A* total: %.1fs" % (
         _t.time() - _t0, ROUTE_STATS["calls"], ROUTE_STATS["failures"], ROUTE_STATS["ms_total"] / 1000))
     for _n, _ms in sorted(ROUTE_STATS["per_net_ms"].items(), key=lambda kv: -kv[1])[:8]:
