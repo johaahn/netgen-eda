@@ -109,6 +109,34 @@ def detect_and_apply_length_groups(ng, min_segs=5, short_mm=1.5, short_ratio=0.5
     return applied
 
 
+
+
+def fine_pitch_nets_from_data():
+    """Ensemble des nets des composants fine-pitch (géométrie seule)."""
+    out = set()
+    for ref, c in DATA["components"].items():
+        pitch = _min_pad_pitch(c)
+        if pitch is not None and pitch <= FINE_PITCH_MM and len(c["pads"]) >= FINE_PITCH_MIN_PADS:
+            for pad in c["pads"]:
+                if pad.get("net"):
+                    out.add(pad["net"])
+    return out
+
+
+def apply_reference_min_widths_from_state(state):
+    return apply_reference_min_widths(_StateWrap(state))
+
+
+def detect_and_apply_length_groups_from_state(state):
+    return detect_and_apply_length_groups(_StateWrap(state))
+
+
+class _StateWrap:
+    """Adaptateur minimal : expose .state pour les helpers existants."""
+    def __init__(self, state):
+        self.state = state
+
+
 def apply_routing_methodology(ng):
     """Applique la méthodologie de routage (docs/ROUTING_METHODOLOGY.md) de
     façon générique avant route_all : les nets des composants fine-pitch
