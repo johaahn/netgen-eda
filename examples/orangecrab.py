@@ -184,6 +184,35 @@ def _placement_aid(prj):
         raise ValueError(f"placement_aid: {len(bad)} erreur(s) DRC de placement persistantes")
 
 
+# Exception sandbox (documentee) : sous un composant fine-pitch (BGA 0.5 mm,
+# billes 0.23 mm), le couloir droit entre billes fait 0.0922 mm pour le corps
+# de piste ; a la grille 0.025 mm le pixel central est bloque par le halo
+# (0.115+0.0889+w/2 >= 0.2375 tant que w >= 0.067 mm). En reduisant la
+# largeur de piste a 0.05 mm sous ces composants, le halo tombe a 0.2289 mm
+# et le pixel central (0.2375..0.2625) devient libre -> le couloir s'ouvre
+# sans changer la grille (qui exploserait la memoire a 0.0025 mm).
+FINE_PITCH_MM = 0.6
+BGA_TRACE_MM = 0.05
+
+
+def _fine_pitch_nets(state, pitch_max=FINE_PITCH_MM):
+    """Nets ayant un pad sur un composant fine-pitch (pitch min des pads
+    <= pitch_max), typiquement un BGA."""
+    from pcbc.board.drc import _pad_positions
+    import math
+    nets = set()
+    for ref, entry in state.data["placement"].items():
+        pads = [p for p in _pad_positions(ref, entry) if p["net"]]
+        if len(pads) < 2:
+            continue
+        pts = sorted((p["x"], p["y"]) for p in pads)
+        best = min(math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])
+                   for i in range(len(pts) - 1))
+        if best <= pitch_max:
+            nets |= {p["net"] for p in pads}
+    return nets
+
+
 @_routing_mark
 def _routing_aid(prj):
     """Aide routage (skill §5.3/§6.2/§7) : paires differentielles declarees,
@@ -194,6 +223,17 @@ def _routing_aid(prj):
         if net_p in ORANGE_NETS and net_m in ORANGE_NETS:
             prj.diff_pair(name, net_p, net_m)
     prj.state.data["rules"].setdefault("route_priority", []).extend(CRITICAL_NETS)
+    # exception sandbox : pistes plus etroites (0.05 mm) sous les composants
+    # fine-pitch pour ouvrir les couloirs entre billes a la grille 0.025 mm
+    opts = prj.state.data["rules"].setdefault("net_options", {})
+    fine = sorted(n for n in _fine_pitch_nets(prj.state) if n in ORANGE_NETS)
+    for net in fine:
+        opts.setdefault(net, {})["width_mm"] = BGA_TRACE_MM
+    # §7 (generique, sans nom de net) : les nets fine-pitch ont des couloirs
+    # etroits entre billes ; ils sont ROUTES EN PREMIER dans le batch, carte
+    # encore ouverte, pour ne pas etre bloques par les halos des autres nets.
+    pr = prj.state.data["rules"]["route_priority"]
+    pr.extend(n for n in fine if n not in pr)
     # §7 : les nets critiques sont routes AVANT le batch, carte encore ouverte
     # (paires diff via route_diff_pair, signaux critiques individuellement)
     paired = set()

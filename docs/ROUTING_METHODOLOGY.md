@@ -72,7 +72,30 @@ From the routed state (segments, vias, planes, nets), compute:
 | clearance errors at board edge | stitch/escape via placed outside the outline | clamp all auto-placed vias inside the outline with margin |
 | nets counted differently between runs | single-pad nets are not routable | register every netlist net in the routing state so counts are comparable |
 
-## 5. Observation log (append per board, neutral entries only)
+## 5. Fine-pitch pad fields (pixel math, grid-quantized)
+
+Between two adjacent pads of pitch p (ball/pad radius r, clearance c), the
+straight corridor has a free interval of width `p - 2r - 2c - w` for a trace
+of width w (the halo of each pad reaches `r + c + w/2` from its center). A
+grid cell is usable only if a whole cell fits inside the free interval, so
+the usable condition is roughly `grid < p - 2r - 2c - w` AND a cell boundary
+must fall inside the interval (alignment matters: a 0.042 mm interval does
+not admit a 0.025 mm cell if no cell fits fully inside it).
+
+Generic levers, in order:
+1. route fine-pitch nets FIRST (priority), while the board is still open —
+   later nets' halos are what close the corridors;
+2. reduce the trace width under the fine-pitch field only (per-net width
+   option) — opens the corridor without refining the grid;
+3. refining the grid below ~p/10 explodes the cell count (memory) — avoid;
+   diagonal corridors between pad rows are wider (~p·√2/2 scale) and stay
+   usable at coarser grids.
+
+Detect fine-pitch nets generically from the minimum pad-to-pad pitch of each
+component (no net/component names): pitch <= ~0.6 mm typically needs the
+above treatment.
+
+## 6. Observation log (append per board, neutral entries only)
 
 - Reference 6-layer board (2 signal outer + 1 inner signal + 3 plane layers):
   7280 segments / 441 vias; L1 36 %, L6 28 %, L3 33 %, plane layers ~4 %;
@@ -81,3 +104,13 @@ From the routed state (segments, vias, planes, nets), compute:
   pair. DRC clean at 0.0889 mm clearance when pad geometry is exact
   (circles/capsules), i.e. residual errors came from pad-shape
   approximation, not from the routing itself.
+- Fine-pitch field (0.5 mm pitch, 0.23 mm pads, 0.0889 mm clearance, grid
+  0.025 mm): straight corridor free interval = 0.0922 − w; at w = 0.0889 the
+  interval (0.0033 mm) admits no 0.025 mm cell (halo touch-marking), so nets
+  escaping the field fail with "no path" when routed late. Reducing w to
+  0.05 mm widens the interval to 0.0422 mm; a single net then routes in
+  isolation, but in a batch the corridors are still closed by halos of nets
+  routed earlier — routing the fine-pitch nets first (priority, board still
+  open) is what makes them pass. Grids finer than 0.02 mm crash the router
+  (index overflow) and >0.01 mm grids exhaust memory, so the grid cannot be
+  the lever; per-net width + priority order is.
