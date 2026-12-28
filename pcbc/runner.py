@@ -207,7 +207,8 @@ def run_design(path, only_stage=None, force=False, on_result=None):
 
     for stage, fn in _all_stage_functions(mod):
         h = _hash(fn)
-        prev = cache["stages"].get(stage)
+        ckey = f"{stage}:{fn.__name__}"   # multi-fichiers : une entrée par (stage, fonction)
+        prev = cache["stages"].get(ckey)
         changed = prev is None or prev.get("hash") != h
         if (
             stage != "design"
@@ -248,14 +249,14 @@ def run_design(path, only_stage=None, force=False, on_result=None):
                 "changed": changed, "cached": False, "ok": False,
                 "error": traceback.format_exc(limit=8),
             })
-            cache["stages"][stage] = {"hash": h, "ok": False}
+            cache["stages"][ckey] = {"hash": h, "ok": False}
             _save_cache(cache_path, cache)
             return results
         _emit({
             "stage": stage, "fn": fn.__name__, "hash": h,
             "changed": changed, "cached": False, "ok": ok, "info": info,
         })
-        cache["stages"][stage] = {
+        cache["stages"][ckey] = {
             "hash": h,
             "ok": ok,
             "info": info,
