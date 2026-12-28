@@ -52,6 +52,7 @@ struct Payload {
     #[serde(default)] net_id: u32, // id digital of net routed (0 = no) : owner==net_id is unblockable
     #[serde(default)] halo_block: bool, // bloque sur le halo dynamique des pistes (opt-in)
     #[serde(default)] net_widths: Vec<(u32, f64)>, // net_id -> width propre : corridor of segs_own = w/2 + w_self/2 + clearance
+    #[serde(default)] own_w: f64, // half-width of the trace in progress adds to the halo of pads
     #[serde(default = "default_w")] heuristic_weight: f64, // w : f = g + w*h (w>1 = search more gloutonne)
     #[serde(default)] board_uid: String, // board courante : invalide BASE/ROUTED if changed
     #[serde(default)] grid_key: String, // board_uid + version of grille : invalide BASE/GRID if placement a changed
@@ -147,31 +148,13 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
             }
             drop(g);
             // pads with masque of layers : SMD -> its layer, PTH -> all the layers
-            // halo = demi-taille pad + clearance + demi-largeur MAX of the pistes :
-            // the clearance is compté UNE SEUL fois (cuivre a cuivre), the w/2 of the
-            // trace must be added or the gap falls to clearance - w/2 (< clearance)
-            for &(px, py, pw, ph, nid, mask) in &p.pad_layers {
-                // blocage rectangulaire (not a circle) : the DRC mesure the pad
-                // like a rectangle, a circle under-bloquerait the corners of pad
-                let rx = ((pw / 2.0 + p.clearance) / p.grid).ceil().max(1.0) as i64;
-                let ry = ((ph / 2.0 + p.clearance) / p.grid).ceil().max(1.0) as i64;
-                let ccx = (px / p.grid).round() as i64;
-                let ccy = (py / p.grid).round() as i64;
-                for x in (ccx - rx).max(0)..=(ccx + rx).min(nx as i64 - 1) {
-                    for y in (ccy - ry).max(0)..=(ccy + ry).min(ny as i64 - 1) {
-                        for l in 0..nl {
-                            if mask & (1 << l) != 0 { base[bidx(x, y, l)] = 1_000_000 + nid; }
-                        }
-                    }
-                }
-            }
             // plans (layer_boxes) : statiques -> in the base
             for &(x0, y0, x1, y1, l) in &p.layer_boxes {
                 let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
                 let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
                 let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
                 let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
-                for x in ix0..=ix1 { for y in iy0..=iy1 { base[bidx(x, y, l as usize)] = 1; } }
+                for x in ix0..=ix1 { for y in iy0..=iy1 { base[bidx(x, y, l as usize)] = 2; } }  // 2 = plan : interdit aux pistes, traversable en via (anti-pad)
             }
             *b = Some((gkey.clone(), cells, base));
         }
@@ -233,10 +216,32 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
             wr!(s_own, owner, idx(x, y, bl), 1);
         }}
     }
+    // pads of ALL nets : blocage RECTANGULAIRE par call (owner), avec le w/2 of the
+    // trace in progress ajoute au halo : clearance cuivre-a-cuivre comptée UNE fois
+    let w_self = if p.own_w > 0.0 { p.own_w } else {
+        p.net_widths.iter().find(|(n, _)| *n == p.net_id).map(|(_, w)| *w).unwrap_or(0.2)
+    };
+    for &(px, py, pw, ph, nid, mask) in &p.pad_layers {
+        if nid == p.net_id { continue; }  // pads du net courant : débloqués par pad_pts
+        let rx = ((pw / 2.0 + p.clearance + w_self / 2.0) / p.grid).ceil().max(1.0) as i64;
+        let ry = ((ph / 2.0 + p.clearance + w_self / 2.0) / p.grid).ceil().max(1.0) as i64;
+        let ccx = (px / p.grid).round() as i64;
+        let ccy = (py / p.grid).round() as i64;
+        for x in (ccx - rx).max(0)..=(ccx + rx).min(nx - 1) {
+            for y in (ccy - ry).max(0)..=(ccy + ry).min(ny - 1) {
+                for l in 0..nl {
+                    if mask & (1 << l) != 0 {
+                        wr!(s_own, owner, idx(x, y, l), 1_000_000 + nid);
+                    }
+                }
+            }
+        }
+    }
     // CORRIDOR in number INTEGER of cellules of grille : r_cells = ceil((w/2+clearance)/grid)
     for &(x1, y1, x2, y2, l, w) in &p.segs {
-        // corridor = ceil((half-width + clearance) / grille), in cellules whole
-        let r_cells = (((w / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
+        // corridor edge-to-edge comme segs_own : + demi-largeur du net en cours,
+        // sinon la trace posée frôle à w_self/2 près la trace étrangère (DRC < clearance)
+        let r_cells = (((w / 2.0 + w_self / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for s in 0..=steps {
@@ -345,10 +350,10 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             for l in 0..nl {
                 let k = idx(x, y, l);
-                let bo = base[k];
-                // obstacles statiques (outline/Cutout/NPTH, base==1) and pads of
-                // others nets remain of interdits, same in the bbox of component current
-                if bo == 1 || (bo >= 1_000_000 && bo - 1_000_000 != p.net_id) { continue; }
+                // obstacles (statiques base==1, pads d'autres nets, segments/vias
+                // d'autres nets) restent interdits, même dans la bbox du composant
+                let o = rd_own!(k);
+                if o != 0 && o != p.net_id && !(o >= 1_000_000 && o - 1_000_000 == p.net_id) { continue; }
                 wr!(s_own, owner, k, 0);
             }
         }}
@@ -393,7 +398,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
                 if n.g > rd!(s_g, gscore, key, f64::INFINITY) { continue; }
                 expansions += 1;
                 if expansions >= p.max_expansions { return Err("timeout"); }
-                if expansions % 1024 == 0
+                if expansions % 64 == 0
                     && t0.elapsed().as_secs_f64() * 1000.0 > p.time_budget_ms { return Err("timeout"); }
                 for &(dx, dy, cost) in &dirs {
                     let (jx, jy) = (n.x + dx, n.y + dy);
@@ -416,8 +421,19 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
                 if p.allow_via {
                     for ol in 0..nl as u8 {
                         if ol == n.l { continue; }
-                        let ov = rd_own!(idx(n.x, n.y, ol as usize));
-                        if ov != 0 && ov != p.net_id && !(ov >= 1_000_000 && ov - 1_000_000 == p.net_id) { continue; }
+                        // le pad du via existe sur TOUTES les couches qu'il traverse :
+                        // il faut qu'il soit libre sur chacune, pas seulement sur la cible
+                        let (la, lb) = if n.l < ol { (n.l, ol) } else { (ol, n.l) };
+                        let mut via_ok = true;
+                        for cl in la..=lb {
+                            let ov = rd_own!(idx(n.x, n.y, cl as usize));
+                            if ov == 2 { continue; } // plan d'un autre net : traversable en via (anti-pad)
+                            if ov != 0 && ov != p.net_id && !(ov >= 1_000_000 && ov - 1_000_000 == p.net_id) {
+                                via_ok = false;
+                                break;
+                            }
+                        }
+                        if !via_ok { continue; }
                         let span = (ol as i64 - n.l as i64).abs() as f64;
                         let ng = n.g + p.via_cost * span;
                         let k2 = idx(n.x, n.y, ol as usize);

@@ -816,6 +816,8 @@ def _check_connectivity(state, expected_nets):
     for name in expected_nets or []:
         if name in plane_nets:
             continue  # servi by a plan copper
+        if len(pads_by_net.get(name, [])) == 1:
+            continue  # net a un seul pad : rien a router
         entry = state.data["routing"]["nets"].get(name)
         if entry is None or not entry.get("segments"):
             violations.append(
@@ -1064,7 +1066,15 @@ def _check_planes(state, violations):
     plane_boxes = {}
     for pname, plane in planes.items():
         x0, y0, x1, y1 = region_of(plane, board)
-        if plane.get("region") is not None and not all(
+        if plane.get("polygon"):
+            # polygone : ce sont ses SOMMETS qui doivent etre dans l'outline
+            # (les coins de la bbox seraient faux pour un secteur annulaire)
+            if not all(inside_board(state, px, py) for px, py in plane["polygon"]):
+                violations.append(
+                    Violation(type="bounds",
+                              message=f"plan {pname} out of outline of board",
+                              rule="plane_outline", net=plane["net"]))
+        elif plane.get("region") is not None and not all(
                 inside_board(state, cx, cy) for cx, cy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))):
             violations.append(
                 Violation(type="bounds",

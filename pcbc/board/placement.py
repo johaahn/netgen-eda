@@ -348,20 +348,21 @@ def _enforce_outline(state, fixed):
     grille commune (round) peut avoir repousse un coin de ~grid/2 hors de l'outline :
     on essaie les 9 offsets de grille autour de la position, puis on se rapproche du
     centre du board par pas de grille jusqu'a validite (borne)."""
-    from .drc import _bbox, inside_board
+    from .drc import _bbox, inside_board, board_rules
     from .geometry import polygon_centroid, outline_polygon
     board = state.data["board"]
     outline = outline_polygon(board) if board.get("outline") else []
     cx, cy = polygon_centroid(outline) if outline else (
         float(board["width_mm"]) / 2, float(board["height_mm"]) / 2)
     g = board_grid_mm(board) or 0.05
+    margin = float(board_rules(board).get("clearance_mm", 0.2))  # marge DRC cutouts/outline
     placed = state.data["placement"]
     for ref, entry in list(placed.items()):
         if ref in fixed or entry.get("on_edge"):
             continue
         x0, y0, x1, y1 = _bbox(entry)
         corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
-        if all(inside_board(state, px, py) for px, py in corners):
+        if all(inside_board(state, px, py, margin=margin) for px, py in corners):
             continue
         x, y = entry["x"], entry["y"]
         rot = entry.get("rot", 0)
@@ -371,7 +372,7 @@ def _enforce_outline(state, fixed):
             for dy in (-g, 0.0, g):
                 cand = dict(entry, x=x + dx, y=y + dy)
                 c = _bbox(cand)
-                if all(inside_board(state, px, py)
+                if all(inside_board(state, px, py, margin=margin)
                        for px, py in ((c[0], c[1]), (c[2], c[1]), (c[2], c[3]), (c[0], c[3]))):
                     state.place(ref, x + dx, y + dy, rot=rot, footprint=fp)
                     fixed_ok = True
@@ -387,7 +388,7 @@ def _enforce_outline(state, fixed):
             x, y = round(x / g) * g, round(y / g) * g
             cand = dict(entry, x=x, y=y)
             c = _bbox(cand)
-            if all(inside_board(state, px, py)
+            if all(inside_board(state, px, py, margin=margin)
                    for px, py in ((c[0], c[1]), (c[2], c[1]), (c[2], c[3]), (c[0], c[3]))):
                 state.place(ref, x, y, rot=rot, footprint=fp)
                 break

@@ -1216,13 +1216,17 @@ class TestRoutePriority(unittest.TestCase):
         prj.priority("N_C", "N_A")
         self.assertEqual(prj.state.data["rules"]["route_priority"], ["N_C", "N_A"])
         order = []
-        from pcbc.board import router as _r
-        _orig = _r.connect_nets_batch
-        _r.connect_nets_batch = lambda state, nets, **kw: (order.extend(nets), {n: True for n in nets})[1]
+        import importlib as _il
+        _pj = _il.import_module("pcbc.board.project")
+        _orig = _pj.connect_net
+        def _fake(state, net, **kw):
+            order.append(net)
+            return True
+        _pj.connect_net = _fake
         try:
             prj.route_all(grid_mm=0.5)
         finally:
-            _r.connect_nets_batch = _orig
+            _pj.connect_net = _orig
         self.assertEqual(order[:2], ["N_C", "N_A"])
         self.assertIn("N_B", order)
 

@@ -36,6 +36,7 @@ GRID_MM = 0.1  # grille common : the grid of routing aligns on the not minimum
 
 sch = None
 J1 = Rcc = U1 = U2 = U3 = D3 = None
+IC_CAPS = {}
 LEDS = []
 LED_CAPS = {}
 
@@ -56,7 +57,7 @@ def get_passive(kind, **kw):
 @design
 def ring_design():
     """Schematic + netlist (identique to the board rectangulaire)."""
-    global sch, J1, Rcc, U1, U2, U3, D3, LEDS, LED_CAPS
+    global sch, J1, Rcc, U1, U2, U3, D3, LEDS, LED_CAPS, IC_CAPS
     sch = new_schematic("stm32_led_matrix_ring_8x8")
 
     # rails nommés explicitement (sinon the nom of the net = première pin connectée,
@@ -76,14 +77,20 @@ def ring_design():
     Rcc.pin2 = J1.GND
 
     U2 = LDO_3V3()
+    _c = {c.designator for c in sch.components if c.designator and c.designator[0] == "C"}
     LDO_3V3.decoupling_alimentation(U2)
+    IC_CAPS[U2] = {c for c in sch.components
+                   if c.designator and c.designator[0] == "C" and c.designator not in _c}
     U2.VIN = J1.VBUS
     U2.GND = J1.GND
     U2.VOUT = v3v3
     U2.VOUT.set_power(3.3, current_limit=200, plan="v3v3")
 
     U1 = STM32L053()
+    _c = {c.designator for c in sch.components if c.designator and c.designator[0] == "C"}
     STM32L053.decoupling_alimentation(U1)
+    IC_CAPS[U1] = {c for c in sch.components
+                   if c.designator and c.designator[0] == "C" and c.designator not in _c}
     U1.VDD = U2.VOUT
     U1.VSS = J1.GND
     U1.VDD2 = U2.VOUT
@@ -92,7 +99,10 @@ def ring_design():
     U1.NRST = U2.VOUT
 
     U3 = FT232()
+    _c = {c.designator for c in sch.components if c.designator and c.designator[0] == "C"}
     FT232.decoupling_alimentation(U3)
+    IC_CAPS[U3] = {c for c in sch.components
+                   if c.designator and c.designator[0] == "C" and c.designator not in _c}
     U3.VCC = J1.VBUS
     U3.VCCIO = U2.VOUT
     # FT232 en LDO interne : V3V3OUT est relie a VCCIO (sinon la capa de
@@ -131,24 +141,36 @@ def ring_design():
 
 
 def _fp_with_pads(c, w, h):
-    """Footprint with nets of pins, pads brought back IN the box w×h.
+    """Footprint with nets of pins, pads ramenés dans la box w×h.
 
-    Pads are fixed by the footprint : on not touche nor their size nor their
-    position relatives. For that pads and grille of routing soient aligned on the
-    grille common GRID_MM, the not is arrondi at multiple of GRID_MM ; if the not
-    resulting is too end (< 0.5 mm, corridors impossibles at clearance), the
-    component is replaced by a package more grand (w widened) for retomber
-    on a not compatible."""
+    The not (pitch) is snapped on the grille common (multiple of 2*GRID_MM) and
+    is jamais inférieur au halo d'un pad voisin (size/2 + clearance + trace/2)
+    : sinon the halo of the pad voisin bloque toute cellule autour du pad et the
+    A* ne peut plus s'échapper (no path). Si besoin the box is widened (w) pour
+    garder ce pas min. Au-delà de 8 pads, répartition sur 2 lignes (like a
+    vrai package QFP/SSOP) pour ne pas allonger démesurément the composant."""
     from pcbc.board.project import default_footprint_for
+    from pcbc.board.drc import board_rules
     fp = dict(default_footprint_for(c))
-    n = len(fp.get("pads", [])) or 1
-    pitch = (w - 1.2) / max(n - 1, 1)
-    snapped = max(2 * GRID_MM, round(pitch / (2 * GRID_MM)) * 2 * GRID_MM)
-    w = 1.2 + snapped * max(n - 1, 1)
+    pads = fp.get("pads", [])
+    n = len(pads) or 1
+    size = max((float(p.get("size_mm") or 1.0) for p in pads), default=1.0)
+    rules = board_rules(ng.current_board().state.data["board"])
+    halo = size / 2 + float(rules.get("clearance_mm", 0.2)) + float(rules.get("trace_width_mm", 0.2)) / 2
+    min_pitch = math.ceil((halo + 2 * GRID_MM) / (2 * GRID_MM)) * 2 * GRID_MM
+    two_rows = n > 8
+    per_row = (n + 1) // 2 if two_rows else n
+    pitch = (w - 1.2) / max(per_row - 1, 1)
+    snapped = max(min_pitch, math.ceil(pitch / (2 * GRID_MM)) * (2 * GRID_MM))
+    w = 1.2 + snapped * max(per_row - 1, 1)
     fp["w_mm"], fp["h_mm"] = w, h
-    for k, pad in enumerate(fp.get("pads", [])):
-        pad["x"] = (k - (n - 1) / 2) * snapped
-        pad["y"] = 0.0
+    for k, pad in enumerate(pads):
+        if two_rows:
+            pad["x"] = (k // 2 - (per_row - 1) / 2) * snapped
+            pad["y"] = snapped if k % 2 == 0 else -snapped
+        else:
+            pad["x"] = (k - (n - 1) / 2) * snapped
+            pad["y"] = 0.0
     return fp
 
 
@@ -186,14 +208,14 @@ def ring_placement():
             fps[c] = _fp_with_pads(c, 2.0, 1.6)     # 0603
         elif ref.startswith("R"):
             fps[c] = _fp_with_pads(c, 2.0, 1.0)     # 0603
-        elif ref == "U1":
-            fps[c] = _fp_with_pads(c, 7.0, 7.0)     # LQFP-32
-        elif ref == "U2":
+        elif ref == U1.designator:                   # STM32 (designator selon ordre de création)
+            fps[c] = _fp_with_pads(c, 7.0, 7.0)     # LQFP-48 7x7
+        elif ref == U2.designator:                   # LDO
             fps[c] = _fp_with_pads(c, 3.0, 3.0)     # SOT-23-5
-        elif ref == "U3":
-            fps[c] = _fp_with_pads(c, 5.0, 5.0)     # QFN-32
-        elif ref == "D3":
-            fps[c] = _fp_with_pads(c, 3.0, 2.0)     # TVS 2 canaux
+        elif ref == U3.designator:                   # FT232
+            fps[c] = _fp_with_pads(c, 6.0, 5.0)     # SSOP-28
+        elif ref == D3.designator:                   # TVS 2 canaux
+            fps[c] = _fp_with_pads(c, 3.0, 2.0)     # SOT-23-6
         else:
             fps[c] = dict(default_footprint_for(c))
     # rules `near` : each capa of decoupling near of its LED, the front USB (J1/D3/U3)
@@ -201,9 +223,14 @@ def ring_placement():
     for led in LEDS:
         ng.near(LED_CAPS[id(led)], led, max_mm=8.0)
     ng.near(J1, U3, max_mm=15.0)
-    ng.near(J1, D3, max_mm=12.0)
+    ng.near(J1, D3, max_mm=22.0)
     ng.near(U1, U3, max_mm=15.0)
-    ng.near(J1, U2, max_mm=15.0)
+    ng.near(J1, U2, max_mm=22.0)
+    # capas of decoupling of each IC near of their IC : elles restent dans la
+    # zone du rail (secteur de plan) -> pas de long dogbone de stitching
+    for ic in (U1, U2, U3):
+        for cap in IC_CAPS.get(ic, ()):
+            ng.near(cap, ic, max_mm=12.0)
 
     # LEDs placed by auto_place : the DOUT->DIN chain is detected automatically and
     # seeded ordered along the perimeter of the ring (see _chain_init_positions), so
@@ -214,24 +241,8 @@ def ring_placement():
     # découpés en secteurs angulaires selon the placement (VBUS vs 3V3).
     ng.plane_strategy("4L")
 
-    # vias of descente of pads of alim towards the plans (L2/L3) — seulement for the
-    # pads really in the board (out hole central) AND inside the sector of their own
-    # plan (a pad of VBUS in the 3V3 sector is routed as a signal, not as a via).
-    from pcbc.board.drc import _pad_positions
-    from pcbc.board.geometry import inside_board
-    from pcbc.board.planes import plane_contains
-    state = ng.current_board().state
-    for pname, plane in state.data["planes"].items():
-        net = plane["net"]
-        # vias aveugles L1 -> couche du plan : ne bloquent pas L4 (les signaux
-        # gardent L4 libre) ; marge cutout = pad via + clearance + 0.4
-        ng.route_net(net,
-                     vias=[{"x": p["x"], "y": p["y"], "drill_mm": 0.3, "pad_mm": 0.6,
-                            "type": "blind", "from_layer": "L1", "to_layer": plane["layer"]}
-                           for ref, e in state.data["placement"].items()
-                           for p in _pad_positions(ref, e)
-                           if p["net"] == net and inside_board(state, p["x"], p["y"], margin=0.9)
-                           and plane_contains(plane, state.data["board"], p["x"], p["y"])])
+    # vias of stitching pads d'alim -> plans : faits par route_all (skip_plane_nets)
+    # via _stitch_plane_pads, au point du plan le plus proche du pad.
 
     # rendu PNG de l'état après placement (inspection visuelle, même sans routage)
     ng.render_png("ring_placement.png", scale=10.0)
@@ -247,9 +258,15 @@ def ring_routing():
     # route_all trie the nets by HPWL croissant : the courts maillons of the chaîne
     # LED (DOUT->DIN) are routed first, then the rest. Budget global ~30 s : au-delà,
     # il y a un problème. DRC bloquant en sortie (strict=True par défaut).
+    # escape fan-out du connecteur (pads J1 au pas de 2 mm) avant le batch
+    # CC (R1.pin1) entre les pads VBUS et DP de J1 : on le route AVANT la paire
+    # USB pour qu'il prenne son corridor avant J1.DM/DP
+    ng.priority("R1.pin1")
+    # paire USB routée ensemble (P d'abord, M voit les traces de P : pas de croisement)
+    ng.diff_pair("USB_D", "J1.DP", "J1.DM", spacing_mm=0.3)
     try:
-        ng.route_all(time_budget_ms=800, total_budget_ms=24000, retry_max_total_ms=3000,
-                     rescue_max_total_ms=3000)
+        ng.route_all(grid_mm=0.1, time_budget_ms=1500, total_budget_ms=30000, retry_max_total_ms=5000,
+                     rescue_max_total_ms=0)
     finally:
         # rendu PNG même si le routage échoue : ratsnest des nets non routés +
         # surbrillance des nets en erreur DRC

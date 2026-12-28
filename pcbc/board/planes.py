@@ -100,16 +100,15 @@ def _sector_poly(poly, cx, cy, a0, a1, inner=None, inner_gap_mm=0.0):
                 best = (cx + t * dx, cy + t * dy)
         return best
 
-    def ang_of(p):
-        return a0 + ((math.atan2(p[1] - cy, p[0] - cx) - a0 + math.pi) % tau) - math.pi
+    def rel_of(p):
+        return (math.atan2(p[1] - cy, p[0] - cx) - a0) % tau  # in [0, 2pi)
 
     h0 = ray_hit(poly, a0 % tau)
     h1 = ray_hit(poly, a1 % tau)
     if h0 is None or h1 is None:
         return []
     span = a1 - a0
-    verts = sorted((p for p in poly if -1e-9 <= ang_of(p) <= span + 1e-9),
-                   key=ang_of)
+    verts = sorted((p for p in poly if rel_of(p) <= span + 1e-9), key=rel_of)
     out = [h0] + verts + [h1]
     if inner is not None and len(inner) >= 3:
         from .geometry import point_in_polygon
@@ -123,7 +122,7 @@ def _sector_poly(poly, cx, cy, a0, a1, inner=None, inner_gap_mm=0.0):
             inner_pts = []
             for p in inner:
                 rel = (math.atan2(p[1] - cy, p[0] - cx) - a0) % tau  # in [0, 2pi)
-                if span - 1e-9 <= rel <= tau + 1e-9:  # arc retour de a1 a a0+2pi
+                if rel <= span + 1e-9:  # meme plage angulaire que le secteur
                     inner_pts.append((rel, p))
             inner_pts.sort(key=lambda t: -t[0])  # sens decroissant : a1 -> a0
             out = out + [ig] + [p for _r, p in inner_pts] + [i0]
@@ -150,6 +149,11 @@ def _angular_power_sectors(state, schematic, power, gap_rad=0.06):
                     continue
                 for p in n.pins:
                     d = getattr(p.component, "designator", None)
+                    # passifs (R/C, ex. capas de découplage) exclus : ils sont
+                    # dispersés par le placement et faussent la zone du rail ;
+                    # la zone suit les circuits/connecteurs du rail.
+                    if d and (d[0] in ("R", "C")):
+                        continue
                     if d in plac:
                         e = plac[d]
                         angs.append(math.atan2(float(e["y"]) - cy, float(e["x"]) - cx))
@@ -180,7 +184,7 @@ def _angular_power_sectors(state, schematic, power, gap_rad=0.06):
     bounds = {}
     for i, net in enumerate(others):
         med, sp = info[net]
-        half = max(sp, math.radians(10.0)) + gap_rad
+        half = max(sp, math.radians(20.0)) + gap_rad  # min 20 deg : le cluster 3-o'clock + ses capas tiennent dans le secteur
         if m == 1:
             # un seul rail localise : secteur centre sur sa mediane, sans borne
             # vers un voisin (sinon low == high == med et le secteur est vide)

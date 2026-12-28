@@ -602,11 +602,21 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
     }
 
     // net_routed : nets attendus no servis by a plan and without segments
+    // (un net a un seul pad n'a rien a router)
     let plane_nets: std::collections::HashSet<&str> = p.plane_nets.iter().map(|s| s.as_str()).collect();
     let has_segs: std::collections::HashSet<&str> = p.segs.iter().map(|s| s.net.as_str()).collect();
+    let mut pad_count: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for pad in &p.pads {
+        if !pad.net.is_empty() {
+            *pad_count.entry(pad.net.as_str()).or_default() += 1;
+        }
+    }
     for name in &p.expected_nets {
         if plane_nets.contains(name.as_str()) {
             continue;
+        }
+        if pad_count.get(name.as_str()).copied().unwrap_or(0) == 1 {
+            continue;  // net a un seul pad : rien a router
         }
         if !has_segs.contains(name.as_str()) {
             out.push(Viol::new("net_routed", (*name).clone(), 0.0, 0.0, format!("net {} attendu by the netlist goal unrouted", name)));
@@ -688,7 +698,13 @@ pub fn drc_planes(payload: &str) -> PyResult<String> {
             (None, Some(r)) => *r,
             (None, None) => [0.0, 0.0, p.board_w, p.board_h],
         };
-        if pl.region.is_some() || pl.polygon.is_some() {
+        if let Some(poly) = &pl.polygon {
+            // polygone : ce sont ses SOMMETS qui doivent etre dans l'outline
+            // (les coins de la bbox seraient faux pour un secteur annulaire)
+            if !poly.iter().all(|&(cx, cy)| inside_outline(p.board_w, p.board_h, &p.outline, cx, cy)) {
+                out.push(Viol::new("plane_outline", pl.net.clone(), 0.0, 0.0, format!("plan {} out of outline of board", pl.name)));
+            }
+        } else if pl.region.is_some() {
             let corners = [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])];
             if !corners.iter().all(|&(cx, cy)| inside_outline(p.board_w, p.board_h, &p.outline, cx, cy)) {
                 out.push(Viol::new("plane_outline", pl.net.clone(), 0.0, 0.0, format!("plan {} out of outline of board", pl.name)));
