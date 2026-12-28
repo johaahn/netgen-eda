@@ -229,3 +229,227 @@ def write_kicad_pcb(state, path):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(content)
     return content
+
+
+# ---------------------------------------------------------------------------
+# Lecture : .kicad_pcb -> BoardState (aller-retour KiCad <-> pcbc)
+# ---------------------------------------------------------------------------
+
+def _cu_to_pcbc(cu_name, nlayers):
+    """Nom de couche KiCad -> couche pcbc ('top'/'bottom'/'L2'...)."""
+    if cu_name == "F.Cu":
+        return "top" if nlayers == 2 else "L1"
+    if cu_name == "B.Cu":
+        return "bottom" if nlayers == 2 else f"L{nlayers}"
+    if cu_name.endswith(".Cu") and cu_name.startswith("In"):
+        try:
+            k = int(cu_name[2:-3])
+        except ValueError:
+            return "top"
+        return f"L{k + 1}"
+    return "top"
+
+
+def _find_all(node, key):
+    out = []
+    if isinstance(node, list):
+        if node and node[0] == key:
+            out.append(node)
+        for child in node:
+            out.extend(_find_all(child, key))
+    return out
+
+
+def _child(node, key):
+    for c in node[1:] if isinstance(node, list) else []:
+        if isinstance(c, list) and c and c[0] == key:
+            return c
+    return None
+
+
+def load_kicad_pcb(path, state=None):
+    """Charge un .kicad_pcb (écrit par pcbc ou par KiCad) dans un BoardState :
+    contour Edge.Cuts -> board, footprints -> placement (pads + nets),
+    segments/vias -> routing, zones -> planes.
+
+    Les coordonnées sont lues telles quelles (convention pcbc = convention
+    d'écriture de write_kicad_pcb, aller-retour fidèle).
+    """
+    from .kicad_lib import parse_sexpr
+    from .state import BoardState
+    with open(path, encoding="utf-8") as f:
+        root = parse_sexpr(f.read())
+    if not (isinstance(root, list) and root and root[0] == "kicad_pcb"):
+        raise ValueError(f"pas un .kicad_pcb: {path}")
+
+    # table des nets
+    net_names = {0: ""}
+    for e in root:
+        if isinstance(e, list) and e and e[0] == "net" and len(e) > 1 \
+                and isinstance(e[1], (int, float)):
+            net_names[int(e[1])] = str(e[2]) if len(e) > 2 else ""
+
+    # couches cuivre -> nombre de couches
+    cu_layers = []
+    layers_block = _child(root, "layers")
+    if layers_block:
+        for c in layers_block[1:]:
+            if isinstance(c, list) and len(c) > 1 and isinstance(c[1], str) \
+                    and c[1].endswith(".Cu"):
+                cu_layers.append(c[1])
+    nlayers = max(len(cu_layers), 2)
+
+    # contour Edge.Cuts -> bbox
+    xs, ys = [], []
+    for el in _find_all(root, "gr_line") + _find_all(root, "gr_arc") \
+            + _find_all(root, "gr_circle") + _find_all(root, "gr_poly"):
+        lay = _child(el, "layer")
+        if not lay or lay[1] != "Edge.Cuts":
+            continue
+        for tag in ("start", "end", "center", "mid"):
+            p = _child(el, tag)
+            if p and len(p) > 2:
+                xs.append(float(p[1])); ys.append(float(p[2]))
+        pts = _child(el, "pts")
+        if pts:
+            for xy in _find_all(pts, "xy"):
+                xs.append(float(xy[1])); ys.append(float(xy[2]))
+    if not xs:
+        xs, ys = [0.0, 100.0], [0.0, 80.0]
+    w, h = max(xs) - min(xs), max(ys) - min(ys)
+
+    if state is None:
+        state = BoardState()
+    state.set_board(w, h, layers=nlayers, ipc_class="2")
+    state.data["board"]["outline"] = [[min(xs), min(ys)], [max(xs), min(ys)],
+                                       [max(xs), max(ys)], [min(xs), max(ys)]]
+
+    # footprints -> placement
+    for fp in _find_all(root, "footprint"):
+        ref = None
+        at = [0.0, 0.0, 0.0]
+        cu = "F.Cu"
+        pads = []
+        for sub in fp[1:]:
+            if not isinstance(sub, list) or not sub:
+                continue
+            h = sub[0]
+            if h == "layer":
+                cu = str(sub[1])
+            elif h == "at" and len(sub) > 2:
+                at = [float(sub[1]), float(sub[2]),
+                      float(sub[3]) if len(sub) > 3 else 0.0]
+            elif h == "fp_text" and len(sub) > 2 and sub[1] == "reference":
+                ref = str(sub[2])
+            elif h == "property" and len(sub) > 2 and sub[1] == "Reference":
+                ref = str(sub[2])
+            elif h == "pad":
+                num = str(sub[1]).strip('"')
+                pshape = str(sub[2]) if len(sub) > 2 else "circle"
+                pat = [0.0, 0.0]
+                psize = None
+                pdrill = None
+                pnet = None
+                for s2 in sub[3:]:
+                    if not isinstance(s2, list) or not s2:
+                        continue
+                    h2 = s2[0]
+                    if h2 == "at":
+                        pat = [float(s2[1]), float(s2[2])]
+                    elif h2 == "size":
+                        psize = [float(s2[1]), float(s2[2])]
+                    elif h2 == "drill":
+                        pdrill = float(s2[1]) if isinstance(s2[1], (int, float)) else 0.0
+                    elif h2 == "net" and len(s2) > 1 and isinstance(s2[1], (int, float)):
+                        pnet = net_names.get(int(s2[1]))
+                if psize is None:
+                    continue
+                pad = {"number": num, "x": pat[0], "y": pat[1], "net": pnet or None}
+                if pshape == "circle":
+                    pad["shape"] = "circle"
+                    pad["size_mm"] = psize[0]
+                else:
+                    pad["shape"] = "rect"
+                    pad["w_mm"] = psize[0]
+                    pad["h_mm"] = psize[1]
+                if pdrill:
+                    pad["drill_mm"] = pdrill
+                pads.append(pad)
+        if ref is None:
+            continue
+        if pads:
+            px = [p["x"] for p in pads]; py = [p["y"] for p in pads]
+            ext = max(max((p.get("w_mm") or p.get("size_mm", 0.5)) / 2,
+                          (p.get("h_mm") or p.get("size_mm", 0.5)) / 2) for p in pads)
+            fp_dict = {"w_mm": max(px) - min(px) + 2 * ext,
+                       "h_mm": max(py) - min(py) + 2 * ext, "pads": pads}
+        else:
+            fp_dict = {"w_mm": 2.0, "h_mm": 2.0, "pads": []}
+        layer = _cu_to_pcbc(cu, nlayers)
+        if layer == "bottom" or layer == f"L{nlayers}":
+            layer = "bottom"
+        state.place(ref, at[0], at[1], rot=at[2], layer=layer, footprint=fp_dict)
+
+    # segments / vias -> routing (accumulés par net : route_net remplace)
+    segs_by_net, vias_by_net = {}, {}
+    for seg in _find_all(root, "segment"):
+        st = _child(seg, "start"); en = _child(seg, "end")
+        lay = _child(seg, "layer"); net = _child(seg, "net")
+        wid = _child(seg, "width")
+        if not (st and en and lay and net):
+            continue
+        name = net_names.get(int(net[1]), "") if isinstance(net[1], (int, float)) else str(net[1])
+        if not name:
+            continue
+        segs_by_net.setdefault(name, []).append({
+            "from": [float(st[1]), float(st[2])],
+            "to": [float(en[1]), float(en[2])],
+            "layer": _cu_to_pcbc(str(lay[1]), nlayers),
+            "width_mm": float(wid[1]) if wid and len(wid) > 1 else 0.2,
+        })
+    for via in _find_all(root, "via"):
+        at = _child(via, "at"); net = _child(via, "net")
+        size = _child(via, "size"); drill = _child(via, "drill")
+        lays = _child(via, "layers")
+        if not (at and net):
+            continue
+        name = net_names.get(int(net[1]), "") if isinstance(net[1], (int, float)) else str(net[1])
+        if not name:
+            continue
+        v = {"x": float(at[1]), "y": float(at[2]),
+             "pad_mm": float(size[1]) if size and len(size) > 1 else 0.6,
+             "drill_mm": float(drill[1]) if drill and len(drill) > 1 else 0.3}
+        if lays and len(lays) > 2:
+            l0, l1 = str(lays[1]), str(lays[2])
+            # F.Cu -> B.Cu = through (pas de type) ; sinon blind/buried
+            if not (l0 == "F.Cu" and l1 == "B.Cu"):
+                v["from_layer"] = _cu_to_pcbc(l0, nlayers)
+                v["to_layer"] = _cu_to_pcbc(l1, nlayers)
+                v["type"] = "blind"
+        vias_by_net.setdefault(name, []).append(v)
+    for name in sorted(set(segs_by_net) | set(vias_by_net)):
+        state.route_net(name, segments=segs_by_net.get(name, []),
+                        vias=vias_by_net.get(name, []))
+
+    # zones -> plans (bbox rect du polygone)
+    for zone in _find_all(root, "zone"):
+        net = _child(zone, "net"); lay = _child(zone, "layer")
+        poly = _child(zone, "polygon"); pts = _child(poly, "pts") if poly else None
+        nn = _child(zone, "net_name")
+        if not (lay and pts):
+            continue
+        name = ""
+        if net and len(net) > 1 and isinstance(net[1], (int, float)):
+            name = net_names.get(int(net[1]), "")
+        if not name and nn and len(nn) > 1:
+            name = str(nn[1])  # zone sur net 0 : fallback net_name
+        if not name:
+            continue
+        xys = [(float(xy[1]), float(xy[2])) for xy in _find_all(pts, "xy")]
+        if not xys:
+            continue
+        region = {"x0": min(p[0] for p in xys), "y0": min(p[1] for p in xys),
+                  "x1": max(p[0] for p in xys), "y1": max(p[1] for p in xys)}
+        state.add_plane(f"zone:{name}", name,
+                        layer=_cu_to_pcbc(str(lay[1]), nlayers), region=region)
+    return state
