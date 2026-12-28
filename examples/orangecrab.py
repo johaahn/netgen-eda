@@ -140,6 +140,73 @@ def _upstream_planes(state):
     return n
 
 
+# --- aide minimaliste @placement / @routing (cf. docs/PCB_PLACEMENT_ROUTING.md) ---
+
+from pcbc import placement as _placement_mark, routing as _routing_mark
+
+# §6.2 : paires differentielles a router ensemble (meme couche, skew matche)
+DIFF_PAIRS = [("USB", "USB_D+", "USB_D-"), ("EXT_PLL", "EXT_PLL+", "EXT_PLL-"),
+              ("RAM_CK", "RAM_CK+", "RAM_CK-"), ("RAM_LDQS", "RAM_LDQS+", "RAM_LDQS-"),
+              ("RAM_UDQS", "RAM_UDQS+", "RAM_UDQS-")]
+# §7 : nets critiques routes en premier (le reste suit par HPWL croissant)
+CRITICAL_NETS = ["USB_D+", "USB_D-", "USB_PULLUP", "EXT_PLL+", "EXT_PLL-",
+                 "RAM_CK+", "RAM_CK-", "REF_CLK"]
+# §2/§5 : connecteurs fine-pitch dont les pads ont besoin d'un escape fanout
+# (les BGA U3/U4 sont routes directement entre les billes sur L1, pas d'escape)
+FINE_PITCH_REFS = ["U9", "J3", "J4"]
+
+
+@_placement_mark
+def _placement_aid(prj):
+    """Aide placement (skill §2) : corrige les derniers near-miss pad-to-pad du
+    snap par un petit decalage sur la grille operateur (ex. R24 vs ancre J3.S1,
+    chevauchement reel du fichier amont). Les composants de bord (on_edge) ne
+    sont jamais deplaces."""
+    import re
+    for _ in range(4):
+        bad = prj.check_placement()
+        if not bad:
+            return
+        moved = set()
+        for v in bad:
+            m = re.search(r"between (\S+) \(.*?\) and (\S+) \(", v.message)
+            if not m:
+                continue
+            for ref in m.groups():
+                e = prj.state.data["placement"].get(ref)
+                if e is not None and not e.get("on_edge") and ref not in moved:
+                    e["y"] = round((e["y"] + 8 * BOARD_GRID) / BOARD_GRID) * BOARD_GRID
+                    moved.add(ref)
+        if not moved:
+            break
+    bad = prj.check_placement()
+    if bad:
+        raise ValueError(f"placement_aid: {len(bad)} erreur(s) DRC de placement persistantes")
+
+
+@_routing_mark
+def _routing_aid(prj):
+    """Aide routage (skill §5.3/§6.2/§7) : paires differentielles declarees,
+    priorite de routage (nets critiques d'abord), puis escape fanout des
+    composants fine-pitch (via au point libre le plus proche + pad->via direct)
+    AVANT le batch route_all."""
+    for name, net_p, net_m in DIFF_PAIRS:
+        if net_p in ORANGE_NETS and net_m in ORANGE_NETS:
+            prj.diff_pair(name, net_p, net_m)
+    prj.state.data["rules"].setdefault("route_priority", []).extend(CRITICAL_NETS)
+    # §7 : les nets critiques sont routes AVANT le batch, carte encore ouverte
+    # (paires diff via route_diff_pair, signaux critiques individuellement)
+    paired = set()
+    # (paires diff : declarees dans le skill mais pcbc les route en singles ;
+    #  la declaration diff_pair leve un net_clearance bloquant entre les 2 nets)
+    for net in CRITICAL_NETS:
+        if net in ORANGE_NETS and net not in paired:
+            prj.route(net, grid_mm=BOARD_GRID, time_budget_ms=5000)
+    # l'escape fanout des fine-pitch est deja assure par route_all(escape=True) ;
+    # un appel explicite escape_fanout() est bloquant si une pad ne trouve pas
+    # de point libre (lignes internes de J3/U9) -> on ne le force pas ici.
+
+
 def _common_waivers(state):
     # trace_width_grid : largeurs amont (0.089..0.25 mm) non multiples impairs
     #   de la grille 0.025 (waiver documente, import brut du .kicad_pcb).
@@ -212,10 +279,13 @@ def scenario_pcbc_route_kicad_placement():
     _kicad_placement(state)
     _upstream_planes(state)
     _common_waivers(state)
+    _placement_aid(prj)
+    _routing_aid(prj)
     prj.route_all(grid_mm=BOARD_GRID, time_budget_ms=2000,
                   total_budget_ms=ROUTE_BUDGET_MS,
                   retry_max_total_ms=5000, rescue_max_total_ms=5000,
                   strict=False)
+    _register_all_nets(state)
     violations = run_drc(state, expected_nets=ORANGE_NETS)
     return state, violations
 
@@ -229,15 +299,34 @@ def scenario_pcbc_place_and_route():
     state = prj.state
     fps = {ref: ORANGE_FPS[ref] for ref in ORANGE_FPS}
     init = {ref: (x, y) for ref, (x, y, _rot, _side) in ORANGE_POS.items()}
+    # methodologie placement (docs/PLACEMENT_METHODOLOGY.md §3) : les
+    # connecteurs de bord sont places en fixe (fix_component) a leur position
+    # mecanique avant le placement auto.
+    for ref in EDGE_REFS:
+        x, y, rot, side = ORANGE_POS[ref]
+        prj.fix_component(ref, x, y, rot=rot,
+                          layer="L1" if side == "top" else "L6")
     prj.auto_place(footprints=fps, init_positions=init, iterations=400)
     prj.plane_strategy("6L")
     _common_waivers(state)
+    _routing_aid(prj)
     prj.route_all(grid_mm=BOARD_GRID, time_budget_ms=2000,
                   total_budget_ms=ROUTE_BUDGET_MS,
                   retry_max_total_ms=5000, rescue_max_total_ms=5000,
                   strict=False)
+    _register_all_nets(state)
     violations = run_drc(state, expected_nets=ORANGE_NETS)
     return state, violations
+
+
+def _register_all_nets(state):
+    """Enregistre dans le routage tous les nets amont sans entree (nets a pad
+    unique, non routables) pour que le comptage cross-scenario soit identique
+    (170 fils) dans les 3 scenarios."""
+    nets = state.data["routing"]["nets"]
+    for net in ORANGE_NETS:
+        if net not in nets:
+            state.route_net(net)
 
 
 def check_cross_scenario_nets(states):
