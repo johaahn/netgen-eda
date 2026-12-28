@@ -2,7 +2,7 @@ import argparse
 import sys
 
 from .markers import STAGE_ORDER
-from .runner import format_line, run_design
+from .runner import format_line, format_debug_line, run_design
 
 
 def main(argv=None):
@@ -13,6 +13,8 @@ def main(argv=None):
     parser.add_argument("design", help="file design Python")
     parser.add_argument("--stage", choices=STAGE_ORDER, help="stop after cet stage")
     parser.add_argument("--force", action="store_true", help="ignorer the cache, all recalculer")
+    parser.add_argument("--debug", action="store_true",
+                        help="debug ligne par ligne : fonction exécutée, module, hash, CACHE ou EXEC")
     args = parser.parse_args(argv)
     import importlib
     _project = importlib.import_module("pcbc.board.project")
@@ -41,7 +43,8 @@ def main(argv=None):
             args.design,
             only_stage=args.stage,
             force=args.force,
-            on_result=lambda r: print(format_line(r), flush=True),
+            on_result=lambda r: print(format_debug_line(r) if args.debug else format_line(r),
+                                       flush=True),
         )
     finally:
         _project.PROGRESS_CB = None
