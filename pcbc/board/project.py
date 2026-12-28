@@ -53,6 +53,48 @@ def default_footprint_for(comp):
     return {"w_mm": max(3.0, n * 2.2), "h_mm": 4.0, "pads": pads}
 
 
+def check_footprint_matches_component(comp, fp, where=""):
+    """Cohérence footprint <-> composant, bloquante (ValueError) :
+    - le nombre de pads doit matcher le nombre de pins (IO) ;
+    - si les pads ont des numéros, ils doivent matcher exactement les numéros
+      de pins (bijection) ; sinon les nets des pins doivent être présents dans
+      les nets des pads.
+    Sans ça, les nets des pins sans pad sont perdus silencieusement (le routeur
+    ne voit aucun pad de ces nets)."""
+    from ..core.component import Component
+    if not isinstance(comp, Component) or not fp:
+        return
+    pads = fp.get("pads") or []
+    ios = list(comp._ios.values())
+    if not ios or not pads:
+        return
+    pad_nums = [p.get("number") for p in pads]
+    io_nums = [io.number for io in ios]
+    if all(n is not None for n in pad_nums) and all(n is not None for n in io_nums):
+        # footprint et pins entièrement numérotés (cas KiCad) : bijection stricte
+        if len(pads) != len(ios) or sorted(map(str, pad_nums)) != sorted(map(str, io_nums)):
+            raise ValueError(
+                f"footprint de {comp.designator} ({where}) : {len(pads)} pad(s) "
+                f"numéros {sorted(map(str, pad_nums))} pour {len(ios)} pin(s) "
+                f"numéros {sorted(map(str, io_nums))} — pads et pins doivent matcher 1:1")
+    elif len(pads) == len(ios):
+        # footprints sans numéros : les nets des pins doivent coller aux nets des pads
+        def _norm_net(n):
+            if n is None or isinstance(n, str):
+                return n
+            net = getattr(n, "net", n)  # PinRef -> Net
+            name = getattr(net, "name", None)
+            return name if name is not None else net
+        pad_nets = {_norm_net(p.get("net")) for p in pads}
+        missing = [io.name for io in ios
+                   if _norm_net(comp._pinrefs[io.name]) is not None
+                   and _norm_net(comp._pinrefs[io.name]) not in pad_nets]
+        if missing:
+            raise ValueError(
+                f"footprint de {comp.designator} ({where}) : pins sans pad correspondant : "
+                f"{missing}")
+
+
 class BoardProject:
     def __init__(self, schematic, path="board_state.json", width_mm=100, height_mm=80,
                  layers=2, ipc_class="2", outline=None, ambient_pressure_hpa=1013.25,
@@ -126,16 +168,19 @@ class BoardProject:
     def _footprint_for(self, ref, footprint):
         """Footprint explicit, or loaded from the library KiCad of component,
         or generated from its pins if the library is absente."""
+        from ..core.component import Component
+        comp = ref if isinstance(ref, Component) else next(
+            (c for c in self.schematic.components if c.designator == ref), None)
         if footprint is not None:
-            from ..core.component import Component
-            if isinstance(ref, Component) and "pads" in footprint:
+            if comp is not None and "pads" in footprint:
+                check_footprint_matches_component(comp, footprint, where="footprint explicite")
                 # Footprint explicit (ex. extraite of a .kicad_pcb amont) : pads
                 # not have not of net -> tamponner from the IO of component by number
                 # of pad, otherwise the router not voit no pad of net.
                 by_number = {}
-                for io in ref._ios.values():
+                for io in comp._ios.values():
                     if io.number is not None:
-                        by_number[str(io.number)] = ref._pinrefs[io.name]
+                        by_number[str(io.number)] = comp._pinrefs[io.name]
                 fp = dict(footprint)
                 fp["pads"] = [
                     {**p, "net": p.get("net") if p.get("net") is not None
@@ -144,13 +189,14 @@ class BoardProject:
                 ]
                 return self._resolve_footprint(fp)
             return self._resolve_footprint(footprint)
-        from ..core.component import Component
-        if isinstance(ref, Component):
+        if comp is not None:
             from .kicad_lib import footprint_from_component
             try:
-                raw = footprint_from_component(ref, kicad_lib_root())
+                raw = footprint_from_component(comp, kicad_lib_root())
             except FileNotFoundError:
-                raw = default_footprint_for(ref)
+                raw = default_footprint_for(comp)
+            if raw and "pads" in raw:
+                check_footprint_matches_component(comp, raw, where="footprint librairie/pins")
             return self._resolve_footprint(raw)
         return None
 
