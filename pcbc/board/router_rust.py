@@ -92,7 +92,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
         for pad in _pad_positions(ref, entry):
             nid = _nid_all.setdefault(pad["net"], len(_nid_all) + 2)
             mask = (1 << nl) - 1 if pad.get("drill_mm") else (1 << pl)
-            pad_layers.append([pad["x"], pad["y"], pad.get("w_mm", pad["size_mm"]), pad.get("h_mm", pad["size_mm"]), nid, mask])
+            pad_layers.append([pad["x"], pad["y"], pad.get("w_mm", pad["size_mm"]), pad.get("h_mm", pad["size_mm"]), float(pad.get("rot", 0.0)), nid, mask])
     layer_boxes = []
     for pname, plane in state.data.get("planes", {}).items():
         if net is not None and plane["net"] == net:

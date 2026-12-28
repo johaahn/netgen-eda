@@ -297,7 +297,7 @@ fn seg_obb_dist(x1: f64, y1: f64, x2: f64, y2: f64,
 }
 
 /// distance point -> OBB
-fn point_obb_dist(px: f64, py: f64, cx: f64, cy: f64, w: f64, h: f64, rot: f64) -> f64 {
+pub(crate) fn point_obb_dist(px: f64, py: f64, cx: f64, cy: f64, w: f64, h: f64, rot: f64) -> f64 {
     let r = (-rot).to_radians();
     let (c, s) = (r.cos(), r.sin());
     let qx = cx + (px - cx) * c - (py - cy) * s;

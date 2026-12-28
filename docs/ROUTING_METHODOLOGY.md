@@ -62,6 +62,10 @@ From the routed state (segments, vias, planes, nets), compute:
   rather than waiving clearance.
 - After routing: DRC must be clean (0 errors); classify any residual error
   as tool-approximation (pad shape) vs. real, and fix the real ones.
+- Placement source: always record it (`auto_place` vs `model <name>`). A
+  model may indicate the placement from its own in-context analysis of the
+  netlist, but it must NOT reuse the placement produced for another scenario
+  or imported from a reference board file — that would bias the measurement.
 
 ## 4. Common residual failure modes
 
@@ -114,3 +118,16 @@ above treatment.
   open) is what makes them pass. Grids finer than 0.02 mm crash the router
   (index overflow) and >0.01 mm grids exhaust memory, so the grid cannot be
   the lever; per-net width + priority order is.
+- Reference 4-layer board (120 × 75 mm, signals on the two outer layers,
+  inner layers reserved as planes): 3817 segments / 498 vias; ~75 % of
+  segments on one outer layer, ~24 % on the other, <2 % on inner layers;
+  planes on both inner layers (one ground plane, two power planes) carry
+  almost no signal traces. Dominant signal width 0.2032 mm; wider classes
+  0.254–0.508 mm and up to 1.27 mm reserved for power; no mid-net width
+  steps. Vias 0.686–1.067 mm pad / 0.330–0.635 mm drill; the nets with the
+  most vias (up to 43) are plane/stitching nets. Mixed style: ~53 %
+  orthogonal, ~46 % at 45°. 221 of 318 routed nets live on a single layer,
+  95 on two layers; layer changes happen through a via at the crossing.
+  Fine-pitch fields: pad-to-pad gaps down to 0.066 mm (0.4 mm pitch packages)
+  and 0.135 mm (micro-USB) — escape fanout before the batch is required, the
+  generic threshold pitch ≤ 0.6 mm covers both.

@@ -666,8 +666,14 @@ class BoardProject:
                 for _p in _pad_positions(_ref, _entry):
                     if _p.get("net") == net:
                         continue
+                    # pad non circulaire : rayon = demi-diagonale (couvre l'OBB
+                    # tournée) ; sinon cercle de size_mm
+                    if _p.get("shape") and _p["shape"] != "circle" and "w_mm" in _p:
+                        qr = math.hypot(float(_p["w_mm"]), float(_p.get("h_mm", _p["w_mm"]))) / 2
+                    else:
+                        qr = _p.get("size_mm", 1.0) / 2
                     _pad_hash.setdefault((int(_p["x"] // _PAD_CELL), int(_p["y"] // _PAD_CELL)), []) \
-                        .append((_p["x"], _p["y"], _p.get("size_mm", 1.0) / 2))
+                        .append((_p["x"], _p["y"], qr))
 
             def _seg_free_of_pads(px, py, vx, vy):
                 steps = max(1, int(math.hypot(vx - px, vy - py) / (g / 2)))
@@ -783,9 +789,12 @@ class BoardProject:
                                for s in path["segments"])
                     if plen <= 40.0:
                         return vx, vy, path["segments"]
-                # dernier recours : segment droit quand même (connectivité d'abord ;
-                # un dogbone qui frôle un autre via vaut mieux qu'un pad non connecté)
-                return vx, vy, [{"from": [px, py], "to": [vx, vy], "layer": "top"}]
+                # dernier recours : segment droit seulement s'il ne croise aucun
+                # pad étranger (sinon le DRC flaguerait un net_clearance) ; à la
+                # place, via sur le pad sans dogbone (pas de piste qui chevauche)
+                if _seg_free_of_pads(px, py, vx, vy):
+                    return vx, vy, [{"from": [px, py], "to": [vx, vy], "layer": "top"}]
+                return px, py, []
 
             for ref, entry in state.data["placement"].items():
                 for pad in _pad_positions(ref, entry):
