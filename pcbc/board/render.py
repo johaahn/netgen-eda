@@ -10,13 +10,39 @@ _LAYER_COLORS = {
     "component_fill": "#eeeeee",
     "via": "#7a3fd4",
 }
+# couches internes 4L/6L/8L : L1 = top, Ln = bottom, internes enchaînées
+_INNER_SVG = ["#2ea043", "#e6a023", "#5a5ac8", "#c857c8", "#3fb0ac", "#b08040"]
 
 
-def render_svg(state, path=None, scale=5.0, show_keep_out=True):
+def layer_color_svg(state, layer):
+    """Couleur SVG d'une couche : top/bottom -> leurs couleurs, L1/Ln -> idem,
+    internes L2.. -> palette enchaînée."""
+    from .drc import layer_order, layer_index
+    order = layer_order(state)
+    if layer in _LAYER_COLORS:
+        return _LAYER_COLORS[layer]
+    try:
+        idx = layer_index(state, layer)
+    except Exception:
+        return "#c85ac8"
+    if idx == 0:
+        return _LAYER_COLORS["top"]
+    if idx == len(order) - 1:
+        return _LAYER_COLORS["bottom"]
+    return _INNER_SVG[(idx - 1) % len(_INNER_SVG)]
+
+
+def render_svg(state, path=None, scale=5.0, show_keep_out=True, layers=None,
+               show_violations=False):
     """Rendu SVG of the board (outline, zones interdites, components, traces, vias).
 
     Pur stdlib : utile for the inspection visuelle and for nourrir a model
     vision (analyse of image of the board after conversion SVG -> PNG).
+    `layers=None` : fusion de TOUTES les couches, couleur par couche (du fond
+    vers le haut). `layers=["top"]` / `["bottom", "L2"]` : filtre — seules ces
+    couches sont dessinées (vias toujours dessinés, ils traversent).
+    `show_violations=True` : cercles de violations DRC par-dessus (rouge = erreur,
+    orange = warning) avec `<title>` = règle + message.
     """
     from .geometry import cutout_polygons, outline_polygon, npth_absolute_points
     board = state.data["board"]
@@ -75,8 +101,10 @@ def render_svg(state, path=None, scale=5.0, show_keep_out=True):
             )
     for pname, plane in sorted(state.data.get("planes", {}).items()):
         from .planes import plane_region_polygon
+        if layers is not None and plane.get("layer", "bottom") not in {str(x) for x in layers}:
+            continue
         poly = plane_region_polygon(plane, board)
-        color = _LAYER_COLORS.get(plane.get("layer", "bottom"), "#888888")
+        color = layer_color_svg(state, plane.get("layer", "bottom"))
         d = "M" + " L".join(f"{px * scale:.1f} {py * scale:.1f}" for px, py in poly) + " Z"
         cx = sum(p[0] for p in poly) / len(poly) * scale
         cy = sum(p[1] for p in poly) / len(poly) * scale
@@ -89,7 +117,12 @@ def render_svg(state, path=None, scale=5.0, show_keep_out=True):
             f'font-size="{scale:.1f}" text-anchor="middle" fill="{color}" fill-opacity="0.7">'
             f'{html.escape(pname)}</text>'
         )
-    for layer in ("bottom", "top"):
+    from .drc import layer_order
+    wanted = None if layers is None else {str(x) for x in layers}
+    draw_order = list(reversed(layer_order(state)))  # fond -> haut
+    for layer in draw_order:
+        if wanted is not None and layer not in wanted:
+            continue
         for name, entry in state.data["routing"]["nets"].items():
             for seg in entry.get("segments", []):
                 if seg.get("layer", "top") != layer:
@@ -99,8 +132,8 @@ def render_svg(state, path=None, scale=5.0, show_keep_out=True):
                 parts.append(
                     f'<line x1="{x1 * scale:.1f}" y1="{y1 * scale:.1f}" '
                     f'x2="{x2 * scale:.1f}" y2="{y2 * scale:.1f}" '
-                    f'stroke="{_LAYER_COLORS[layer]}" stroke-width="{width * scale:.1f}" '
-                    f'stroke-linecap="round"><title>{html.escape(name)}</title></line>'
+                    f'stroke="{layer_color_svg(state, layer)}" stroke-width="{width * scale:.1f}" '
+                    f'stroke-linecap="round"><title>{html.escape(name)} ({html.escape(layer)})</title></line>'
                 )
     for name, entry in state.data["routing"]["nets"].items():
         for via in entry.get("vias", []):
@@ -133,6 +166,26 @@ def render_svg(state, path=None, scale=5.0, show_keep_out=True):
             f'font-size="{scale * 0.8:.1f}" text-anchor="middle" dominant-baseline="middle">'
             f'{html.escape(ref)}</text>'
         )
+    if show_violations:
+        from .drc import run_drc, _pad_positions
+        for v in run_drc(state):
+            col = "#dc1e1e" if v.severity == "error" else "#ff8c00"
+            pts = []
+            if v.x is not None and v.y is not None:
+                pts.append((float(v.x), float(v.y)))
+            elif v.net:
+                pts += [(float(p["x"]), float(p["y"]))
+                        for ref, e in state.data["placement"].items()
+                        for p in _pad_positions(ref, e) if p.get("net") == v.net]
+            elif v.ref and v.ref in state.data["placement"]:
+                e = state.data["placement"][v.ref]
+                pts.append((float(e["x"]), float(e["y"])))
+            for (vx, vy) in pts[:8]:
+                parts.append(
+                    f'<circle cx="{vx * scale:.1f}" cy="{vy * scale:.1f}" r="{0.8 * scale:.1f}" '
+                    f'fill="{col}" fill-opacity="0.85" stroke="#ffffff" stroke-width="{scale * 0.15:.1f}">'
+                    f'<title>{html.escape(v.rule)} ({html.escape(v.severity)}): {html.escape(v.message)}</title></circle>'
+                )
     parts.append("</svg>")
     svg = "\n".join(parts)
     if path is not None:
@@ -257,15 +310,39 @@ _PNG_LAYER_COLORS = {
     "L2": (46, 160, 67), "L3": (230, 160, 40),
     "inner": (90, 90, 200),
 }
+_PNG_INNER = [(46, 160, 67), (230, 160, 40), (90, 90, 200), (200, 90, 200),
+              (63, 176, 172), (176, 128, 64), (120, 120, 120), (150, 150, 60)]
+
+
+def _png_layer_color(state, layer):
+    from .drc import layer_order, layer_index
+    if layer in _PNG_LAYER_COLORS:
+        return _PNG_LAYER_COLORS[layer]
+    try:
+        idx = layer_index(state, layer)
+    except Exception:
+        return _PNG_LAYER_COLORS["inner"]
+    order = layer_order(state)
+    if idx == 0:
+        return _PNG_LAYER_COLORS["top"]
+    if idx == len(order) - 1:
+        return _PNG_LAYER_COLORS["bottom"]
+    return _PNG_INNER[(idx - 1) % len(_PNG_INNER)]
 
 
 def render_png(state, path, scale=10.0, highlight_nets=None, show_planes=True,
-               ratsnest=False, view=None):
+               ratsnest=False, view=None, layers=None, show_violations=False):
     """Rendu PNG of the board (outline, cutouts, plans, composants/pads, traces,
     vias) — pur stdlib, fonctionne aussi bien après placement qu'après un
     routage incomplet. `highlight_nets` : nets dont les segments sont dessinés
     en surbrillance (ex. nets en erreur DRC). `ratsnest` : lignes fines entre
-    les pads de chaque net non routé / non connecté (à Baba)."""
+    les pads de chaque net non routé / non connecté (à Baba).
+    `layers=None` : fusion de TOUTES les couches, couleur par couche ;
+    `layers=["bottom"]` / `["L1", "L2"]` : filtre — seules ces couches de
+    traces/plans sont dessinées (vias toujours dessinés).
+    `show_violations=True` : marqueurs DRC au-dessus (rouge = erreur, orange =
+    warning ; cercle à (x,y) si coordonnées, sinon pads du net / centre du ref),
+    et les nets en échec (net_routed/net_connectivity) ajoutés à la surbrillance."""
     from .geometry import cutout_polygons, outline_polygon, npth_absolute_points
     from .drc import _pad_positions, layer_order, run_drc
     board = state.data["board"]
@@ -284,13 +361,16 @@ def render_png(state, path, scale=10.0, highlight_nets=None, show_planes=True,
         return (py - oy) * s
     order = layer_order(state)
     # plans en fond
+    wanted = None if layers is None else {str(x) for x in layers}
     if show_planes:
         from .planes import plane_region_polygon
         for pname, plane in sorted(state.data.get("planes", {}).items()):
+            if wanted is not None and plane.get("layer", "bottom") not in wanted:
+                continue
             poly = plane_region_polygon(plane, board)
             if not poly:
                 continue
-            c = _PNG_LAYER_COLORS.get(plane.get("layer", "bottom"), (150, 150, 150))
+            c = _png_layer_color(state, plane.get("layer", "bottom"))
             cv.poly([(X(p[0]), Y(p[1])) for p in poly], c, fill=True, a=0.18)
             cv.poly([(X(p[0]), Y(p[1])) for p in poly], c, fill=False)
     # cutouts + NPTH en blanc
@@ -312,10 +392,19 @@ def render_png(state, path, scale=10.0, highlight_nets=None, show_planes=True,
     # outline
     poly = outline_polygon(board)
     cv.poly([(X(p[0]), Y(p[1])) for p in poly], (34, 34, 34), fill=False)
+    # violations DRC (pour inspection par un agent/LLM) : marqueurs + nets en échec
+    violations = []
+    if show_violations:
+        violations = run_drc(state)
+        hl = set(highlight_nets or [])
+        hl |= {v.net for v in violations
+               if v.rule in ("net_connectivity", "net_routed") and v.net}
     # traces par couche (du fond vers le haut : couches internes d'abord)
-    hl = set(highlight_nets or [])
+    hl = set(highlight_nets or []) | (hl if show_violations else set())
     for layer in reversed(order):
-        c = _PNG_LAYER_COLORS.get(layer, (200, 60, 200))
+        if wanted is not None and layer not in wanted:
+            continue
+        c = _png_layer_color(state, layer)
         for name, entry in state.data["routing"]["nets"].items():
             for seg in entry.get("segments", []):
                 if seg.get("layer", "top") != layer:
@@ -362,6 +451,24 @@ def render_png(state, path, scale=10.0, highlight_nets=None, show_planes=True,
         for p in _pad_positions(ref, entry):
             ps = float(p.get("size_mm", 0.5))
             cv.circle(X(float(p["x"])), Y(float(p["y"])), ps * s / 2.0, (212, 168, 42), fill=True)
+    # marqueurs de violations par-dessus tout
+    if show_violations:
+        for v in violations:
+            col = (220, 30, 30) if v.severity == "error" else (255, 140, 0)
+            r = max(2.0, 0.8 * s)
+            pts = []
+            if v.x is not None and v.y is not None:
+                pts.append((float(v.x), float(v.y)))
+            elif v.net:
+                pts += [(float(p["x"]), float(p["y"]))
+                        for ref, e in state.data["placement"].items()
+                        for p in _pad_positions(ref, e) if p.get("net") == v.net]
+            elif v.ref and v.ref in state.data["placement"]:
+                e = state.data["placement"][v.ref]
+                pts.append((float(e["x"]), float(e["y"])))
+            for (vx, vy) in pts[:8]:
+                cv.circle(X(vx), Y(vy), r, col, fill=True)
+                cv.circle(X(vx), Y(vy), r, (255, 255, 255), fill=False)
     cv.save(path)
     return path
 

@@ -207,7 +207,8 @@ def run_design(path, only_stage=None, force=False, on_result=None):
 
     for stage, fn in _all_stage_functions(mod):
         h = _hash(fn)
-        prev = cache["stages"].get(stage)
+        ckey = f"{stage}:{fn.__name__}"   # multi-fichiers : une entrée par (stage, fonction)
+        prev = cache["stages"].get(ckey)
         changed = prev is None or prev.get("hash") != h
         if (
             stage != "design"
@@ -220,7 +221,7 @@ def run_design(path, only_stage=None, force=False, on_result=None):
         ):
             ng.board(prev["board_path"])
             _emit({
-                "stage": stage, "fn": fn.__name__, "hash": h,
+                "stage": stage, "fn": fn.__name__, "module": fn.__module__, "hash": h,
                 "changed": changed, "cached": True, "ok": True,
                 "info": prev.get("info"),
             })
@@ -244,18 +245,18 @@ def run_design(path, only_stage=None, force=False, on_result=None):
                     state.save()
         except Exception:
             _emit({
-                "stage": stage, "fn": fn.__name__, "hash": h,
+                "stage": stage, "fn": fn.__name__, "module": fn.__module__, "hash": h,
                 "changed": changed, "cached": False, "ok": False,
                 "error": traceback.format_exc(limit=8),
             })
-            cache["stages"][stage] = {"hash": h, "ok": False}
+            cache["stages"][ckey] = {"hash": h, "ok": False}
             _save_cache(cache_path, cache)
             return results
         _emit({
-            "stage": stage, "fn": fn.__name__, "hash": h,
+            "stage": stage, "fn": fn.__name__, "module": fn.__module__, "hash": h,
             "changed": changed, "cached": False, "ok": ok, "info": info,
         })
-        cache["stages"][stage] = {
+        cache["stages"][ckey] = {
             "hash": h,
             "ok": ok,
             "info": info,
@@ -265,6 +266,15 @@ def run_design(path, only_stage=None, force=False, on_result=None):
             break
     _save_cache(cache_path, cache)
     return results
+
+
+def format_debug_line(r):
+    """Ligne de debug : quoi est exécuté, depuis quel module, et si ça vient du cache."""
+    src = "CACHE" if r.get("cached") else ("EXEC" if r.get("changed") else "exec(re-run)")
+    status = "OK" if r["ok"] else "FAILED"
+    return "  @%-9s %-28s %-22s hash=%s %-4s %s%s" % (
+        r["stage"], r.get("fn", "?"), r.get("module", "?"), r.get("hash", "?")[:12],
+        src, status, " (unchanged)" if not r.get("changed") else "")
 
 
 def format_line(r):
