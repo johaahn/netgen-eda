@@ -195,20 +195,23 @@ def _rect_at(cx, cy, w, l, angle_deg):
 
 
 def _trace_solids(b, state, thickness, copper):
-    """Solides cuivre : pistes top/bottom (boîtes de largeur width_mm) + vias."""
+    """Solides cuivre : pistes des couches externes top/bottom (boîtes de
+    largeur width_mm, alias L1/Ln acceptés) + vias."""
+    from .drc import layer_index, layer_order
+    order = layer_order(state)
     solids = []
     for name in sorted(state.data["routing"]["nets"]):
         entry = state.data["routing"]["nets"][name]
         for seg in entry.get("segments", []):
-            layer = seg.get("layer", "top")
-            if layer not in ("top", "bottom"):
-                continue
+            idx = layer_index(state, seg.get("layer", "top"))
+            if idx != 0 and idx != len(order) - 1:
+                continue  # couche interne : pas de cuivre apparent en surface
             (x1, y1), (x2, y2) = seg["from"], seg["to"]
             w = float(seg.get("width_mm", entry.get("width_mm", 0.2)))
             length = math.hypot(x2 - x1, y2 - y1) + w
             ang = math.degrees(math.atan2(y2 - y1, x2 - x1))
             rect = _rect_at((x1 + x2) / 2, (y1 + y2) / 2, w, length, ang)
-            if layer == "top":
+            if idx == 0:
                 solids.append(b.prism(rect, thickness, thickness + _CU_MM, (), copper, f"trace_{name}"))
             else:
                 solids.append(b.prism(rect, -_CU_MM, 0.0, (), copper, f"trace_{name}"))

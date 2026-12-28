@@ -52,10 +52,19 @@ def _profile_xml(state, out):
     out.append("    </Profile>")
 
 
-def _layer_xml(state, out, layer, cu_name):
-    out.append(f'    <Layer name="{cu_name}" type="Copper" side="{"Top" if layer == "top" else "Bottom"}">')
+def _same_layer(state, a, b):
+    """Égalité de couches avec alias top/bottom <-> L1/Ln."""
+    from .drc import layer_index
+    try:
+        return layer_index(state, a) == layer_index(state, b)
+    except KeyError:
+        return a == b
+
+
+def _layer_xml(state, out, layer, cu_name, side):
+    out.append(f'    <Layer name="{cu_name}" type="Copper" side="{side}">')
     for ref, entry in sorted(state.data["placement"].items()):
-        if entry.get("layer", "top") != layer:
+        if not _same_layer(state, entry.get("layer", "top"), layer):
             continue
         for pad in _pad_positions(ref, entry):
             if pad.get("shape") == "rect":
@@ -71,7 +80,7 @@ def _layer_xml(state, out, layer, cu_name):
         entry = state.data["routing"]["nets"][name]
         nw = entry.get("width_mm", 0.2)
         for seg in entry.get("segments", []):
-            if seg.get("layer", "top") != layer:
+            if not _same_layer(state, seg.get("layer", "top"), layer):
                 continue
             w = float(seg.get("width_mm", nw))
             out.append(
@@ -87,10 +96,21 @@ def _layer_xml(state, out, layer, cu_name):
 
 
 def _drill_xml(state, out):
-    """Outils of drill + holes. Vias = metallized (PLATED), NPTH = no (NON_PLATED)."""
+    """Outils of drill + holes. Vias + pads THT métallisés = PLATED ;
+    NPTH (board + pads plated=False) = NON_PLATED."""
     plated = sorted({float(v.get("drill_mm", 0.3))
                      for e in state.data["routing"]["nets"].values()
                      for v in e.get("vias", [])})
+    npth_pads = []  # (diameter, x, y)
+    for ref, entry in sorted(state.data["placement"].items()):
+        for pad in _pad_positions(ref, entry):
+            if pad.get("drill_mm") is None:
+                continue
+            if pad.get("plated", True):
+                plated = sorted(set(plated) | {float(pad["drill_mm"])})
+            else:
+                npth_pads.append((float(pad["drill_mm"]), pad["x"], pad["y"]))
+    plated = sorted(set(plated))
     holes = state.data["board"].get("npth") or []
     npth_tools = []
     for hole in holes:
@@ -101,6 +121,8 @@ def _drill_xml(state, out):
         else:
             npth_tools.append(("circle", float(shape.get("diameter_mm", 0.0)), 0.0, 0.0,
                                float(hole["x"]), float(hole["y"])))
+    for d, x, y in npth_pads:
+        npth_tools.append(("circle", d, 0.0, 0.0, x, y))
     out.append("    <Tools>")
     for i, d in enumerate(plated):
         out.append(f'      <DrillTool id="T{i + 1:02d}" diameter_mm="{_f(d)}" plated="Yes"/>')
@@ -118,6 +140,10 @@ def _drill_xml(state, out):
             for v in state.data["routing"]["nets"][name].get("vias", []):
                 if float(v.get("drill_mm", 0.3)) == d:
                     out.append(f'      <Hole tool="T{i + 1:02d}" x="{_f(v["x"])}" y="{_f(v["y"])}" plated="Yes"/>')
+        for ref, entry in sorted(state.data["placement"].items()):
+            for pad in _pad_positions(ref, entry):
+                if pad.get("drill_mm") == d and pad.get("plated", True):
+                    out.append(f'      <Hole tool="T{i + 1:02d}" x="{_f(pad["x"])}" y="{_f(pad["y"])}" plated="Yes"/>')
     for kind, d, length, angle, x, y in npth_tools:
         if kind == "slot":
             out.append(
@@ -130,20 +156,33 @@ def _drill_xml(state, out):
 
 
 def write_ipc2581(state, path):
-    """Written a file IPC-2581 (under-set) for the board. Deterministic."""
+    """Écrit un fichier IPC-2581 (sous-ensemble) pour la carte, toutes couches
+    cuivre (F.Cu, In*.Cu, B.Cu) avec pistes/vias/pads. Déterministe."""
+    from .drc import layer_order
+    order = layer_order(state)
+    cu_names = []
+    for idx, lname in enumerate(order):
+        if idx == 0:
+            cu_names.append((lname, "F.Cu", "Top"))
+        elif idx == len(order) - 1:
+            cu_names.append((lname, "B.Cu", "Bottom"))
+        else:
+            cu_names.append((lname, f"In{idx}.Cu", "Inner"))
     out = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<IPC-2581 revision="B" units="MM">',
         "  <Content>",
-        '    <Layer name="F.Cu" type="Copper" polarity="Positive" side="Top"/>',
-        '    <Layer name="B.Cu" type="Copper" polarity="Positive" side="Bottom"/>',
+    ]
+    for _l, cu, side in cu_names:
+        out.append(f'    <Layer name="{cu}" type="Copper" polarity="Positive" side="{side}"/>')
+    out += [
         '    <Layer name="Edge.Cuts" type="Drawing"/>',
         "  </Content>",
         '  <Step name="board">',
     ]
     _profile_xml(state, out)
-    _layer_xml(state, out, "top", "F.Cu")
-    _layer_xml(state, out, "bottom", "B.Cu")
+    for lname, cu, side in cu_names:
+        _layer_xml(state, out, lname, cu, side)
     _drill_xml(state, out)
     out.append("  </Step>")
     out.append("</IPC-2581>")

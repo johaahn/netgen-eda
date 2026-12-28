@@ -11,18 +11,19 @@ import os
 import shutil
 import subprocess
 
-_GERBER_ORDER = ["F.Cu.gbr", "B.Cu.gbr", "Edge.Cuts.gbr", "drill.drl"]
-
-
 def gerber_files(outdir):
-    """Files Gerber/Excellon of folder, in the ordre of affichage advised."""
+    """Files Gerber/Excellon of folder, in the ordre of affichage advised :
+    F.Cu, In1.Cu..InN.Cu (ordre numérique), B.Cu, Edge.Cuts, drill.drl."""
     files = []
-    for name in _GERBER_ORDER:
+    p = os.path.join(outdir, "F.Cu.gbr")
+    if os.path.exists(p):
+        files.append(p)
+    files.extend(sorted(glob.glob(os.path.join(outdir, "In*.Cu.gbr")),
+                        key=lambda s: int("".join(c for c in os.path.basename(s) if c.isdigit()) or 0)))
+    for name in ("B.Cu.gbr", "Edge.Cuts.gbr", "drill.drl"):
         p = os.path.join(outdir, name)
         if os.path.exists(p):
             files.append(p)
-    for p in sorted(glob.glob(os.path.join(outdir, "In*.Cu.gbr"))):
-        files.insert(1, p) if len(files) > 1 else files.append(p)
     return files
 
 
