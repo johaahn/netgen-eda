@@ -68,11 +68,8 @@ def _plane_draws(state, apertures, layer):
 
 
 def _inner_copper_gerber(state, layer, cu_name):
-    """Layer copper interne (plan) : ex. L2 -> In1.Cu.gbr."""
-    apertures = {}
-    body = _plane_draws(state, apertures, layer)
-    header = _gerber_header(apertures, layer, f"Copper,{cu_name},Inner")
-    return "\n".join(header + body + ["M02*", ""])
+    """Layer copper interne : ex. L2 -> In1.Cu.gbr (pistes + vias + plans)."""
+    return _layer_gerber(state, layer, func="Inner")
 
 
 def _stair_corner_triangles(segs):
@@ -134,14 +131,25 @@ def _stair_corner_triangles(segs):
     return tris
 
 
-def _layer_gerber(state, layer):
-    """Contenu Gerber of a layer copper ('top' -> F.Cu, 'bottom' -> B.Cu)."""
+def _same_layer(state, a, b):
+    """Égalité of couches avec alias top/bottom <-> premier/dernier of the stackup
+    (2L: top/bottom ; 4L+: L1..Ln avec L1 = top, Ln = bottom)."""
+    from .drc import layer_index
+    try:
+        return layer_index(state, a) == layer_index(state, b)
+    except KeyError:
+        return a == b
+
+
+def _layer_gerber(state, layer, func=None):
+    """Contenu Gerber of a layer copper (order[0] -> F.Cu, order[-1] -> B.Cu,
+    interne -> In{i}.Cu). `func` = suffixe FileFunction (Top/Inner/Bot)."""
     apertures = {}
     body = []
     for ref, entry in sorted(state.data["placement"].items()):
         comp_layer = entry.get("layer", "top")
         for pad in _pad_positions(ref, entry):
-            if comp_layer != layer:
+            if not _same_layer(state, comp_layer, layer):
                 continue
             if pad.get("shape") == "rect":
                 num = _aperture_number(apertures, "R", pad["w_mm"], pad["h_mm"])
@@ -152,7 +160,8 @@ def _layer_gerber(state, layer):
     for name in sorted(state.data["routing"]["nets"]):
         entry = state.data["routing"]["nets"][name]
         net_width = entry.get("width_mm", 0.2)
-        segs_layer = [seg for seg in entry.get("segments", []) if seg.get("layer", "top") == layer]
+        segs_layer = [seg for seg in entry.get("segments", [])
+                      if _same_layer(state, seg.get("layer", "top"), layer)]
         for seg in segs_layer:
             w = float(seg.get("width_mm", net_width))
             num = _aperture_number(apertures, "C", w)
@@ -174,7 +183,10 @@ def _layer_gerber(state, layer):
             body.append(f"D{num}*")
             body.append(f"X{_coord(via['x'])}Y{_coord(via['y'])}D03*")
     body.extend(_plane_draws(state, apertures, layer))
-    header = _gerber_header(apertures, layer, "Copper,L1,Top" if layer == "top" else "Copper,L2,Bot")
+    if func is None:
+        func = "Top" if layer == "top" else "Bot"
+    cu = layer if str(layer).startswith("L") else ("L1" if func == "Top" else "L2")
+    header = _gerber_header(apertures, layer, f"Copper,{cu},{func}")
     return "\n".join(header + body + ["M02*", ""])
 
 
@@ -341,18 +353,16 @@ def write_gerber(state, outdir, check=True):
             msgs = "; ".join(f"{v.rule}: {v.message}" for v in violations[:10])
             raise ValueError(f"DRC no clean ({len(violations)} violations) : {msgs}")
     os.makedirs(outdir, exist_ok=True)
-    files = {
-        "F.Cu.gbr": _layer_gerber(state, "top"),
-        "B.Cu.gbr": _layer_gerber(state, "bottom"),
-        "Edge.Cuts.gbr": _outline_gerber(state),
-        "drill.drl": _drill_file(state),
-    }
     from .drc import layer_order
     order = layer_order(state)
+    files = {"Edge.Cuts.gbr": _outline_gerber(state), "drill.drl": _drill_file(state)}
     for idx, lname in enumerate(order):
-        if lname in ("top", "bottom"):
-            continue
-        files[f"In{idx}.Cu.gbr"] = _inner_copper_gerber(state, lname, f"L{idx + 1}")
+        if idx == 0:
+            files["F.Cu.gbr"] = _layer_gerber(state, lname, func="Top")
+        elif idx == len(order) - 1:
+            files["B.Cu.gbr"] = _layer_gerber(state, lname, func="Bot")
+        else:
+            files[f"In{idx}.Cu.gbr"] = _layer_gerber(state, lname, func="Inner")
     written = []
     for name, content in files.items():
         path = os.path.join(outdir, name)
