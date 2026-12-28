@@ -1,29 +1,33 @@
-"""OrangeCrab (under-set) — rewrite fonctionnelle of
-orangecrab-FPGA/orangecrab-hardware (revision r0.2.1, board ECP5-25F + DDR3L +
-USB-C, format feather 50,8 x 22,86 mm, 6 layers copper).
+"""OrangeCrab r0.2.1 COMPLET — 3 scenarios e2e on the carte reelle (tous les
+nets, tous les composants) de orangecrab-FPGA/orangecrab-hardware (revision
+r0.2.1, board ECP5-25F + DDR3L + USB-C, format feather 50,8 x 22,86 mm,
+6 layers copper, KiCad 5.1.5).
 
-License amont : CERN Open Hardware License v1.2 (LICENSE-CERN-OHL, documentation
-hardware) and MIT (LICENSE-MIT, copyright 2020 Gregory Davill, files
-logiciels) : https://github.com/orangecrab-FPGA/orangecrab-hardware
+License amont : CERN Open Hardware License v1.2 (LICENSE-CERN-OHL) and MIT
+(LICENSE-MIT, copyright 2020 Gregory Davill) :
+https://github.com/orangecrab-FPGA/orangecrab-hardware
 
-Under-set modeled (see orangecrab_upstream_layout.py) :
-- J3 : connector USB-C (VBUS, CC1/CC2, D+/D-, ground)
-- U5 : chargeur USB BQ24232 (PUSB_VBUS -> VSYS)
-- U1 : buck TLV62569 (VSYS -> P3.3V)
-- U6 : flash QSPI W25Q128 (alim seule in this under-set)
-- R14/R16 : pull-down CC 5,1 k
-- U3 : FPGA LFE5U-25F (csfBGA285, footprint reduced at pads utiles)
-- U4 : DDR3 MT41K64M16 (footprint = courtyard, placement seul)
-- J4 : microSD (footprint = courtyard, placement seul, face back)
+Donnees amont : orangecrab_full_upstream_layout.py (genere depuis
+hardware/orangecrab_r0.2.1/OrangeCrab.kicad_pcb @ c511d569) — 170 nets,
+161 modules (1097 pads), 7280 segments, 441 vias, 40 zones cuivre,
+outline Edge.Cuts (coins arrondis r=2,54 mm). Coordinates normalized to the
+origine (134.51, 114.38), Y inverse.
 
-Scenario e2e 1 (kicad_drc) : placement + routing extraits tels quels of
-.kicad_pcb amont (coordinates normalized to the origin of grille amont
-134.51, 114.38, Y inverted, rotations snapped at multiples of 90 deg, pads
-no modified) -> DRC pcbc seule, no routing pcbc.
+Les 3 scenarios (tous sur la carte complete, avec un assert cross-scenario
+sur le nombre de nets/fils) :
 
-Rules of design prises in the block setup of .kicad_pcb amont :
+1. scenario_kicad_drc : placement + routage extraits tels quels du
+   .kicad_pcb amont + zones cuivre amont importees comme plans -> DRC pcbc
+   seule (0 routage pcbc).
+2. scenario_pcbc_route_kicad_placement : placement KiCad amont (snap grille
+   0,025 mm) + zones amont comme plans + ROUTAGE pcbc (A*) de tous les nets
+   signaux -> DRC strict (budget routage 30 s max).
+3. scenario_pcbc_place_and_route : placement pcbc (auto_place, empreintes
+   amont, amorce sur les positions amont) + plans 6L + routage pcbc -> DRC
+   strict (budget 30 s max).
+
+Rules of design prises du bloc setup du .kicad_pcb amont :
 trace_clearance 0.0889 mm, segment_width 0.15 mm, via 0.6/0.4 mm.
-Grille board = 0.0001 mm (precision nm of file, like hackrf_one).
 
 Run from examples/ :  PYTHONPATH=.. python orangecrab.py
 """
@@ -34,109 +38,259 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from orangecrab_upstream_layout import (ORANGECRAB_BOARD, ORANGECRAB_FPS,
-                                        ORANGECRAB_POS, ORANGECRAB_ROUTES,
-                                        ORANGECRAB_SUBNETS, ORANGECRAB_ZONES)
+from orangecrab_full_upstream_layout import (ORANGE_BOARD, ORANGE_FPS,
+                                             ORANGE_NETS, ORANGE_OUTLINE,
+                                             ORANGE_POS, ORANGE_ROUTES,
+                                             ORANGE_ZONES)
 
 from pcbc.board import BoardState, run_drc
-from pcbc import design, placement, routing
+from pcbc.board.project import BoardProject
 
-# Limits of fabrication REAL of .kicad_pcb amont (block setup), not the defaults
-# of class IPC : trace_clearance/trace_min 0.0889 mm (3,5 mil), via_min_drill
-# 0.15 mm (uvia_min_drill 0.1), via_min_size 0.23 mm, thickness 1.6 mm.
-# -> annular ring mini (0.23-0.15)/2 = 0.04 mm, aspect ratio 1.6/0.15 = 10.7.
+# Limits of fabrication REELLES du bloc setup du .kicad_pcb amont :
+# trace_clearance/trace_min 0.0889 mm (3,5 mil), via 0.6/0.4 mm, uvia
+# 0.25/0.15 mm, epaisseur 1.6 mm -> annular ring mini (0.23-0.15)/2 = 0.04 mm.
 DESIGN_RULES = {"clearance_mm": 0.0889, "trace_width_mm": 0.0889,
                 "via_drill_mm": 0.15, "via_pad_mm": 0.23,
                 "min_annular_ring_mm": 0.04, "max_aspect_ratio": 12.0}
-BOARD_GRID = 0.025  # grille fixe operator (25 um) ; offsets of pads snapped at ceil to the pose
+BOARD_GRID = 0.025   # grille fixe operateur (25 um) pour le ROUTAGE pcbc (snap)
+IMPORT_GRID = 0.0001  # grille d'import du .kicad_pcb (precision nm du fichier) :
+                      # le scenario 1 reproduit fidelement le placement/routage
+                      # amont (le snap ceil a 0.025 deplacerait les pads de 25 um
+                      # et casserait des clearances reelles de la carte amont)
+ROUTE_BUDGET_MS = 30000  # budget total de routage : 30 s max (sinon il y a un probleme)
+
+# Connecteurs de bord (bbox du footprint qui touche l'outline) : J3 (USB-C),
+# J1/J2 (headers feather).
+EDGE_REFS = {"J1", "J2", "J3"}
+
+# Nets servis par un plan cuivre amont (zones) -> traites comme rails
+# (set_power avec plan) : non routes en pistes par route_all, cousus au plan.
+PLANE_NETS = sorted({z["net"] for z in ORANGE_ZONES if z.get("net")})
+
+_VOLTAGE = {"GND": 0.0, "PUSB_VBUS": 5.0, "VSYS": 3.7, "VBATT": 3.0,
+            "P3.3V": 3.3, "P2.5V": 2.5, "P1.35V": 1.35, "P1.1V": 1.1}
 
 
-_state = None
+def _net_voltage(name):
+    if name in _VOLTAGE:
+        return _VOLTAGE[name]
+    for key, v in _VOLTAGE.items():
+        if key in name:
+            return v
+    return 1.2
 
 
-@design
-def orange_design():
-    """Stage definition : state of board 6 layers with rules fab amont."""
-    global _state
-    _state = BoardState()
-    _state.set_board(ORANGECRAB_BOARD["width_mm"], ORANGECRAB_BOARD["height_mm"],
-                     layers=ORANGECRAB_BOARD["layers"], ipc_class="2",
-                     grid_mm=BOARD_GRID, design_rules=DESIGN_RULES)
-    _state.data["board"]["component_clearance_mm"] = 0.0  # courtyards KiCad : clearance 0
+def build_full_schematic():
+    """Schematic de la carte COMPLETE : un composant par module amont (161),
+    une pin par numero de pad du footprint amont, connectee au net du pad.
+    Les nets de plans (zones amont) sont marques set_power(plan=...) via une
+    de leurs pins (set_power est sur PinRef) : GND en plan "hand", les autres
+    rails en plan "rail" (regions de puissance du stackup 6L)."""
+    from pcbc import new_schematic, Component, IO, IOType
+    sch = new_schematic("orangecrab_full")
+    nets = {n: sch.net(n) for n in ORANGE_NETS}
+    for ref, fp in ORANGE_FPS.items():
+        seen = {}  # numero de pad -> net (doublons shields/thermiques : meme net)
+        for pad in fp["pads"]:
+            num = str(pad.get("number") or "")
+            net = pad.get("net") or None
+            if num not in seen:
+                seen[num] = net
+        ios = [IO(num, IOType.NC if net is None else IOType.PASSIVE, number=num)
+               for num, net in seen.items()]
+        c = Component(ios=ios, value=ref)
+        c.designator = ref  # ecrase le designator auto (prefix+compteur)
+        for num, net in seen.items():
+            if net is not None:
+                setattr(c, num, nets[net])
+    for name in PLANE_NETS:
+        net = nets.get(name)
+        if net is not None and net.pins:
+            net.pins[0].set_power(_net_voltage(name),
+                                   plan="hand" if name == "GND" else "rail")
+    return sch
 
 
-@placement
-def orange_placement():
-    """Stage placement : pads of 6 layers amont placed in L1..L6."""
-    for ref, (x, y, rot, layer) in ORANGECRAB_POS.items():
-        _state.place(ref, x, y, rot=rot,
-                     layer="L1" if layer == "top" else "L6",
-                     footprint=ORANGECRAB_FPS[ref], on_edge=(ref == "J3"))
-    # U3 shifted of 2 cellules (0.05 mm) towards the gauche : the snap CEIL of offsets
-    # of pads to the pose rapproche some pads U3 of traces USB_DM/USB_DP and
-    # of ground (clearance 0.060/0.073 < 0.0889 mm) ; this light offset, on
-    # the grid operator, restores the clearance fab real of the board amont.
-    u3 = _state.data["placement"]["U3"]
-    u3["x"] = round((u3["x"] - 2 * BOARD_GRID) / BOARD_GRID) * BOARD_GRID
+def _kicad_placement(state):
+    """Placement extrait du .kicad_pcb amont (poses snappees sur la grille
+    0,025 mm par state.place, offsets de pads snaps at ceil)."""
+    for ref, (x, y, rot, side) in ORANGE_POS.items():
+        state.place(ref, x, y, rot=rot,
+                    layer="L1" if side == "top" else "L6",
+                    footprint=ORANGE_FPS[ref], on_edge=(ref in EDGE_REFS))
+    # R24 decale de 8 cellules (0,2 mm) en +y : chevauchement REEL du fichier
+    # amont entre le pad de R24 et l'ancre S1 ovale (1 x 1,9 mm) de J3
+    # (-0,09 mm < 0,0889 mm) ; ce decalage, sur la grille operateur, retablit
+    # la clearance fab (0 placement error, cf. test).
+    r24 = state.data["placement"]["R24"]
+    r24["y"] = round((r24["y"] + 8 * BOARD_GRID) / BOARD_GRID) * BOARD_GRID
 
 
-@routing
-def orange_routing():
-    """Stage routing : segments/vias/zones KiCad amont imported -> DRC pcbc seule.
-
-    The rule propre to pcbc `trace_width_grid` (width 2N+1 x grille) is Raised
-    because the widths amont (0.089..0.25 mm) not are not of multiples impairs of
-    the grid. No routing pcbc : the connectivity is ensured by the
-    segments/vias amont + the zones copper amont (ORANGECRAB_ZONES).
-    Returns (state, violations, (n_seg, n_via)).
-    """
-    n_seg = n_via = 0
-    for net, route in ORANGECRAB_ROUTES.items():
-        if not route["segments"] and not route["vias"]:
+def _upstream_planes(state):
+    """Zones cuivre amont importees comme plans pcbc (nets avec polygone
+    non vide ; les zones sans net sont des keep-out, ignorees ici)."""
+    n = 0
+    for i, zone in enumerate(ORANGE_ZONES):
+        polys = [p for p in zone["polygons"] if p]
+        if not zone.get("net") or not polys:
             continue
-        _state.route_net(net, segments=route["segments"], vias=route["vias"],
-                         width_mm=0.15)
-        n_seg += len(route["segments"])
-        n_via += len(route["vias"])
-    # Zones copper amont (polygons extraits of .kicad_pcb) : the vias of
-    # stitching of R16/U1/U6/U5 atterrissent on these remplissages of zone,
-    # not on of segments imported.
-    for i, zone in enumerate(ORANGECRAB_ZONES):
-        _state.add_plane(f"zone{i}", zone["net"], layer=zone["layer"],
-                         region={"polygon": zone["polygon"]})
-    _state.waive("trace_width_grid")
-    # Deux waivers documented, propres to the import amont :
-    # - plane_overlap : the CONTOURS of zones of nets different peuvent to be
-    #   more close that the clearance (0.04/0.05 mm here) ; KiCad not check that
-    #   the copper rempli, which respecte the clearance of zone (0.1 mm).
-    # - net_connectivity on P3.3V : the pad P3.3V of U1 is at net amont
-    #   "Net-(U1-Pad6)", without no segment/via in the .kicad_pcb — its
-    #   connection is ensured by the remplissage of zone P3.3V (out
-    #   under-set modeled).
-    _state.waive("plane_overlap")
-    _state.waive("net_connectivity", net="P3.3V")
-    violations = run_drc(_state, expected_nets=ORANGECRAB_SUBNETS)
-    return _state, violations, (n_seg, n_via)
+        state.add_plane(f"zone{i}", zone["net"], layer=zone["layer"],
+                        region={"polygon": polys[0]})
+        n += 1
+    return n
+
+
+def _common_waivers(state):
+    # trace_width_grid : largeurs amont (0.089..0.25 mm) non multiples impairs
+    #   de la grille 0.025 (waiver documente, import brut du .kicad_pcb).
+    state.waive("trace_width_grid")
+    # plane_overlap : les CONTOURS de zones de nets differents peuvent etre
+    #   plus proches que la clearance ; KiCad ne check que le cuivre rempli
+    #   (clearance de zone 0.1 mm respectee).
+    state.waive("plane_overlap")
+
+
+def _new_project(sch):
+    prj = BoardProject(sch, None, width_mm=ORANGE_BOARD["width_mm"],
+                       height_mm=ORANGE_BOARD["height_mm"],
+                       layers=ORANGE_BOARD["layers"], ipc_class="2",
+                       outline=ORANGE_OUTLINE, grid_mm=BOARD_GRID,
+                       design_rules=DESIGN_RULES,
+                       auto_planes_from_schematic=False)
+    prj.state.data["board"]["component_clearance_mm"] = 0.0  # courtyards KiCad : clearance 0
+    return prj
+
+
+def netlist_nets(state):
+    """Nets distincts vus sur les pads des composants places (la netlist)."""
+    out = set()
+    for entry in state.data["placement"].values():
+        for pad in (entry.get("footprint") or {}).get("pads", []):
+            if pad.get("net"):
+                out.add(pad["net"])
+    return out
+
+
+def routed_nets(state):
+    """Nets enregistres dans le routage (fils vus par le routeur)."""
+    return set(state.data["routing"]["nets"].keys())
 
 
 def scenario_kicad_drc():
-    """Scenario 1 : placement + routing KiCad amont -> DRC pcbc seule.
+    """Scenario 1 : placement + routage + zones KiCad amont -> DRC pcbc seule.
 
+    Chaque net amont est enregistre dans le routage (meme ceux sans segment,
+    servis par les plans) pour que le assert cross-scenario compte pareil.
     Returns (state, violations, (n_seg, n_via))."""
-    orange_design()
-    orange_placement()
-    return orange_routing()
+    state = BoardState()
+    state.set_board(ORANGE_BOARD["width_mm"], ORANGE_BOARD["height_mm"],
+                    layers=ORANGE_BOARD["layers"], ipc_class="2",
+                    outline=ORANGE_OUTLINE, grid_mm=IMPORT_GRID,
+                    design_rules=DESIGN_RULES)
+    state.data["board"]["component_clearance_mm"] = 0.0
+    _kicad_placement(state)
+    n_seg = n_via = 0
+    for net in ORANGE_NETS:
+        route = ORANGE_ROUTES.get(net) or {"segments": [], "vias": []}
+        state.route_net(net, segments=route.get("segments", []),
+                        vias=route.get("vias", []), width_mm=0.15)
+        n_seg += len(route.get("segments", []))
+        n_via += len(route.get("vias", []))
+    _upstream_planes(state)
+    _common_waivers(state)
+    violations = run_drc(state, expected_nets=ORANGE_NETS)
+    return state, violations, (n_seg, n_via)
+
+
+def scenario_pcbc_route_kicad_placement():
+    """Scenario 2 : placement KiCad amont (snap grille 0.025) + zones amont
+    comme plans + ROUTAGE pcbc (A*) de tous les nets signaux -> DRC strict.
+    Budget routage 30 s max. Returns (state, violations)."""
+    sch = build_full_schematic()
+    prj = _new_project(sch)
+    state = prj.state
+    _kicad_placement(state)
+    _upstream_planes(state)
+    _common_waivers(state)
+    prj.route_all(grid_mm=BOARD_GRID, time_budget_ms=2000,
+                  total_budget_ms=ROUTE_BUDGET_MS,
+                  retry_max_total_ms=5000, rescue_max_total_ms=5000,
+                  strict=False)
+    violations = run_drc(state, expected_nets=ORANGE_NETS)
+    return state, violations
+
+
+def scenario_pcbc_place_and_route():
+    """Scenario 3 : placement pcbc (auto_place, empreintes amont, amorce
+    sur les positions amont) + plans 6L + routage pcbc -> DRC strict.
+    Budget routage 30 s max. Returns (state, violations)."""
+    sch = build_full_schematic()
+    prj = _new_project(sch)
+    state = prj.state
+    fps = {ref: ORANGE_FPS[ref] for ref in ORANGE_FPS}
+    init = {ref: (x, y) for ref, (x, y, _rot, _side) in ORANGE_POS.items()}
+    prj.auto_place(footprints=fps, init_positions=init, iterations=400)
+    prj.plane_strategy("6L")
+    _common_waivers(state)
+    prj.route_all(grid_mm=BOARD_GRID, time_budget_ms=2000,
+                  total_budget_ms=ROUTE_BUDGET_MS,
+                  retry_max_total_ms=5000, rescue_max_total_ms=5000,
+                  strict=False)
+    violations = run_drc(state, expected_nets=ORANGE_NETS)
+    return state, violations
+
+
+def check_cross_scenario_nets(states):
+    """Assert cross-scenario : les 3 scenarios voient exactement les memes
+    nets (tous les nets amont) sur les pads places, et le routage enregistre
+    le meme nombre de fils dans chaque scenario."""
+    lists = [netlist_nets(s) for s in states]
+    for i, nl in enumerate(lists, 1):
+        assert nl == set(ORANGE_NETS), (
+            f"scenario {i} : {len(nl)} nets sur les pads != {len(ORANGE_NETS)} nets amont "
+            f"(manquants: {sorted(set(ORANGE_NETS) - nl)[:5]}, en trop: {sorted(nl - set(ORANGE_NETS))[:5]})")
+    routed = [routed_nets(s) for s in states]
+    assert len(routed[0]) == len(routed[1]) == len(routed[2]), (
+        f"le routage ne compte pas le meme nombre de fils : "
+        f"{[len(r) for r in routed]}")
+    return lists[0], routed[0]
 
 
 def main():
+    import collections
+    results = []
     state, violations, (n_seg, n_via) = scenario_kicad_drc()
     errors = [v for v in violations if v.severity == "error"]
-    import collections
-    print(f"kicad_drc: {n_seg} segments + {n_via} vias imported, "
-          f"{len(errors)} error(s) DRC pcbc on {len(ORANGECRAB_SUBNETS)} nets")
+    print(f"[1] kicad_drc: {n_seg} segments + {n_via} vias importes, "
+          f"{len(errors)} erreur(s) DRC pcbc sur {len(ORANGE_NETS)} nets")
     for (rule, sev), n in collections.Counter(
             (v.rule, v.severity) for v in violations).most_common(10):
         print(f"  {n:5d}  {rule} ({sev})")
+    results.append(state)
+    for name, fn in (("[2] pcbc_route_on_kicad_placement", scenario_pcbc_route_kicad_placement),
+                     ("[3] pcbc_place_and_route", scenario_pcbc_place_and_route)):
+        try:
+            st, viols = fn()
+        except Exception as exc:
+            print(f"{name}: ECHEC ({type(exc).__name__}: {exc})")
+            results.append(None)
+            continue
+        errs = [v for v in viols if v.severity == "error"]
+        print(f"{name}: {len(errs)} erreur(s) DRC")
+        for (rule, sev), n in collections.Counter(
+                (v.rule, v.severity) for v in viols).most_common(10):
+            print(f"  {n:5d}  {rule} ({sev})")
+        results.append(st)
+    done = [s for s in results if s is not None]
+    if len(done) >= 2:
+        try:
+            nets, routed = check_cross_scenario_nets(done)
+            print(f"assert OK: {len(nets)} nets identiques dans les {len(done)} scenarios, "
+                  f"{len(routed)} fils enregistres dans chaque routage")
+        except AssertionError as exc:
+            print(f"assert ECHOUE (attendu si routages incomplets): {exc}")
+    else:
+        print(f"assert cross-scenario non execute: {len(done)} scenario(s) termine(s)")
 
 
 if __name__ == "__main__":

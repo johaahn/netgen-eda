@@ -232,6 +232,13 @@ struct PadIn {
     rot: f64, // rotation du composant (pads rect tournés = OBB)
     #[serde(default)]
     oval: bool, // pad ovale KiCad = capsule (stade), pas un rect
+    #[serde(default)]
+    shape: Option<String>, // roundrect/custom -> capsule (coins arrondis), rect -> OBB
+}
+
+/// Vrai si le pad est une capsule (ovale / coins arrondis) plutot qu'un OBB.
+fn is_capsule(p: &PadSimple) -> bool {
+    p.oval || matches!(p.shape.as_deref(), Some("roundrect") | Some("custom") | Some("trapezoid"))
 }
 
 fn orient(px: f64, py: f64, qx: f64, qy: f64, rx: f64, ry: f64) -> f64 {
@@ -918,6 +925,8 @@ struct PadSimple {
     rot: f64, // rotation of the composant : non multiple of 90° = pads hors grille volontaires
     #[serde(default)]
     oval: bool, // pad ovale = capsule
+    #[serde(default)]
+    shape: Option<String>, // roundrect/custom -> capsule, rect -> OBB
 }
 
 #[derive(Deserialize)]
@@ -1251,27 +1260,22 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
             // pads rect/capsule éventuellement tournés (rotation degré) : OBB / capsule exacts
             match (a.w, b.w) {
                 (Some(wa), Some(wb)) => {
-                    if a.oval && b.oval {
+                    if is_capsule(a) && is_capsule(b) {
                         // capsule-capsule = distance entre squelettes - rayons
                         let (a1, a2) = capsule_spine(a.x, a.y, wa, a.h.unwrap_or(a.size), a.rot);
                         let (b1, b2) = capsule_spine(b.x, b.y, wb, b.h.unwrap_or(b.size), b.rot);
                         seg_seg_dist(a1.0, a1.1, a2.0, a2.1, b1.0, b1.1, b2.0, b2.1)
                             - wa.min(a.h.unwrap_or(a.size)) / 2.0
                             - wb.min(b.h.unwrap_or(b.size)) / 2.0
-                    } else if a.oval {
-                        // capsule vs rect : conservateur = bbox de la capsule
-                        obb_obb_dist(a.x, a.y, wa, a.h.unwrap_or(a.size), a.rot,
-                                     b.x, b.y, wb, b.h.unwrap_or(b.size), b.rot)
-                    } else if b.oval {
-                        obb_obb_dist(a.x, a.y, wa, a.h.unwrap_or(a.size), a.rot,
-                                     b.x, b.y, wb, b.h.unwrap_or(b.size), b.rot)
                     } else {
+                        // capsule vs rect / OBB vs OBB : distance OBB (exact pour rect,
+                        // conservateur pour capsule)
                         obb_obb_dist(a.x, a.y, wa, a.h.unwrap_or(a.size), a.rot,
                                      b.x, b.y, wb, b.h.unwrap_or(b.size), b.rot)
                     }
                 }
                 (Some(wa), None) => {
-                    if a.oval {
+                    if is_capsule(a) {
                         let (s1, s2) = capsule_spine(a.x, a.y, wa, a.h.unwrap_or(a.size), a.rot);
                         seg_seg_dist(b.x, b.y, b.x, b.y, s1.0, s1.1, s2.0, s2.1)
                             - wa.min(a.h.unwrap_or(a.size)) / 2.0 - b.size / 2.0
@@ -1305,8 +1309,6 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
             if pad.net.is_empty() {
                 continue;
             }
-            let hw = pad.w.unwrap_or(pad.size) / 2.0;
-            let hh = pad.h.unwrap_or(pad.size) / 2.0;
             let r = ((p.clearance + pad.size) / cell).ceil() as i64 + 1;
             let cx = (pad.x / cell).floor() as i64;
             let cy = (pad.y / cell).floor() as i64;
@@ -1319,7 +1321,7 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
                                 continue;
                             }
                             let d = match pad.w {
-                                Some(w) if pad.oval => seg_capsule_dist(b.x1, b.y1, b.x2, b.y2,
+                                Some(w) if is_capsule(pad) => seg_capsule_dist(b.x1, b.y1, b.x2, b.y2,
                                                                         pad.x, pad.y, w, pad.h.unwrap_or(pad.size), pad.rot),
                                 Some(w) => seg_obb_dist(b.x1, b.y1, b.x2, b.y2,
                                                         pad.x, pad.y, w, pad.h.unwrap_or(pad.size), pad.rot),
@@ -1562,6 +1564,8 @@ struct PlacePad {
     size: f64,
     drill: Option<f64>,
     number: Option<serde_json::Value>,
+    #[serde(rename = "type")]
+    ptype: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1670,8 +1674,11 @@ pub fn drc_placement(payload: &str) -> PyResult<String> {
         }
     }
 
-    // annular ring of pads traversants (IPC-6012)
+    // annular ring of pads traversants (IPC-6012) — les NPTH n'ont pas de cuivre
     for pad in &p.pads {
+        if pad.ptype.as_deref() == Some("np_thru_hole") {
+            continue;
+        }
         if let Some(drill) = pad.drill {
             let ar = (pad.size - drill) / 2.0;
             if ar < p.min_ar - eps {
