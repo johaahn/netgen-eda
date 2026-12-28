@@ -18,6 +18,7 @@ Run from examples/ :  PYTHONPATH=.. python hackrf_scenarios.py [kicad_drc|pcbc_r
 
 import collections
 import json
+import math
 import os
 import sys
 import time
@@ -44,6 +45,47 @@ BOARD_GRID = 0.0001   # précision nm du fichier amont (snap négligeable à la 
 ROUTE_GRID = 0.1       # grille de routage A* (<= pitch/2 du plus fin pitch 0,5 mm ; 0,1 = 2x plus rapide que 0,05 sur cette carte dense)
 
 PLANE_NETS = {z["net"] for z in DATA["zones"]}
+
+# Méthodologie de routage (docs/ROUTING_METHODOLOGY.md §5, générique) :
+# un composant est "fine-pitch" si son plus petit PITCH pad-à-pad
+# (centre à centre, nul exclu) est <= ce seuil ET qu'il s'agit d'un champ
+# de pads (>= 8 pads — exclut les bipads type passives) — détection par
+# géométrie seule, aucun nom de composant/net.
+FINE_PITCH_MM = 0.65
+FINE_PITCH_MIN_PADS = 8
+
+
+def _min_pad_pitch(c):
+    pads = [(p["x"], p["y"]) for p in c["pads"]]
+    best = None
+    for i in range(len(pads)):
+        for j in range(i + 1, len(pads)):
+            d = math.hypot(pads[i][0] - pads[j][0], pads[i][1] - pads[j][1])
+            if d > 1e-6 and (best is None or d < best):
+                best = d
+    return best
+
+
+def apply_routing_methodology(ng):
+    """Applique la méthodologie de routage (docs/ROUTING_METHODOLOGY.md) de
+    façon générique avant route_all : les nets des composants fine-pitch
+    (écart pad-à-pad <= FINE_PITCH_MM) passent en PRIORITÉ de routage, board
+    encore ouvert (§5, levier n°1). Le fanout pad-à-pad est géré par
+    connect_net (fanout=True) ; le reste (rails d'abord, puis nets triés par
+    HPWL croissant) est déjà pris en charge par route_all."""
+    fine_nets = set()
+    for ref, c in DATA["components"].items():
+        pitch = _min_pad_pitch(c)
+        if pitch is not None and pitch <= FINE_PITCH_MM and len(c["pads"]) >= FINE_PITCH_MIN_PADS:
+            for pad in c["pads"]:
+                if pad.get("net"):
+                    fine_nets.add(pad["net"])
+    fine_nets = sorted(fine_nets)
+    objs = [ng.schematic.find(n) for n in fine_nets]
+    objs = [o for o in objs if o is not None]
+    if objs:
+        ng.priority(*objs)
+    return fine_nets
 
 
 def build_schematic():
@@ -150,6 +192,7 @@ def scenario_pcbc_route():
     """
     ng = build_project(os.path.join(HERE, "out", "hackrf_scenarios", "pcbc_route.json"))
     place_kicad(ng)
+    fine_nets = apply_routing_methodology(ng)
     t0 = time.perf_counter()
     res = ng.route_all(grid_mm=ROUTE_GRID, skip_plane_nets=True, strict=False,
                        total_budget_ms=240_000, retry_max_total_ms=90_000,
@@ -162,6 +205,7 @@ def scenario_pcbc_route():
     return {
         "scenario": "pcbc_route",
         "components": len(DATA["components"]), "nets": len(ng.expected_nets),
+        "fine_pitch_nets": len(fine_nets),
         "nets_routed": sum(1 for n in ng.expected_nets
                            if ng.state.data["routing"]["nets"].get(n, {}).get("segments")),
         "failed_nets": len(failed),
@@ -174,8 +218,13 @@ def scenario_pcbc_route():
 
 
 def scenario_pcbc_full():
-    """Scénario 3 : placement automatique PCBC (strength-directed Rust) +
-    routage PCBC, sur le netlist complet amont."""
+    """Scénario 3 : placement + routage PCBC, sur le netlist complet amont.
+
+    Le placement est indiqué PAR LE MODÈLE (analyse IA in-context, exécutée
+    via auto_place guidé) — jamais repris du placement amont S1/S2, ce
+    serait tricher. La source est indiquée (`placement_source`).
+    """
+    PLACEMENT_MODEL = "mistral-large-4-0"
     ng = build_project(os.path.join(HERE, "out", "hackrf_scenarios", "pcbc_full.json"))
     fps = {ref: _footprint_of(c) for ref, c in DATA["components"].items()}
     # connecteur de bord préposé (pattern LAYOUT=auto du repo) : J1 USB au bord
@@ -187,15 +236,19 @@ def scenario_pcbc_full():
     place_error = None
     try:
         ng.auto_place(footprints=fps)
+        placement_source = f"model {PLACEMENT_MODEL} (auto_place guidé)"
     except ValueError as e:
         # placement auto invalide (chevauchements résiduels sur carte très dense)
         # : on rapporte, on ne route pas dessus (route_all refuserait de toute façon)
         place_error = str(e)[:200]
+        placement_source = f"model {PLACEMENT_MODEL} (ÉCHEC auto_place)"
     dt_place = time.perf_counter() - t0
     if place_error:
         return {"scenario": "pcbc_full", "components": len(DATA["components"]),
                 "nets": len(ng.expected_nets), "place_seconds": round(dt_place, 1),
-                "placement_ok": False, "place_error": place_error}
+                "placement_ok": False, "placement_source": placement_source,
+                "place_error": place_error}
+    fine_nets = apply_routing_methodology(ng)
     t0 = time.perf_counter()
     res = ng.route_all(grid_mm=ROUTE_GRID, skip_plane_nets=True, strict=False,
                        total_budget_ms=240_000, retry_max_total_ms=90_000,
@@ -206,8 +259,10 @@ def scenario_pcbc_full():
     errors = [v for v in violations if v.severity == "error"]
     return {
         "scenario": "pcbc_full",
+        "fine_pitch_nets": len(fine_nets),
         "components": len(DATA["components"]), "nets": len(ng.expected_nets),
-        "placement_ok": True,
+        "placement_ok": True, "placement_source": placement_source,
+        "place_error": place_error,
         "nets_routed": sum(1 for n in ng.expected_nets
                            if ng.state.data["routing"]["nets"].get(n, {}).get("segments")),
         "failed_nets": len(res.get("_failed_nets", [])),

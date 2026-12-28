@@ -68,7 +68,7 @@ struct Payload {
     #[serde(default)] grid_key: String, // board_uid + version of grille : invalide BASE/GRID if placement a changed
     #[serde(default)] unblock_boxes: Vec<(f64, f64, f64, f64)>, // bboxes components of net current (unblocked)
     #[serde(default)] comp_boxes: Vec<(f64, f64, f64, f64, u8)>, // bboxes components (x0,y0,x1,y1,layer) : not bloquent THAT their layer
-    #[serde(default)] pad_layers: Vec<(f64, f64, f64, f64, u32, u32)>, // pads (x,y,w,h,nid,mask) : blocage RECTANGULAIRE exact (like the DRC), SMD = its layer, PTH = all
+    #[serde(default)] pad_layers: Vec<(f64, f64, f64, f64, f64, u32, u32)>, // pads (x,y,w,h,rot,nid,mask) : blocage OBB exact par cellule (like the DRC), SMD = its layer, PTH = all
     #[serde(default = "default_budget_ms")] time_budget_ms: f64, // TRUE deadline : checked in the boucle A*
     #[serde(default = "default_max_expansions")] max_expansions: usize, // cap dur of expansions
 }
@@ -225,17 +225,29 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     let w_self = if p.own_w > 0.0 { p.own_w } else {
         p.net_widths.iter().find(|(n, _)| *n == p.net_id).map(|(_, w)| *w).unwrap_or(0.2)
     };
-    for &(px, py, pw, ph, nid, mask) in &p.pad_layers {
+    for &(px, py, pw, ph, prot, nid, mask) in &p.pad_layers {
         if nid == p.net_id { continue; }  // pads du net courant : débloqués par pad_pts
-        let rx = ((pw / 2.0 + p.clearance + w_self / 2.0) / p.grid).ceil().max(1.0) as i64;
-        let ry = ((ph / 2.0 + p.clearance + w_self / 2.0) / p.grid).ceil().max(1.0) as i64;
-        let ccx = (px / p.grid).round() as i64;
-        let ccy = (py / p.grid).round() as i64;
-        for x in (ccx - rx).max(0)..=(ccx + rx).min(nx - 1) {
-            for y in (ccy - ry).max(0)..=(ccy + ry).min(ny - 1) {
-                for l in 0..nl {
-                    if mask & (1 << l) != 0 {
-                        wr_own!(idx(x, y, l), 1_000_000 + nid);
+        // blocage OBB exact (rotation comprise) : une cellule est bloquée si son
+        // centre est à moins de clearance + w/2 du pad — le DRC mesure la même
+        // distance, donc l'A* ne peut plus passer dans un coin de pad tourné
+        let need = p.clearance + w_self / 2.0;
+        let rr = prot.to_radians();
+        let (ca, sa) = (rr.cos().abs(), rr.sin().abs());
+        let ex = (pw * ca + ph * sa) / 2.0 + need;
+        let ey = (pw * sa + ph * ca) / 2.0 + need;
+        let ix0 = ((px - ex) / p.grid).floor().max(0.0) as i64;
+        let ix1 = ((px + ex) / p.grid).ceil().min((nx - 1) as f64) as i64;
+        let iy0 = ((py - ey) / p.grid).floor().max(0.0) as i64;
+        let iy1 = ((py + ey) / p.grid).ceil().min((ny - 1) as f64) as i64;
+        for x in ix0..=ix1 {
+            for y in iy0..=iy1 {
+                let cxp = x as f64 * p.grid;
+                let cyp = y as f64 * p.grid;
+                if crate::drc::point_obb_dist(cxp, cyp, px, py, pw, ph, prot) < need {
+                    for l in 0..nl {
+                        if mask & (1 << l) != 0 {
+                            wr_own!(idx(x, y, l), 1_000_000 + nid);
+                        }
                     }
                 }
             }
