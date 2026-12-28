@@ -1926,9 +1926,15 @@ class TestOrangeCrabE2E(unittest.TestCase):
         # routage amont importe en entier : 7280 segments, 441 vias
         self.assertGreater(n_seg, 7000)
         self.assertGreater(n_via, 400)
-        # tous les nets amont sont vus, sur les pads comme dans le routage
+        # tous les nets amont sont vus sur les pads ; le comptage des fils
+        # compte le cuivre reel (153 nets amont ont segments/vias, les 17
+        # restants sont des nets a pad unique servis par les plans)
+        from orangecrab_full_upstream_layout import ORANGE_ROUTES
         self.assertEqual(netlist_nets(state), set(ORANGE_NETS))
-        self.assertEqual(len(routed_nets(state)), len(ORANGE_NETS))
+        n_cuivre = sum(1 for n in ORANGE_NETS
+                       if (ORANGE_ROUTES.get(n) or {}).get("segments")
+                       or (ORANGE_ROUTES.get(n) or {}).get("vias"))
+        self.assertEqual(len(routed_nets(state)), n_cuivre)
         errors = [v for v in violations if v.severity == "error"]
         rules = {v.rule for v in errors}
         self.assertNotIn("net_routed", rules)

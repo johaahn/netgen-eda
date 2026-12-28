@@ -239,8 +239,10 @@ def netlist_nets(state):
 
 
 def routed_nets(state):
-    """Nets enregistres dans le routage (fils vus par le routeur)."""
-    return set(state.data["routing"]["nets"].keys())
+    """Nets avec du cuivre reel dans le routage (au moins un segment ou via) :
+    c'est le comptage honnete des fils, pas des entrees vides."""
+    return {n for n, e in state.data["routing"]["nets"].items()
+            if e.get("segments") or e.get("vias")}
 
 
 def scenario_kicad_drc():
@@ -285,7 +287,6 @@ def scenario_pcbc_route_kicad_placement():
                   total_budget_ms=ROUTE_BUDGET_MS,
                   retry_max_total_ms=5000, rescue_max_total_ms=5000,
                   strict=False)
-    _register_all_nets(state)
     violations = run_drc(state, expected_nets=ORANGE_NETS)
     return state, violations
 
@@ -314,19 +315,8 @@ def scenario_pcbc_place_and_route():
                   total_budget_ms=ROUTE_BUDGET_MS,
                   retry_max_total_ms=5000, rescue_max_total_ms=5000,
                   strict=False)
-    _register_all_nets(state)
     violations = run_drc(state, expected_nets=ORANGE_NETS)
     return state, violations
-
-
-def _register_all_nets(state):
-    """Enregistre dans le routage tous les nets amont sans entree (nets a pad
-    unique, non routables) pour que le comptage cross-scenario soit identique
-    (170 fils) dans les 3 scenarios."""
-    nets = state.data["routing"]["nets"]
-    for net in ORANGE_NETS:
-        if net not in nets:
-            state.route_net(net)
 
 
 def check_cross_scenario_nets(states):
@@ -339,9 +329,10 @@ def check_cross_scenario_nets(states):
             f"scenario {i} : {len(nl)} nets sur les pads != {len(ORANGE_NETS)} nets amont "
             f"(manquants: {sorted(set(ORANGE_NETS) - nl)[:5]}, en trop: {sorted(nl - set(ORANGE_NETS))[:5]})")
     routed = [routed_nets(s) for s in states]
-    assert len(routed[0]) == len(routed[1]) == len(routed[2]), (
-        f"le routage ne compte pas le meme nombre de fils : "
-        f"{[len(r) for r in routed]}")
+    counts = [len(r) for r in routed]
+    assert counts[0] == counts[1] == counts[-1], (
+        f"le routage ne compte pas le meme nombre de fils (cuivre reel) : "
+        f"{counts} sur {len(ORANGE_NETS)} nets")
     return lists[0], routed[0]
 
 
