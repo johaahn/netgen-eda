@@ -9,21 +9,33 @@ Pads are mapped on nets via the symbole (number of pin -> nom).
 import os
 
 
-def parse_sexpr(text):
-    """Mini-parseur s-expr -> trees Python (list/str)."""
+def parse_sexpr(text, max_depth=200):
+    """Mini-parseur s-expr -> trees Python (list/str).
+
+    Lève toujours ValueError sur entrée corrompue (jamais IndexError /
+    RecursionError) : fin de fichier prématurée, parenthèse fermante en trop,
+    ou imbrication au-delà de `max_depth`.
+    """
     tokens = text.replace("(", " ( ").replace(")", " ) ").split()
     pos = 0
 
-    def parse():
+    def parse(depth=0):
         nonlocal pos
+        if pos >= len(tokens):
+            raise ValueError("fin de fichier inattendue (parenthese ouvrante non fermee)")
+        if depth > max_depth:
+            raise ValueError("profondeur maximale atteinte (fichier corrompu ?)")
         tok = tokens[pos]
         pos += 1
         if tok == "(":
             node = []
-            while tokens[pos] != ")":
-                node.append(parse())
-            pos += 1
-            return node
+            while True:
+                if pos >= len(tokens):
+                    raise ValueError("fin de fichier inattendue (parenthese ouvrante non fermee)")
+                if tokens[pos] == ")":
+                    pos += 1
+                    return node
+                node.append(parse(depth + 1))
         if tok == ")":
             raise ValueError("parenthesis fermante inattendue")
         return _atom(tok)

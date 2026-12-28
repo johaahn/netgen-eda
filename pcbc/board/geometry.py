@@ -75,8 +75,33 @@ def arc_points(p0, p1, center, cw, step_deg=5.0):
     return pts
 
 
+_OUTLINE_POLY_CACHE = {}
+
+
+def _outline_sig(board):
+    items = board.get("outline")
+    if not items:
+        return ("rect", round(float(board["width_mm"]), 9), round(float(board["height_mm"]), 9))
+    sig = []
+    for it in items:
+        if isinstance(it, dict) and "arc" in it:
+            a = it["arc"]
+            sig.append(("a", round(float(a["to"][0]), 9), round(float(a["to"][1]), 9),
+                        round(float(a["center"][0]), 9), round(float(a["center"][1]), 9),
+                        bool(a.get("clockwise", False))))
+        else:
+            sig.append(("p", round(float(it[0]), 9), round(float(it[1]), 9)))
+    return tuple(sig)
+
+
 def outline_polygon(board, step_deg=5.0):
-    """Outline aplati in polygon of points (arcs sampled) — DRC/rendu."""
+    """Outline aplati in polygon of points (arcs sampled) — DRC/rendu.
+    Mis en cache (signature de l'outline) : appelé à chaque point pendant le routage."""
+    key = id(board)
+    sig = _outline_sig(board)
+    hit = _OUTLINE_POLY_CACHE.get(key)
+    if hit is not None and hit[0] == sig:
+        return hit[1]
     elements = outline_elements(board)
     poly = []
     for el in elements:
@@ -91,6 +116,9 @@ def outline_polygon(board, step_deg=5.0):
             poly.extend(arc_points(p0, p1, center, cw, step_deg))
     if len(poly) > 1 and poly[0] == poly[-1]:
         poly.pop()
+    if len(_OUTLINE_POLY_CACHE) > 128:
+        _OUTLINE_POLY_CACHE.clear()
+    _OUTLINE_POLY_CACHE[key] = (sig, poly)
     return poly
 
 
@@ -233,13 +261,9 @@ def outline_point_at(board, t=0.0, cutout=None):
 
 
 def point_in_polygon(x, y, poly):
-    """Ray casting ; a point on the edge is considered dedans."""
+    """Ray casting ; a point on the edge is considered dedans.
+    Le test d'arête (coûteux) n'est fait que si le ray casting dit dehors."""
     n = len(poly)
-    for i in range(n):
-        ax, ay = poly[i]
-        bx, by = poly[(i + 1) % n]
-        if dist_point_segment(x, y, ax, ay, bx, by) < _EPS:
-            return True
     inside = False
     j = n - 1
     for i in range(n):
@@ -250,7 +274,28 @@ def point_in_polygon(x, y, poly):
             if x < xint:
                 inside = not inside
         j = i
-    return inside
+    if inside:
+        return True
+    eps2 = _EPS * _EPS
+    for i in range(n):
+        ax, ay = poly[i]
+        bx, by = poly[(i + 1) % n]
+        dx, dy = bx - ax, by - ay
+        l2 = dx * dx + dy * dy
+        if l2 < eps2:
+            if (x - ax) * (x - ax) + (y - ay) * (y - ay) < eps2:
+                return True
+        else:
+            t = ((x - ax) * dx + (y - ay) * dy) / l2
+            if t < 0.0:
+                t = 0.0
+            elif t > 1.0:
+                t = 1.0
+            ex = x - (ax + t * dx)
+            ey = y - (ay + t * dy)
+            if ex * ex + ey * ey < eps2:
+                return True
+    return False
 
 
 def dist_point_segment(px, py, ax, ay, bx, by):
@@ -262,24 +307,39 @@ def dist_point_segment(px, py, ax, ay, bx, by):
     return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
 
 
+def _dist_point_poly_edges(px, py, poly):
+    """Distance min aux arêtes du polygone (boucle inline, sans appel de fonction)."""
+    n = len(poly)
+    best = math.inf
+    for i in range(n):
+        ax, ay = poly[i]
+        bx, by = poly[(i + 1) % n]
+        dx, dy = bx - ax, by - ay
+        l2 = dx * dx + dy * dy
+        if l2 < _EPS:
+            d = math.hypot(px - ax, py - ay)
+        else:
+            t = ((px - ax) * dx + (py - ay) * dy) / l2
+            if t < 0.0:
+                t = 0.0
+            elif t > 1.0:
+                t = 1.0
+            d = math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+        if d < best:
+            best = d
+    return best
+
+
 def dist_point_polygon(px, py, poly):
     """Distance at edge of polygon (0 if the point is dedans or dessus)."""
     if point_in_polygon(px, py, poly):
         return 0.0
-    n = len(poly)
-    return min(
-        dist_point_segment(px, py, poly[i][0], poly[i][1], poly[(i + 1) % n][0], poly[(i + 1) % n][1])
-        for i in range(n)
-    )
+    return _dist_point_poly_edges(px, py, poly)
 
 
 def signed_dist_point_polygon(px, py, poly):
     """Distance signed at outline : > 0 dedans, < 0 dehors, 0 on the edge."""
-    n = len(poly)
-    d = min(
-        dist_point_segment(px, py, poly[i][0], poly[i][1], poly[(i + 1) % n][0], poly[(i + 1) % n][1])
-        for i in range(n)
-    )
+    d = _dist_point_poly_edges(px, py, poly)
     return d if point_in_polygon(px, py, poly) else -d
 
 

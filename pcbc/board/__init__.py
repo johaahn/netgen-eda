@@ -28,7 +28,7 @@ from .ipc2581 import write_ipc2581
 from .footprint import Footprint, footprint
 from .landpattern import land_pattern, land_pattern_2pin, land_pattern_ic, LAND_PATTERNS
 from .kicad_write import ComponentLib, lib, write_kicad_sym, write_kicad_mod
-from .kicad_pcb import write_kicad_pcb
+from .kicad_pcb import write_kicad_pcb, load_kicad_pcb
 from .view import gerber_files, gerbview_command, view
 from .fab import fab_package, write_pnp_csv
 from .impedance import microstrip_impedance, stackup_of, width_for_impedance
