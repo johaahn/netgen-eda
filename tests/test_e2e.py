@@ -1912,46 +1912,57 @@ class TestSvgLogoE2E(unittest.TestCase):
 
 
 class TestOrangeCrabE2E(unittest.TestCase):
-    """Scenario 1 OrangeCrab (under-set, orangecrab-FPGA/orangecrab-hardware
+    """Scenario 1 OrangeCrab COMPLET (orangecrab-FPGA/orangecrab-hardware
     r0.2.1, CERN OHL v1.2) : placement + routing extraits tels quels of
-    .kicad_pcb amont (6 layers) -> DRC pcbc seule, no routing pcbc."""
+    .kicad_pcb amont (6 couches, 170 nets, 161 modules) -> DRC pcbc seule,
+    no routing pcbc. Import fidele a la grille 0.0001 mm (precision nm du fichier)."""
 
     def test_kicad_placement_routing_pcbc_drc_only(self):
         import sys as _sys
         _sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
-        from orangecrab import scenario_kicad_drc
-        from orangecrab_upstream_layout import ORANGECRAB_SUBNETS
+        from orangecrab import scenario_kicad_drc, netlist_nets, routed_nets
+        from orangecrab_full_upstream_layout import ORANGE_NETS
         state, violations, (n_seg, n_via) = scenario_kicad_drc()
-        # routing amont a well been Imported
-        self.assertGreater(n_seg, 500)
-        self.assertGreater(n_via, 100)
+        # routage amont importe en entier : 7280 segments, 441 vias
+        self.assertGreater(n_seg, 7000)
+        self.assertGreater(n_via, 400)
+        # tous les nets amont sont vus sur les pads ; le comptage des fils
+        # compte le cuivre reel (153 nets amont ont segments/vias, les 17
+        # restants sont des nets a pad unique servis par les plans)
+        from orangecrab_full_upstream_layout import ORANGE_ROUTES
+        self.assertEqual(netlist_nets(state), set(ORANGE_NETS))
+        n_cuivre = sum(1 for n in ORANGE_NETS
+                       if (ORANGE_ROUTES.get(n) or {}).get("segments")
+                       or (ORANGE_ROUTES.get(n) or {}).get("vias"))
+        self.assertEqual(len(routed_nets(state)), n_cuivre)
         errors = [v for v in violations if v.severity == "error"]
         rules = {v.rule for v in errors}
-        # all nets of under-set are routed (not of net_routed)
         self.assertNotIn("net_routed", rules)
-        # pads aligned on the grid operator 0.025 mm (offsets snapped at CEIL
-        # to the pose, rotations snapped 90 deg) -> pad_grid_alignment clean
         self.assertNotIn("pad_grid_alignment", rules)
-        # sizes of pad snapped at ceil+impair to the pose (grille explicit) :
-        # no error pad_size_grid (2N+1 x grille garanti by construction)
         self.assertNotIn("pad_size_grid", rules)
-        # placement propre : outline, overlaps, keep-out, NPTH
         self.assertNotIn("board_outline", rules)
         self.assertNotIn("component_clearance", rules)
-        # connectivity : solved by the zones copper amont imported with their
-        # polygons (ORANGECRAB_ZONES : GND/VSYS/P3.3V/PUSB_VBUS) — the vias of
-        # stitching y atterrissent. Seul the pad P3.3V of U1 (net amont
-        # "Net-(U1-Pad6)" without copper propre) is waived, documented.
+        self.assertNotIn("plane_outline", rules)
         self.assertNotIn("net_connectivity", rules)
-        # limits fab real of the board amont placed in design_rules
-        # (trace_min 0.0889, via 0.15/0.23) -> more of error of width/via
         self.assertNotIn("min_trace_width", rules)
         self.assertNotIn("min_via_drill", rules)
         self.assertNotIn("annular_ring", rules)
-        # U3 shifted of 2 cellules (0.05 mm) to the pose : the near-miss of snap
-        # ceil of pads on USB_DM/USB_DP/GND is corrected -> 0 error DRC
         self.assertNotIn("net_clearance", rules)
         self.assertEqual(errors, [])
+
+    def test_full_schematic_covers_all_nets(self):
+        import sys as _sys
+        _sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "examples"))
+        from orangecrab import build_full_schematic, PLANE_NETS
+        from orangecrab_full_upstream_layout import ORANGE_FPS, ORANGE_NETS
+        sch = build_full_schematic()
+        # un composant par module amont, tous les nets couverts
+        self.assertEqual(len(sch.components), len(ORANGE_FPS))
+        self.assertEqual({n.name for n in sch.nets}, set(ORANGE_NETS))
+        # les nets de plans amont sont marques set_power (plan)
+        powered = {n.name for n in sch.nets
+                   if any(pin.io.plan for pin in n.pins)}
+        self.assertEqual(powered, set(PLANE_NETS))
 
 
 class TestHierarchicalMultiFileE2E(unittest.TestCase):

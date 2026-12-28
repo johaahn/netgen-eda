@@ -542,13 +542,22 @@ def _pad_positions(ref, entry):
             "size_mm": float(pad.get("size_mm", max(float(pad.get("w_mm", 1.0)), float(pad.get("h_mm", 1.0))))),
             "layer": entry.get("layer", "top"),
         }
-        if pad.get("shape") in ("rect", "oval"):
-            entry_pad["shape"] = pad["shape"]
-            entry_pad["rot"] = rot  # la forme tourne avec le composant (OBB / capsule)
-            entry_pad["w_mm"] = float(pad["w_mm"])
-            entry_pad["h_mm"] = float(pad["h_mm"])
+        shape = pad.get("shape")
+        # pads non circulaires (rect/roundrect/oval/custom) : w/h + rot transmis
+        # tels quels au DRC Rust, qui oriente lui-meme l'OBB / la capsule ;
+        # un pad "circle" reste un cercle de diametre size_mm.
+        if shape and shape != "circle":
+            entry_pad["shape"] = shape
+            # rotation du pad : angle propre du pad s'il est stored (KiCad5 le
+            # stocke absolu), sinon rotation du composant
+            entry_pad["rot"] = float(pad.get("rot", rot)) % 360
+            if "w_mm" in pad and "h_mm" in pad:
+                entry_pad["w_mm"] = float(pad["w_mm"])
+                entry_pad["h_mm"] = float(pad["h_mm"])
         if "drill_mm" in pad:
             entry_pad["drill_mm"] = float(pad["drill_mm"])
+        if pad.get("type"):
+            entry_pad["type"] = pad["type"]
         if pad.get("mask") is False:
             entry_pad["mask"] = False
         if "mask_opening_mm" in pad:
@@ -655,7 +664,8 @@ def _check_connectivity(state, expected_nets):
                                  "drill": pad.get("drill_mm"),
                                  "w": pad.get("w_mm"), "h": pad.get("h_mm"),
                                  "rot": float(pad.get("rot", 0.0)),
-                                 "oval": pad.get("shape") == "oval"})
+                                 "oval": pad.get("shape") == "oval",
+                                 "shape": pad.get("shape")})
             segs = []
             vias = []
             for name, entry in state.data["routing"]["nets"].items():
@@ -1542,8 +1552,9 @@ def _routing_payload(state):
             pads.append({"ref": ref, "net": pad["net"] or "", "x": pad["x"], "y": pad["y"],
                           "size": pad["size_mm"], "layer": layer_index(state, pad["layer"]),
                           "w": pad.get("w_mm"), "h": pad.get("h_mm"), "drill": pad.get("drill_mm"),
-                          "rot": float(entry.get("rot", 0)),
-                          "oval": pad.get("shape") == "oval"})
+                          "rot": float(pad.get("rot", entry.get("rot", 0))),
+                          "oval": pad.get("shape") == "oval",
+                          "shape": pad.get("shape")})
     return {
         "board": {"w": float(board["width_mm"]), "h": float(board["height_mm"]),
                   "grid": board_grid_mm(board), "thickness": float(board.get("thickness_mm", 1.6)),
@@ -1915,7 +1926,8 @@ def _placement_payload(state):
         for pad in _pads:
             pads.append({"ref": ref, "net": pad["net"] or "", "x": pad["x"], "y": pad["y"],
                          "size": pad["size_mm"], "drill": pad.get("drill_mm"),
-                         "number": pad.get("number")})
+                         "number": pad.get("number"),
+                         "type": pad.get("type")})
     near = [[r["ref_a"], r["ref_b"], float(r["max_mm"])] for r in state.data["rules"]["custom_rules"]
             if r.get("kind") == "near" and r.get("ref_a") in placement and r.get("ref_b") in placement]
     length_groups = []

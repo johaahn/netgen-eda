@@ -71,12 +71,16 @@ def check_footprint_matches_component(comp, fp, where=""):
     pad_nums = [p.get("number") for p in pads]
     io_nums = [io.number for io in ios]
     if all(n is not None for n in pad_nums) and all(n is not None for n in io_nums):
-        # footprint et pins entièrement numérotés (cas KiCad) : bijection stricte
-        if len(pads) != len(ios) or sorted(map(str, pad_nums)) != sorted(map(str, io_nums)):
+        # footprint et pins entièrement numérotés (cas KiCad) : chaque pin a au
+        # moins un pad, chaque pad réfère à un pin (les numéros dupliqués sont
+        # légitimes : shields/thermiques), et pas moins de pads que de pins
+        io_set = {str(n) for n in io_nums}
+        pad_set = {str(n) for n in pad_nums}
+        if len(pads) < len(ios) or pad_set - io_set or io_set - pad_set:
             raise ValueError(
                 f"footprint de {comp.designator} ({where}) : {len(pads)} pad(s) "
-                f"numéros {sorted(map(str, pad_nums))} pour {len(ios)} pin(s) "
-                f"numéros {sorted(map(str, io_nums))} — pads et pins doivent matcher 1:1")
+                f"numéros {sorted(pad_set)} pour {len(ios)} pin(s) "
+                f"numéros {sorted(io_set)} — chaque pin doit avoir son pad")
     elif len(pads) == len(ios):
         # footprints sans numéros : les nets des pins doivent coller aux nets des pads
         def _norm_net(n):
