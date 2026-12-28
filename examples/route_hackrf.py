@@ -55,7 +55,9 @@ def main():
     # antipads auto au export gerber)
     wg = hs.apply_reference_min_widths(ng)
     ng.state.data["rules"]["allow_plane_passage"] = True
+    lg = hs.detect_and_apply_length_groups(ng)
     fine_nets = hs.apply_routing_methodology(ng)
+    print(f"groupes length-matching: {[g['name'] for g in lg]}", flush=True)
     print(f"fine-pitch nets en priorité: {len(fine_nets)}, groupes de largeur: {wg}", flush=True)
 
     # --- routage 100% pcbc (aucune piste amont) ---
