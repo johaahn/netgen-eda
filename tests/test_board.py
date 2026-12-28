@@ -2692,6 +2692,147 @@ class TestFabContentExhaustive(unittest.TestCase):
                                  "Edge.Cuts.gbr", "drill.drl"])
 
 
+class TestFabContentExhaustive2(unittest.TestCase):
+    """Compléments de couverture : carte 2L, composant bottom, pad rect,
+    pad exposé (mask=False), composant tourné, contour polygonal custom,
+    6L, NPTH de pad dans IPC-2581, déterminisme du package."""
+
+    def _fab(self, state):
+        from pcbc.board import fab_package
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        fab_package(state, d)
+        return {n: open(os.path.join(d, n), encoding="utf-8").read()
+                for n in os.listdir(d)}, d
+
+    def test_2l_full_content(self):
+        from pcbc.board import footprint
+        state = make_state(width_mm=30, height_mm=20, layers=2, mask_swell_mm=0.1)
+        fp = footprint(4, 2).pad("1", net="SIG", x=-2, size_mm=1.0) \
+                             .pad("2", net="GND", x=2, size_mm=1.0)
+        state.place("R1", 10, 10, footprint=fp)
+        state.route_net("SIG", segments=[{"from": [8, 10], "to": [15, 10], "layer": "top", "width_mm": 0.3}],
+                        vias=[{"x": 15, "y": 10, "drill_mm": 0.3, "pad_mm": 0.6}])
+        f, d = self._fab(state)
+        self.assertEqual(sorted(f), sorted([
+            "F.Cu.gbr", "B.Cu.gbr", "Edge.Cuts.gbr", "drill.drl",
+            "F.Paste.gbr", "B.Paste.gbr", "F.Mask.gbr", "B.Mask.gbr",
+            "F.SilkS.gbr", "B.SilkS.gbr", "pnp.csv", "board.xml",
+            "board.kicad_pcb", "board.step", "drawing.svg", "README.txt"]))
+        self.assertNotIn("In1.Cu.gbr", f)                       # pas de couche interne en 2L
+        self.assertIn("%TF.FileFunction,Copper,L1,Top*%", f["F.Cu.gbr"])
+        self.assertIn("%TF.FileFunction,Copper,L2,Bot*%", f["B.Cu.gbr"])
+        self.assertIn("X = 30.00 mm", f["drawing.svg"])
+        self.assertIn("Y = 20.00 mm", f["drawing.svg"])
+        self.assertIn('<Layer name="F.Cu"', f["board.xml"])
+        self.assertNotIn("In1.Cu", f["board.xml"])
+
+    def test_bottom_component(self):
+        from pcbc.board import footprint
+        state = make_state(width_mm=30, height_mm=20)
+        fp = footprint(3, 2).pad("1", net="SIG", x=-1, size_mm=0.8) \
+                             .pad("2", net="GND", x=1, size_mm=0.8)
+        state.place("U1", 15, 10, footprint=fp, layer="bottom")
+        f, _d = self._fab(state)
+        # pads du composant bottom : en B.Cu, PAS en F.Cu
+        self.assertIn("X14000000Y10000000D03*", f["B.Cu.gbr"])
+        self.assertNotIn("X14000000Y10000000D03*", f["F.Cu.gbr"])
+        # pâte et masque du côté bottom
+        self.assertIn("X14000000Y10000000D03*", f["B.Paste.gbr"])
+        self.assertNotIn("D03*", f["F.Paste.gbr"])
+        self.assertIn("C,1.000000", f["B.Mask.gbr"])            # 0.8 + 2*0.1
+        self.assertNotIn("D03*", f["F.Mask.gbr"])
+        # sérigraphie bottom (courtyard)
+        self.assertIn("X13500000Y9000000", f["B.SilkS.gbr"])
+        self.assertNotIn("X13500000Y9000000", f["F.SilkS.gbr"])
+        # pnp : side bottom
+        self.assertIn("U1;", f["pnp.csv"])
+        self.assertIn(";bottom;", f["pnp.csv"])
+        # STEP : boîtier sous la carte (z négatif présent)
+        step = f["board.step"]
+        self.assertIn("MANIFOLD_SOLID_BREP('U1'", step)
+        self.assertRegex(step, r"CARTESIAN_POINT\('',\([^)]*,-\d")
+
+    def test_rect_pad_and_mask_exposed(self):
+        from pcbc.board import footprint
+        state = make_state(width_mm=30, height_mm=20, mask_swell_mm=0.1, paste_shrink_pct=10.0)
+        fp = footprint(6, 3).pad("1", net="SIG", x=-2, shape="rect", w_mm=2.0, h_mm=1.0) \
+                             .pad("2", net="GND", x=2, size_mm=1.0, mask=False)
+        state.place("U1", 15, 10, footprint=fp)
+        f, _d = self._fab(state)
+        top = f["F.Cu.gbr"]
+        self.assertIn("R,2.000000X1.000000", top)               # aperture rect
+        self.assertIn("X13000000Y10000000D03*", top)
+        paste = f["F.Paste.gbr"]
+        self.assertIn("R,1.800000X0.900000", paste)             # rect 2.0x1.0 - 10%
+        mask = f["F.Mask.gbr"]
+        self.assertIn("C,2.200000", mask)                       # pad rect : w 2.0 + 2*0.1
+        self.assertIn("C,1.400000", mask)                       # pad exposé : 1.0 + 2*0.1 + 0.2
+        xml = f["board.xml"]
+        self.assertIn('<Rect width="2.0000" height="1.0000"/>', xml)
+
+    def test_rotated_component(self):
+        from pcbc.board import footprint
+        state = make_state(width_mm=30, height_mm=20)
+        fp = footprint(4, 2).pad("1", net="SIG", x=-2, size_mm=1.0) \
+                             .pad("2", net="GND", x=2, size_mm=1.0)
+        state.place("R1", 10, 10, rot=90, footprint=fp)
+        f, _d = self._fab(state)
+        # pad 1 (-2,0) tourné de 90° -> (10, 8) ; pad 2 -> (10, 12)
+        self.assertIn("X10000000Y8000000D03*", f["F.Cu.gbr"])
+        self.assertIn("X10000000Y12000000D03*", f["F.Cu.gbr"])
+        self.assertIn("10.000", f["pnp.csv"])
+        self.assertIn(";90;", f["pnp.csv"])
+
+    def test_custom_outline_6l_and_npth_pad_ipc(self):
+        from pcbc.board import footprint
+        state = make_state(width_mm=50, height_mm=50, layers=6)
+        state.set_outline([[0, 0], [50, 0], [50, 30], [30, 30], [30, 50], [0, 50]])
+        fp = footprint(5, 5).pad("1", x=0, y=0, size_mm=4.2, drill_mm=4.0, plated=False)
+        state.place("H1", 10, 40, footprint=fp)               # trou de fixation NPTH
+        state.route_net("SIG", segments=[
+            {"from": [5, 5], "to": [20, 5], "layer": "L1", "width_mm": 0.3},
+            {"from": [20, 5], "to": [25, 5], "layer": "L3", "width_mm": 0.25},
+        ], vias=[{"x": 20, "y": 5, "drill_mm": 0.3, "pad_mm": 0.6}])
+        f, d = self._fab(state)
+        from pcbc.board import gerber_files
+        names = [os.path.basename(p) for p in gerber_files(d)]
+        self.assertEqual(names, ["F.Cu.gbr", "In1.Cu.gbr", "In2.Cu.gbr", "In3.Cu.gbr",
+                                 "In4.Cu.gbr", "B.Cu.gbr", "Edge.Cuts.gbr", "drill.drl"])
+        self.assertIn("%TF.FileFunction,Copper,L3,Inner*%", f["In2.Cu.gbr"])  # L3 -> In2
+        self.assertIn("X20000000Y5000000D02*X25000000Y5000000D01*", f["In2.Cu.gbr"])
+        edge = f["Edge.Cuts.gbr"]
+        self.assertIn("X30000000Y30000000", edge)               # contour en L
+        drawing = f["drawing.svg"]
+        self.assertIn("X = 50.00 mm", drawing)                   # cotes = bbox du contour
+        self.assertIn("Y = 50.00 mm", drawing)
+        drl = f["drill.drl"]
+        plated_part, npth_part = drl.split(";TYPE=NON_PLATED")
+        self.assertIn("C0.300", plated_part)                    # via
+        self.assertIn("C4.000", npth_part)                      # pad plated=False -> NPTH
+        self.assertIn("X10.0000Y40.0000", npth_part)
+        xml = f["board.xml"]
+        self.assertIn('diameter_mm="4.0000" plated="No"', xml)  # NPTH de pad en IPC
+        self.assertIn('<Hole tool=', xml)
+        step = f["board.step"]
+        self.assertIn("MANIFOLD_SOLID_BREP('H1'", step)
+
+    def test_fab_package_deterministic(self):
+        from pcbc.board import fab_package
+        state = make_state(width_mm=30, height_mm=20)
+        state.route_net("SIG", segments=[{"from": [5, 5], "to": [20, 5], "layer": "top"}])
+        d1 = tempfile.mkdtemp()
+        d2 = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d1, ignore_errors=True))
+        self.addCleanup(lambda: __import__("shutil").rmtree(d2, ignore_errors=True))
+        fab_package(state, d1)
+        fab_package(state, d2)
+        self.assertEqual(sorted(os.listdir(d1)), sorted(os.listdir(d2)))
+        for n in os.listdir(d1):
+            self.assertEqual(open(os.path.join(d1, n), "rb").read(),
+                             open(os.path.join(d2, n), "rb").read(), n)
+
+
 class TestMaskSilkPasteOptions(unittest.TestCase):
     def _state(self):
         from pcbc.board import footprint
