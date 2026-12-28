@@ -251,6 +251,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
         via_grid.setdefault((int(px // CELL), int(py // CELL)), []).append((px, py, pr, pn))
     # segments of others nets (bbox) for the test of path
     from .drc import _seg_rect_dist as _srd
+    trace_w = float(rules.get("trace_width_mm", 0.2))
     seg_grid = {}
     for nm, e in state.data["routing"]["nets"].items():
         for sg in e.get("segments", []):
@@ -263,7 +264,6 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                     seg_grid.setdefault((gx, gy), []).append((x0, y0, x1b, y1b, nm))
 
     from .drc import _seg_rect_dist
-    trace_w = float(rules.get("trace_width_mm", 0.2))
 
     def _remember_via(x, y, net):
         # via posé pendant la passe : il bloque les escapes des autres nets suivants
