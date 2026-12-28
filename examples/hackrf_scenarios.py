@@ -66,6 +66,24 @@ def _min_pad_pitch(c):
     return best
 
 
+def apply_reference_min_widths(ng):
+    """(1) Largeur minimale par net = min des largeurs de la référence S1,
+    regroupées par valeur (groupes de largeur). Générique : lit les routes
+    de référence (DATA['routes']) sans hypothèse de noms."""
+    min_w = {}
+    for net, route in DATA["routes"].items():
+        ws = [s["width_mm"] for s in route.get("segments", []) if s.get("width_mm")]
+        if ws:
+            min_w[net] = min(ws)
+    groups = {}
+    for net, w in sorted(min_w.items()):
+        groups.setdefault(round(w, 6), []).append(net)
+        entry = ng.state.data["routing"]["nets"].setdefault(
+            net, {"segments": [], "vias": []})
+        entry["width_mm"] = w  # le routeur lit entry['width_mm'] (router_rust)
+    return {w: len(ns) for w, ns in sorted(groups.items())}
+
+
 def apply_routing_methodology(ng):
     """Applique la méthodologie de routage (docs/ROUTING_METHODOLOGY.md) de
     façon générique avant route_all : les nets des composants fine-pitch
@@ -192,6 +210,10 @@ def scenario_pcbc_route():
     """
     ng = build_project(os.path.join(HERE, "out", "hackrf_scenarios", "pcbc_route.json"))
     place_kicad(ng)
+    width_groups = apply_reference_min_widths(ng)
+    # (2) passage sur les plans autorisé si blocage (pénalité x10 dans l'A*,
+    # remplissage des plans à la fin avec antipads auto au export)
+    ng.state.data["rules"]["allow_plane_passage"] = True
     fine_nets = apply_routing_methodology(ng)
     t0 = time.perf_counter()
     res = ng.route_all(grid_mm=ROUTE_GRID, skip_plane_nets=True, strict=False,
@@ -205,7 +227,7 @@ def scenario_pcbc_route():
     return {
         "scenario": "pcbc_route",
         "components": len(DATA["components"]), "nets": len(ng.expected_nets),
-        "fine_pitch_nets": len(fine_nets),
+        "fine_pitch_nets": len(fine_nets), "width_groups": width_groups,
         "nets_routed": sum(1 for n in ng.expected_nets
                            if ng.state.data["routing"]["nets"].get(n, {}).get("segments")),
         "failed_nets": len(failed),
@@ -248,6 +270,8 @@ def scenario_pcbc_full():
                 "nets": len(ng.expected_nets), "place_seconds": round(dt_place, 1),
                 "placement_ok": False, "placement_source": placement_source,
                 "place_error": place_error}
+    apply_reference_min_widths(ng)
+    ng.state.data["rules"]["allow_plane_passage"] = True
     fine_nets = apply_routing_methodology(ng)
     t0 = time.perf_counter()
     res = ng.route_all(grid_mm=ROUTE_GRID, skip_plane_nets=True, strict=False,

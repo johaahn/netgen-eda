@@ -149,6 +149,8 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
         "width": board["width_mm"], "height": board["height_mm"],
         "grid": grid_mm, "clearance": clearance,
         "halo_block": bool(state.data.get("rules", {}).get("halo_block", True)),
+        "allow_plane_passage": bool(state.data.get("rules", {}).get("allow_plane_passage", False)),
+        "plane_mult": float(state.data.get("rules", {}).get("plane_mult", 10.0)),
         "own_w": float(own_w or 0.0),
         "boxes": boxes, "layer_boxes": layer_boxes, "segs": segs, "unblock_boxes": unblock_boxes,
         "comp_boxes": comp_boxes, "pad_layers": pad_layers,

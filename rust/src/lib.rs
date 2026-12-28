@@ -71,7 +71,10 @@ struct Payload {
     #[serde(default)] pad_layers: Vec<(f64, f64, f64, f64, f64, u32, u32)>, // pads (x,y,w,h,rot,nid,mask) : blocage OBB exact par cellule (like the DRC), SMD = its layer, PTH = all
     #[serde(default = "default_budget_ms")] time_budget_ms: f64, // TRUE deadline : checked in the boucle A*
     #[serde(default = "default_max_expansions")] max_expansions: usize, // cap dur of expansions
+    #[serde(default)] allow_plane_passage: bool, // cellules plan (base==2) passables en piste avec pénalité
+    #[serde(default = "default_plane_mult")] plane_mult: f64, // multiplicateur de coût sur couche plan
 }
+fn default_plane_mult() -> f64 { 10.0 }
 fn default_budget_ms() -> f64 { 2000.0 }
 fn default_max_expansions() -> usize { 200000 }
 fn default_nl() -> usize { 2 }
@@ -409,7 +412,8 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     let goal_l = p.goal_layer.unwrap_or(p.start_layer);
     macro_rules! blocked_at { ($l:expr, $x:expr, $y:expr) => {{
         let o = rd_own!(idx($x, $y, $l as usize));
-        o != 0 && o != p.net_id && !(o >= 1_000_000 && o - 1_000_000 == p.net_id)
+        (o != 0 && o != p.net_id && !(o >= 1_000_000 && o - 1_000_000 == p.net_id)
+         && !(o == 2 && p.allow_plane_passage))
     }} }
     let mut expansions = 0usize;
     let t0 = std::time::Instant::now(); // deadline réelle : time_budget_ms est un VRAI timeout
@@ -440,7 +444,8 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
 
                     let k2 = idx(jx, jy, cl as usize);
                     let pen_fx = if cells[k2].gen == gen { cells[k2].pen } else { 0 };
-                    let step_q = (cost * p.grid * (1.0 + pen_fx as f64 / PEN_SCALE) / q).round() as u32;
+                    let plane_fx = if p.allow_plane_passage && rd_own!(k2) == 2 { p.plane_mult } else { 1.0 };
+                    let step_q = (cost * p.grid * plane_fx * (1.0 + pen_fx as f64 / PEN_SCALE) / q).round() as u32;
                     let ng_q = g_cur + step_q;
                     let old = if cells[k2].gen == gen && cells[k2].g & G_VALID != 0 { cells[k2].g & G_MASK } else { u32::MAX };
                     if ng_q < old {

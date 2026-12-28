@@ -50,11 +50,19 @@ def main():
     n_planes = len(ng.state.data.get("planes", {}))
     print(f"placement amont: {n_comp} composants, {n_nets} nets, {n_planes} plans", flush=True)
 
+    # méthodologie : largeur min par groupe (depuis S1), nets fine-pitch
+    # d'abord, passage sur plans si blocage (plans remplis à la fin,
+    # antipads auto au export gerber)
+    wg = hs.apply_reference_min_widths(ng)
+    ng.state.data["rules"]["allow_plane_passage"] = True
+    fine_nets = hs.apply_routing_methodology(ng)
+    print(f"fine-pitch nets en priorité: {len(fine_nets)}, groupes de largeur: {wg}", flush=True)
+
     # --- routage 100% pcbc (aucune piste amont) ---
     t1 = time.perf_counter()
-    res = ng.route_all(grid_mm=hs.ROUTE_GRID, skip_plane_nets=True, strict=False,
-                       total_budget_ms=600_000, retry_max_total_ms=180_000,
-                       rescue_max_total_ms=180_000, time_budget_ms=5000)
+    res = ng.route_all(grid_mm=0.1, skip_plane_nets=True, strict=False,
+                       total_budget_ms=900_000, retry_max_total_ms=300_000,
+                       rescue_max_total_ms=300_000, time_budget_ms=15000)
     dt_route = time.perf_counter() - t1
     state = ng.state
     nets = state.data["routing"]["nets"]
