@@ -2,19 +2,35 @@ use pyo3::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BinaryHeap;
 
-// Buffers of search A* reused of a call to the other (thread_local) : no
-// allocation to the execution once the size max atteinte (on not done that reset
-// the plage used). The router is called from the thread principal Python.
-#[derive(Default)]
+// Cellule of recherche A* packée en AoS (20 o) : un seul tableau = un seul
+// cache miss par accès, au lieu de 8 tableaux parallèles (~44 o/cellule).
+// g est quantifié en unités de q mm (bit 31 = flag closed), pen en virgule
+// fixe x65536, came = indice plat du prédécesseur (u32::MAX = aucun).
+#[derive(Default, Clone, Copy)]
+struct Cell {
+    own: u32,  // 0 = libre, 1 = obstacle statique, 2 = plan, >=1M = pad (1M+nid), sinon net routé
+    pen: u32,  // pénalité de congestion, virgule fixe x65536
+    g: u32,    // bit31 = closed, bits 0..30 = g quantifié
+    came: u32, // indice plat du prédécesseur
+    gen: u32,  // validité : la cellule n'est lue que si gen == gen courante
+}
+const G_CLOSED: u32 = 0x8000_0000;
+const G_VALID: u32 = 0x4000_0000;
+const G_MASK: u32 = 0x3FFF_FFFF;
+const CAME_NONE: u32 = u32::MAX;
+const PEN_SCALE: f64 = 65536.0;
+
+// Tampons of recherche A* reused d'un call à l'autre : aucun allocation à
+// l'exécution une fois la taille max atteinte (on ne reset pas, on bump la
+// génération). Le routeur tourne sur le thread principal Python.
 struct Reuse {
-    owner: Vec<u32>, // 0 = libre, 1 = obstacle statique, >=2 = net routed (id)
-    pen: Vec<f64>,
-    gscore: Vec<f64>,
-    came: Vec<i64>,
-    heap: BinaryHeap<Node>,
-    s_own: Vec<u32>, s_pen: Vec<u32>, s_g: Vec<u32>, s_came: Vec<u32>, // buffers of generation BY tableau
+    cells: Vec<Cell>,
+    heap: BinaryHeap<std::cmp::Reverse<u64>>, // clé = (f_q << 32) | indice cellule
     gen: u32,
 }
+static REUSE: std::sync::Mutex<Reuse> = std::sync::Mutex::new(Reuse {
+    cells: Vec::new(), heap: BinaryHeap::new(), gen: 0,
+});
 // base statique (outline + cutouts) : COMPUTED ONCE, reused by all the
 // calls A* (the outline of board not change not during routing)
 static BASE: std::sync::Mutex<Option<(String, usize, Vec<u32>)>> = std::sync::Mutex::new(None);
@@ -25,12 +41,6 @@ static ROUTED: std::sync::Mutex<Option<(String, Vec<u32>)>> = std::sync::Mutex::
 // masque u64 des net_id < 64, big_cnt = pistes de net_id >= 64. Permet d'effacer
 // une piste (remove) sans rebuilder la grille : on decremente le corridor.
 static HALO: std::sync::Mutex<Option<(String, usize, usize, Vec<u16>, Vec<u64>, Vec<u16>)>> = std::sync::Mutex::new(None);
-
-static REUSE: std::sync::Mutex<Reuse> = std::sync::Mutex::new(Reuse {
-    owner: Vec::new(), pen: Vec::new(),
-    gscore: Vec::new(), came: Vec::new(), heap: BinaryHeap::new(),
-    s_own: Vec::new(), s_pen: Vec::new(), s_g: Vec::new(), s_came: Vec::new(), gen: 0,
-});
 
 #[derive(Deserialize, Clone)]
 struct Payload {
@@ -79,12 +89,6 @@ struct Seg { from: [f64; 2], to: [f64; 2], layer: String, width_mm: f64 }
 #[derive(Serialize)]
 struct Via { x: f64, y: f64, from_layer: String, to_layer: String }
 
-struct Node { f: f64, g: f64, x: i64, y: i64, l: u8 }
-impl PartialEq for Node { fn eq(&self, o: &Self) -> bool { self.f.to_bits() == o.f.to_bits() } }
-impl Eq for Node {}
-impl PartialOrd for Node { fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } }
-impl Ord for Node { fn cmp(&self, o: &Self) -> std::cmp::Ordering { o.f.to_bits().cmp(&self.f.to_bits()) } }
-
 #[pyfunction]
 fn astar_route(payload: &str) -> PyResult<String> {
     let p: Payload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
@@ -105,22 +109,21 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     // buffers plats for ALL the layers, REUSED between calls : no
     // allocation once the size max atteinte. The RESET not done no fill :
     // on bump the generation `gen`, and a case not is valide that if stamp[i]==gen.
-    let cells = (nx * ny) as usize * nl;
+    let ncells = (nx * ny) as usize * nl;
     let mut r = REUSE.lock().unwrap();
-    r.owner.resize(cells, 0);
-    r.pen.resize(cells, 0.0);
-    r.gscore.resize(cells, 0.0);
-    r.came.resize(cells, 0);
-    r.s_own.resize(cells, 0);
-    r.s_pen.resize(cells, 0);
-    r.s_g.resize(cells, 0);
-    r.s_came.resize(cells, 0);
+    r.cells.resize(ncells, Cell::default());
     r.gen = r.gen.wrapping_add(1);
     let gen = r.gen;
     r.heap.clear();
-    let Reuse { owner, pen, gscore, came, heap, s_own, s_pen, s_g, s_came, gen: _gen } = &mut *r;
-    macro_rules! rd { ($st:expr, $a:expr, $i:expr, $d:expr) => { if $st[$i] == gen { $a[$i] } else { $d } } }
-    macro_rules! wr { ($st:expr, $a:expr, $i:expr, $v:expr) => { $a[$i] = $v; $st[$i] = gen; } }
+    let Reuse { cells, heap, gen: _gen } = &mut *r;
+    // quantification : tout le A* tourne en entiers u32, q = grid/64 mm
+    let q = p.grid / 64.0;
+    let wq = p.heuristic_weight / q;
+    macro_rules! rd_pen_fx { ($i:expr) => { if cells[$i].gen == gen { cells[$i].pen } else { 0u32 } } }
+    // prefill : on invalide aussi g (bit G_VALID) pour que la cellule ne soit
+    // pas prise pour une cellule déjà visitée de l'appel courant
+    macro_rules! wr_pen_fx { ($i:expr, $v:expr) => { cells[$i].pen = $v; cells[$i].g = 0; cells[$i].gen = gen; } }
+    macro_rules! wr_own { ($i:expr, $v:expr) => { cells[$i].own = $v; cells[$i].g = 0; cells[$i].gen = gen; } }
     let idx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
     // base outline/cutouts : COMPUTED once for all (static BASE), key = cells
     let clr_cells = (p.clearance / p.grid).ceil().max(0.0) as i64;
@@ -129,8 +132,8 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     // and components (owner>=2, offset of 1_000_000). COMPUTED ONCE by board (uid).
     {
         let mut b = BASE.lock().unwrap();
-        if b.as_ref().map(|(u, c, _)| (u.as_str(), *c)) != Some((gkey.as_str(), cells)) {
-            let mut base = vec![0u32; cells];
+        if b.as_ref().map(|(u, c, _)| (u.as_str(), *c)) != Some((gkey.as_str(), ncells)) {
+            let mut base = vec![0u32; ncells];
             let bidx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
             let g = GRID.lock().unwrap();
             if let Some((uid, gnx, gny, gowner, _)) = g.as_ref().filter(|(u, gnx, gny, _, _)| *u == gkey && *gnx == nx as usize && *gny == ny as usize) {
@@ -156,28 +159,29 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
                 let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
                 for x in ix0..=ix1 { for y in iy0..=iy1 { base[bidx(x, y, l as usize)] = 2; } }  // 2 = plan : interdit aux pistes, traversable en via (anti-pad)
             }
-            *b = Some((gkey.clone(), cells, base));
+            *b = Some((gkey.clone(), ncells, base));
         }
     }
     let base_guard = BASE.lock().unwrap();
     let base: &Vec<u32> = &base_guard.as_ref().unwrap().2;
     let mut routed_guard = ROUTED.lock().unwrap();
     if routed_guard.as_ref().map(|(u, _)| u.as_str()) != Some(p.board_uid.as_str()) {
-        *routed_guard = Some((p.board_uid.clone(), vec![0u32; cells]));
+        *routed_guard = Some((p.board_uid.clone(), vec![0u32; ncells]));
     }
     let routed: &mut Vec<u32> = &mut routed_guard.as_mut().unwrap().1;
     // halo dynamique des pistes (refcount) : bloque si couvert par un AUTRE net
     let halo_guard = HALO.lock().unwrap();
-    let hzero: Vec<u16> = vec![0; cells];
-    let hzero64: Vec<u64> = vec![0; cells];
+    let hzero: Vec<u16> = vec![0; ncells];
+    let hzero64: Vec<u64> = vec![0; ncells];
     let (hcnt, hmask, hbig) = match halo_guard.as_ref() {
-        Some((k, hx, hy, c, m, b)) if k == &gkey && *hx * *hy * nl == cells => {
+        Some((k, hx, hy, c, m, b)) if k == &gkey && *hx * *hy * nl == ncells => {
             (c.as_slice(), m.as_slice(), b.as_slice())
         }
         _ => (hzero.as_slice(), hzero64.as_slice(), hzero.as_slice()),
     };
     macro_rules! rd_own { ($i:expr) => {{
-        if s_own[$i] == gen { owner[$i] }
+        let c = cells[$i];
+        if c.gen == gen { c.own }
         else if routed[$i] != 0 { routed[$i] }
         else if p.halo_block && p.net_id != 0 && hcnt[$i] > 0 {
             // passable seulement si the halo couvre UNIQUEMENT this net
@@ -200,7 +204,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
         let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
         let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 {
-            for l in 0..nl { wr!(s_own, owner, idx(x, y, l), 1); }
+            for l in 0..nl { wr_own!(idx(x, y, l), 1); }
         }}
     }
     // packages components : not bloquent THAT their propre layer (a component
@@ -213,7 +217,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
         let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
         let bl = (bl as usize).min(nl - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 {
-            wr!(s_own, owner, idx(x, y, bl), 1);
+            wr_own!(idx(x, y, bl), 1);
         }}
     }
     // pads of ALL nets : blocage RECTANGULAIRE par call (owner), avec le w/2 of the
@@ -231,7 +235,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
             for y in (ccy - ry).max(0)..=(ccy + ry).min(ny - 1) {
                 for l in 0..nl {
                     if mask & (1 << l) != 0 {
-                        wr!(s_own, owner, idx(x, y, l), 1_000_000 + nid);
+                        wr_own!(idx(x, y, l), 1_000_000 + nid);
                     }
                 }
             }
@@ -318,8 +322,8 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
                 let dx = x - ccx; let dy = y - ccy;
                 if dx * dx + dy * dy <= r_cells * r_cells {
                     let k = idx(x, y, l as usize);
-                    let p0 = rd!(s_pen, pen, k, 0.0);
-                    wr!(s_pen, pen, k, p0 + pen0);
+                    let p0 = rd_pen_fx!(k);
+                    wr_pen_fx!(k, p0.saturating_add((pen0 * PEN_SCALE).round() as u32));
                 }
             }}
         }
@@ -329,8 +333,8 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
         let (cx, cy) = (((hx / p.grid).round()).clamp(0.0, (nx - 1) as f64) as i64,
                         ((hy / p.grid).round()).clamp(0.0, (ny - 1) as f64) as i64);
         let k = idx(cx, cy, l as usize);
-        let p0 = rd!(s_pen, pen, k, 0.0);
-        wr!(s_pen, pen, k, p0 + c);
+        let p0 = rd_pen_fx!(k);
+        wr_pen_fx!(k, p0.saturating_add((c * PEN_SCALE).round() as u32));
     }
     let cell = |x: f64, y: f64| -> (i64, i64) {
         (((x / p.grid).round()).clamp(0.0, (nx - 1) as f64) as i64,
@@ -338,7 +342,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     };
     let (sx, sy) = cell(p.start.0, p.start.1);
     let (gx, gy) = cell(p.goal.0, p.goal.1);
-    for l in 0..nl { wr!(s_own, owner, idx(sx, sy, l), 0); wr!(s_own, owner, idx(gx, gy, l), 0); }
+    for l in 0..nl { wr_own!(idx(sx, sy, l), 0); wr_own!(idx(gx, gy, l), 0); }
     // components of net current : on unblocks their bbox (they are in the base)
     for &(x0, y0, x1, y1) in &p.unblock_boxes {
         // same marge that the boxes (clr_cells) : on undone the blocage complet,
@@ -354,7 +358,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
                 // d'autres nets) restent interdits, même dans la bbox du composant
                 let o = rd_own!(k);
                 if o != 0 && o != p.net_id && !(o >= 1_000_000 && o - 1_000_000 == p.net_id) { continue; }
-                wr!(s_own, owner, k, 0);
+                wr_own!(k, 0);
             }
         }}
     }
@@ -369,7 +373,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
                     let k = idx(x, y, pl as usize);
                     let o = rd_own!(k);
                     if o == 0 || o == p.net_id || (o >= 1_000_000 && o - 1_000_000 == p.net_id) {
-                        wr!(s_own, owner, k, 0);
+                        wr_own!(k, 0);
                     }
                 }
             }
@@ -377,56 +381,74 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     }
     let h = |x: i64, y: i64| ((gx - x) as f64 * p.grid).hypot((gy - y) as f64 * p.grid);
     let sidx = idx(sx, sy, p.start_layer as usize);
-    wr!(s_g, gscore, sidx, 0.0);
-    heap.push(Node { f: p.heuristic_weight * h(sx, sy), g: 0.0, x: sx, y: sy, l: p.start_layer });
-    // 8 directions : the diagonales (cost √2) avoid the escalier of a segment
-    // by cellule of grille ; a diagonal is interdit if a of deux cases
-    // orthogonales adjacentes is blocked (not of coupe of corner, clearance OK)
+    cells[sidx].g = G_VALID; cells[sidx].came = CAME_NONE; cells[sidx].gen = gen;
+    {
+        let f0 = (p.heuristic_weight * h(sx, sy) / q).round() as u32;
+        heap.push(std::cmp::Reverse(((f0 as u64) << 32) | sidx as u64));
+    }
+    // 8 directions : les diagonales (coût √2) évitent l'escalier d'un segment
+    // cellule par cellule ; une diagonale est interdite si l'une des deux
+    // cases orthogonales adjacentes est bloquée (pas de coupe de coin).
     let dirs: [(i64, i64, f64); 8] = [
         (1,0,1.0),(-1,0,1.0),(0,1,1.0),(0,-1,1.0),
         (1,1,std::f64::consts::SQRT_2),(-1,1,std::f64::consts::SQRT_2),
         (1,-1,std::f64::consts::SQRT_2),(-1,-1,std::f64::consts::SQRT_2),
     ];
+    let goal_l = p.goal_layer.unwrap_or(p.start_layer);
+    macro_rules! blocked_at { ($l:expr, $x:expr, $y:expr) => {{
+        let o = rd_own!(idx($x, $y, $l as usize));
+        o != 0 && o != p.net_id && !(o >= 1_000_000 && o - 1_000_000 == p.net_id)
+    }} }
     let mut expansions = 0usize;
-    let t0 = std::time::Instant::now(); // deadline real : time_budget_ms is a TRUE timeout
+    let t0 = std::time::Instant::now(); // deadline réelle : time_budget_ms est un VRAI timeout
     let goal_node = loop {
         match heap.pop() {
             None => return Err("nopath"),
-            Some(n) => {
-                if (n.x, n.y) == (gx, gy) && n.l == p.goal_layer.unwrap_or(p.start_layer) { break (n.x, n.y, n.l); }
-                let key = idx(n.x, n.y, n.l as usize);
-                if n.g > rd!(s_g, gscore, key, f64::INFINITY) { continue; }
+            Some(std::cmp::Reverse(key)) => {
+                let ci = (key & 0xFFFF_FFFF) as usize;
+                let cx = (ci / nl) as i64 / ny;
+                let cy = (ci / nl) as i64 % ny;
+                let cl = (ci % nl) as u8;
+                if cx == gx && cy == gy && cl == goal_l { break (cx, cy, cl); }
+                let cc = cells[ci];
+                if cc.gen != gen { continue; }
+                if cc.g & G_CLOSED != 0 { continue; }
+                cells[ci].g = cc.g | G_CLOSED;
+                let g_cur = cc.g & G_MASK;
                 expansions += 1;
                 if expansions >= p.max_expansions { return Err("timeout"); }
                 if expansions % 64 == 0
                     && t0.elapsed().as_secs_f64() * 1000.0 > p.time_budget_ms { return Err("timeout"); }
+                let key_cur = ci as u32;
                 for &(dx, dy, cost) in &dirs {
-                    let (jx, jy) = (n.x + dx, n.y + dy);
+                    let (jx, jy) = (cx + dx, cy + dy);
                     if jx < 0 || jy < 0 || jx >= nx || jy >= ny { continue; }
-                    let blocked = |x: i64, y: i64| {
-                        let o = rd_own!(idx(x, y, n.l as usize));
-                        o != 0 && o != p.net_id && !(o >= 1_000_000 && o - 1_000_000 == p.net_id)
-                    };
-                    if blocked(jx, jy) { continue; } // case pleine of a other net (pad of a other net inclus)
-                    if dx != 0 && dy != 0 && (blocked(n.x + dx, n.y) || blocked(n.x, n.y + dy)) { continue; } // not of coupe of corner
+                    if blocked_at!(cl, jx, jy) { continue; } // case pleine d'un autre net (pad d'un autre net inclus)
+                    if dx != 0 && dy != 0 && (blocked_at!(cl, cx + dx, cy) || blocked_at!(cl, cx, cy + dy)) { continue; } // pas de coupe de coin
 
-                    let k2 = idx(jx, jy, n.l as usize);
-                    let ng = n.g + cost * p.grid * (1.0 + rd!(s_pen, pen, k2, 0.0));
-                    if ng < rd!(s_g, gscore, k2, f64::INFINITY) {
-                        wr!(s_g, gscore, k2, ng);
-                        wr!(s_came, came, k2, key as i64);
-                        heap.push(Node { f: ng + p.heuristic_weight * h(jx, jy), g: ng, x: jx, y: jy, l: n.l });
+                    let k2 = idx(jx, jy, cl as usize);
+                    let pen_fx = if cells[k2].gen == gen { cells[k2].pen } else { 0 };
+                    let step_q = (cost * p.grid * (1.0 + pen_fx as f64 / PEN_SCALE) / q).round() as u32;
+                    let ng_q = g_cur + step_q;
+                    let old = if cells[k2].gen == gen && cells[k2].g & G_VALID != 0 { cells[k2].g & G_MASK } else { u32::MAX };
+                    if ng_q < old {
+                        let keep = if cells[k2].gen == gen { cells[k2].g & G_CLOSED } else { 0 };
+                        cells[k2].g = keep | G_VALID | ng_q;
+                        cells[k2].came = key_cur;
+                        cells[k2].gen = gen;
+                        let f_q = ng_q + (h(jx, jy) * wq).round() as u32;
+                        heap.push(std::cmp::Reverse(((f_q as u64) << 32) | k2 as u64));
                     }
                 }
                 if p.allow_via {
                     for ol in 0..nl as u8 {
-                        if ol == n.l { continue; }
+                        if ol == cl { continue; }
                         // le pad du via existe sur TOUTES les couches qu'il traverse :
                         // il faut qu'il soit libre sur chacune, pas seulement sur la cible
-                        let (la, lb) = if n.l < ol { (n.l, ol) } else { (ol, n.l) };
+                        let (la, lb) = if cl < ol { (cl, ol) } else { (ol, cl) };
                         let mut via_ok = true;
-                        for cl in la..=lb {
-                            let ov = rd_own!(idx(n.x, n.y, cl as usize));
+                        for cll in la..=lb {
+                            let ov = rd_own!(idx(cx, cy, cll as usize));
                             if ov == 2 { continue; } // plan d'un autre net : traversable en via (anti-pad)
                             if ov != 0 && ov != p.net_id && !(ov >= 1_000_000 && ov - 1_000_000 == p.net_id) {
                                 via_ok = false;
@@ -434,25 +456,35 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
                             }
                         }
                         if !via_ok { continue; }
-                        let span = (ol as i64 - n.l as i64).abs() as f64;
-                        let ng = n.g + p.via_cost * span;
-                        let k2 = idx(n.x, n.y, ol as usize);
-                        if ng < rd!(s_g, gscore, k2, f64::INFINITY) {
-                            wr!(s_g, gscore, k2, ng);
-                            wr!(s_came, came, k2, key as i64);
-                            heap.push(Node { f: ng + p.heuristic_weight * h(n.x, n.y), g: ng, x: n.x, y: n.y, l: ol });
+                        let span = (ol as i64 - cl as i64).abs() as f64;
+                        let ng_q = g_cur + (p.via_cost * span / q).round() as u32;
+                        let k2 = idx(cx, cy, ol as usize);
+                        let old = if cells[k2].gen == gen && cells[k2].g & G_VALID != 0 { cells[k2].g & G_MASK } else { u32::MAX };
+                        if ng_q < old {
+                            let keep = if cells[k2].gen == gen { cells[k2].g & G_CLOSED } else { 0 };
+                            cells[k2].g = keep | G_VALID | ng_q;
+                            cells[k2].came = key_cur;
+                            cells[k2].gen = gen;
+                            let f_q = ng_q + (h(cx, cy) * wq).round() as u32;
+                            heap.push(std::cmp::Reverse(((f_q as u64) << 32) | k2 as u64));
                         }
                     }
                 }
             }
         }
     };
-    // reconstruction (came aplati : on remonte the indices of cellules, valides
-    // seulement if stamp == gen)
-    let decode = |c: i64| { let l = (c as usize % nl) as u8; let cell = c as usize / nl; ((cell as i64 / ny), (cell as i64 % ny), l) };
+    // reconstruction (came aplati : on remonte les indices de cellules, valides
+    // seulement si gen == gen courante)
+    let decode = |c: usize| { let l = (c % nl) as u8; let cell = c / nl; ((cell as i64 / ny), (cell as i64 % ny), l) };
     let mut path: Vec<(i64, i64, u8)> = vec![goal_node];
-    let mut cur = idx(goal_node.0, goal_node.1, goal_node.2 as usize) as i64;
-    while rd!(s_came, came, cur as usize, -1) >= 0 { let prev = rd!(s_came, came, cur as usize, -1); path.push(decode(prev)); cur = prev; }
+    let mut cur = idx(goal_node.0, goal_node.1, goal_node.2 as usize);
+    loop {
+        let c = cells[cur];
+        if c.gen != gen || c.g & G_VALID == 0 || c.came == CAME_NONE { break; }
+        let prev = c.came as usize;
+        path.push(decode(prev));
+        cur = prev;
+    }
     path.reverse();
     let mut segments = Vec::new();
     let mut vias = Vec::new();
