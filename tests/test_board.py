@@ -2683,10 +2683,10 @@ class TestFabContentExhaustive(unittest.TestCase):
         kpcb = f["board.kicad_pcb"]
         for name in ("F.Cu", "In1.Cu", "In2.Cu", "B.Cu"):
             self.assertIn(f'"{name}"', kpcb)                # stackup complet
-        self.assertIn('(segment (start 8.0000 10.0000) (end 20.0000 10.0000) (width 0.3000) (layer "F.Cu")', kpcb)  # piste L1
-        self.assertIn('(segment (start 20.0000 10.0000) (end 28.0000 10.0000) (width 0.2500) (layer "In1.Cu")', kpcb)  # piste L2
-        self.assertIn("(via (at 20.0000 10.0000)", kpcb)     # via
-        self.assertIn('(pad "2" thru_hole circle (at 2.0000 0.0000) (size 1.6000 1.6000) (drill 1.0000)', kpcb)  # pad THT
+        self.assertIn('(segment (start 8.000000 10.000000) (end 20.000000 10.000000) (width 0.300000) (layer "F.Cu")', kpcb)  # piste L1
+        self.assertIn('(segment (start 20.000000 10.000000) (end 28.000000 10.000000) (width 0.250000) (layer "In1.Cu")', kpcb)  # piste L2
+        self.assertIn("(via (at 20.000000 10.000000)", kpcb)     # via
+        self.assertIn('(pad "2" thru_hole circle (at 2.000000 0.000000) (size 1.600000 1.600000) (drill 1.000000)', kpcb)  # pad THT
         names = [os.path.basename(p) for p in gerber_files(d)]
         self.assertEqual(names, ["F.Cu.gbr", "In1.Cu.gbr", "In2.Cu.gbr", "B.Cu.gbr",
                                  "Edge.Cuts.gbr", "drill.drl"])
@@ -2862,7 +2862,7 @@ class TestFabContentExhaustive3(unittest.TestCase):
         self.assertIn("%LPC*%", in1)                            # antipad via borgne (clear)
         self.assertIn("D03*", in1)                               # flash antipad
         kpcb = f["board.kicad_pcb"]
-        self.assertIn('(via (at 20.0000 10.0000) (size 0.4000) (drill 0.2000) (layers "F.Cu" "In1.Cu")', kpcb)  # via borgne L1->L2
+        self.assertIn('(via (at 20.000000 10.000000) (size 0.400000) (drill 0.200000) (layers "F.Cu" "In1.Cu")', kpcb)  # via borgne L1->L2
         self.assertIn('(zone (net 1) (net_name "GND") (layer "In1.Cu")', kpcb)  # plan en zone
         drl = f["drill.drl"]
         self.assertIn("T01C0.200", drl)                          # via borgne listée PLATED

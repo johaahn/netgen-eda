@@ -59,7 +59,7 @@ def _plane_draws(state, apertures, layer):
         body.append("G37*")
         if plane.get("antipads"):
             body.append("%LPC*%")
-            for ap in plane["antipads"]:
+            for ap in sorted(plane["antipads"], key=lambda a: (a["x"], a["y"])):
                 num = _aperture_number(apertures, "C", 2.0 * float(ap["r"]))
                 body.append(f"D{num}*")
                 body.append(f"X{_coord(ap['x'])}Y{_coord(ap['y'])}D03*")

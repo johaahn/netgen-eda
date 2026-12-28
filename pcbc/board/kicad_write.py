@@ -108,14 +108,25 @@ def write_kicad_sym(symbols, path):
     return content
 
 
+def _uuid(tag):
+    """UUID déterministe dérivé d'une chaîne (déterminisme des exports)."""
+    import hashlib
+    u = hashlib.md5(tag.encode()).hexdigest()
+    return f"{u[0:8]}-{u[8:12]}-{u[12:16]}-{u[16:20]}-{u[20:32]}"
+
+
 def footprint_to_kicad_mod(fp, name):
     """A Footprint (builder §21) -> text .kicad_mod (KiCad 8)."""
     w, h = fp.w_mm, fp.h_mm
     m = 0.25  # marge courtyard
+    tht = any("drill_mm" in p for p in fp.pads)
+    attr = "through_hole" if tht else "smd"
     lines = [
         f'(footprint {_q(name)}',
         f'  (version {_MOD_VERSION})',
         '  (generator "pcbc")',
+        '  (layer "F.Cu")',
+        f'  (uuid {_uuid("pcbc-fp:" + name)})',
         f'  (attr smd)',
         f'  (fp_text reference "REF**" (at 0 {-h / 2 - 1.5:.2f}) (layer "F.SilkS") '
         '(effects (font (size 1 1) (thickness 0.15))))',
@@ -125,15 +136,14 @@ def footprint_to_kicad_mod(fp, name):
         '(stroke (width 0.05) (type solid)) (fill none) (layer "F.CrtYd"))',
     ]
     tht = any("drill_mm" in p for p in fp.pads)
-    if tht:
-        lines[3] = '  (attr through_hole)'
     for pad in fp.pads:
         at = f'(at {pad["x"]:.3f} {pad["y"]:.3f})'
         drill = f' (drill {pad["drill_mm"]:.3f})' if "drill_mm" in pad else ""
+        puid = _uuid(f"pcbc-pad:{name}:{pad['number']}")
         if pad.get("shape") == "rect":
             lines.append(
                 f'  (pad {_q(pad["number"])} smd rect {at} (size {pad["w_mm"]:.3f} {pad["h_mm"]:.3f})'
-                ' (layers "F.Cu" "F.Paste" "F.Mask"))'
+                f' (layers "F.Cu" "F.Paste" "F.Mask") (uuid {puid}))'
             )
         else:
             d = pad["size_mm"]
@@ -141,7 +151,7 @@ def footprint_to_kicad_mod(fp, name):
             layers = '"F.Cu" "B.Cu" "F.Mask" "B.Mask"' if drill else '"F.Cu" "F.Paste" "F.Mask"'
             lines.append(
                 f'  (pad {_q(pad["number"])} {kind} circle {at} (size {d:.3f} {d:.3f}){drill}'
-                f' (layers {layers}))'
+                f' (layers {layers}) (uuid {puid}))'
             )
     lines.append(")")
     return "\n".join(lines) + "\n"

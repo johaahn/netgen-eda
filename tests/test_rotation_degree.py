@@ -141,9 +141,9 @@ class TestKicadExportDegreeRotation(unittest.TestCase):
         state.set_board(40, 20, layers=2, grid_mm=0.05)
         state.place("R1", 10, 10, rot=90, footprint=_fp_rect())
         content = write_kicad_pcb(state, None)
-        self.assertIn("(at 10.0000 10.0000 90)", content)
+        self.assertIn("(at 10.000000 10.000000 90)", content)
         # pad 1 offset d'origine (-0.5, 0) — PAS pivoté (-0, -0.5)
-        self.assertIn("(pad \"1\" smd rect (at -0.5000 0.0000)", content)
+        self.assertIn("(pad \"1\" smd rect (at -0.500000 0.000000)", content)
         # re-parse : la position absolue du pad = centre + R(90)·offset
         import re
         m = re.search(r'\(pad "1" smd rect \(at ([-\d.]+) ([-\d.]+)\)', content)
