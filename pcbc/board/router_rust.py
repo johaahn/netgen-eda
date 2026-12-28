@@ -148,6 +148,8 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
         "grid_key": f'{uid}:{state.data.get("_grid_ver", 0)}',
         "width": board["width_mm"], "height": board["height_mm"],
         "grid": grid_mm, "clearance": clearance,
+        "halo_block": bool(state.data.get("rules", {}).get("halo_block", True)),
+        "own_w": float(own_w or 0.0),
         "boxes": boxes, "layer_boxes": layer_boxes, "segs": segs, "unblock_boxes": unblock_boxes,
         "comp_boxes": comp_boxes, "pad_layers": pad_layers,
         "vias": vias,
@@ -211,9 +213,10 @@ def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None,
     return data
 
 
-def rust_route_all(state, jobs, grid_mm=0.1, progress_cb=None):
+def rust_route_all(state, jobs, grid_mm=0.1, progress_cb=None, total_budget_ms=None):
     """Route a list of nets IN A SEULE passe Rust. `jobs` = [(name, net_id, [(sx,sy,gx,gy,layer_idx), ...])].
-    Returns [{name, ok, segments, vias, expansions, ms}]. `progress_cb(done, total, name)` called ~1/s."""
+    Returns [{name, ok, segments, vias, expansions, ms}]. `progress_cb(done, total, name)` called ~1/s.
+    `total_budget_ms` : budget total of la batch ; the nets restants au-delà are marked en échec."""
     if not HAS_RUST:
         return None
     payload, L, nl = build_base_payload(state, net=None, grid_mm=grid_mm, own_w=0.0)
@@ -233,6 +236,8 @@ def rust_route_all(state, jobs, grid_mm=0.1, progress_cb=None):
                              "width_mm") or _cr(state, name)["trace_width_mm"]),
                          "pairs": [[sx, sy, gx, gy, L(l) if isinstance(l, str) else l] for (sx, sy, gx, gy, l) in pairs]}
                         for (name, nid, pairs) in jobs]
+    if total_budget_ms:
+        payload["budget_ms"] = float(total_budget_ms)
     cb = progress_cb if progress_cb is not None else (lambda *a: None)
     out = pcbc_rust.route_all(json.dumps(payload), cb)
     return json.loads(out)

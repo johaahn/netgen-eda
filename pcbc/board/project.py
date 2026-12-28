@@ -15,6 +15,7 @@ Usage in the script of design (same file, contexte current) :
     b.gerber("gerber/")       # Gerber (refused if DRC no clean)
 """
 
+import math
 import os
 from .geometry import board_grid_mm
 
@@ -335,8 +336,16 @@ class BoardProject:
         # Pads are snapped at ceil to the pose (state.place) : they fall
         # always on the grid, same if the footprint not in is not a multiple.
         cb = progress_cb if progress_cb is not None else PLACEMENT_PROGRESS_CB
-        return _ap(self.state, self.schematic, footprints=fps or None,
-                   init_positions=init_positions, progress_cb=cb, **kw)
+        placed = _ap(self.state, self.schematic, footprints=fps or None,
+                     init_positions=init_positions, progress_cb=cb, **kw)
+        # DRC of placement bloquant en sortie of placement : not of routing possible
+        # on a placement invalide (outline, cutout, overlap, grille pads...).
+        bad = self.check_placement()
+        if bad:
+            raise ValueError(
+                f"auto_place: {len(bad)} erreur(s) DRC de placement — placement invalide "
+                f"(voir ci-dessus) ; corriger footprints/contraintes/preplace.")
+        return placed
 
     def route(self, net, grid_mm=None, max_attempts=50, time_budget_ms=2000):
         """Route a net (A* + vias), logged. `time_budget_ms` : budget by
@@ -345,7 +354,7 @@ class BoardProject:
                            time_budget_ms=time_budget_ms)  # grid_mm=None -> board.grid_mm
 
     def escape_fanout(self, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
-                      via_in_pad=False, nets=None):
+                      via_in_pad=False, nets=None, refs=None):
         """Stage of escape to run BEFORE `route_all()` : for each pad of
         component fine-pitch, pose a via at point libre the more close out
         of footprints (direction radiale) and route pad -> via in direct.
@@ -356,11 +365,11 @@ class BoardProject:
         from .router import escape_fanout_pass
         return escape_fanout_pass(self.state, grid_mm=grid_mm,
                                   fine_pitch_mm=fine_pitch_mm, max_dist_mm=max_dist_mm,
-                                  via_in_pad=via_in_pad, nets=nets)
+                                  via_in_pad=via_in_pad, nets=nets, refs=refs)
 
     PLACEMENT_RULES = ("board_outline", "cutout_clearance", "component_clearance",
                        "keep_out", "npth_clearance", "max_component_distance",
-                       "pad_grid_alignment")  # NO-GO : not of routing if a pad is off grid
+                       "pad_grid_alignment", "net_clearance")  # NO-GO : not of routing if a pad is off grid or pad-to-pad < clearance
 
     def check_placement(self):
         """Passe DRC of placement only (outline, cutouts, overlaps,
@@ -375,35 +384,207 @@ class BoardProject:
 
     def _stitch_plane_pads(self):
         """Via of stitching : each pad of a net servi by a plan and located on a
-        other layer receives a via crossing to its position -> the DRC the connecte at plan."""
+        other layer receives a via crossing -> the DRC the connecte at plan. The via
+        is posed AT the pad if the pad is in the region of the plan, otherwise at the
+        point of the region the more close of the pad (plans découpés en zones :
+        a via on a pad hors zone traverserait the cuivre of a autre net) ; the routing
+        of the net then connects pad -> via."""
         from .drc import _pad_positions, layer_index, layer_order, ipc_rules
+        from .geometry import inside_board
+        from .planes import plane_contains
         state = self.state
         order = layer_order(state)
         rules = board_rules(state.data["board"])
+        board = state.data["board"]
+        g = float(board.get("grid_mm") or 0.05)
         for pname, plane in state.data.get("planes", {}).items():
             if plane.get("layer") not in order:
                 continue
             pli = layer_index(state, plane["layer"])
             net = plane["net"]
+            vm = float(rules.get("via_pad_mm", 0.5)) / 2 + float(rules.get("clearance_mm", 0.2)) + 0.1
+            _clr = float(rules.get("clearance_mm", 0.2))
+
+            def _seg_pt_dist(x1, y1, x2, y2, px, py):
+                dx, dy = x2 - x1, y2 - y1
+                L2 = dx * dx + dy * dy
+                t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / L2))
+                return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
+
+            def _seg_free_of_others(px, py, vx, vy):
+                # le dogbone pad->via ne doit croiser aucun via/segment d'un autre net
+                steps = max(1, int(math.hypot(vx - px, vy - py) / (g / 2)))
+                for i in range(steps + 1):
+                    t = i / steps
+                    x, y = px + t * (vx - px), py + t * (vy - py)
+                    for nname, nentry in state.data["routing"]["nets"].items():
+                        if nname == net:
+                            continue
+                        for v in nentry.get("vias", []):
+                            if math.hypot(v["x"] - x, v["y"] - y) < float(v.get("pad_mm", 0.6)) / 2 + _clr + vm:
+                                return False
+                        for s in nentry.get("segments", []):
+                            if _seg_pt_dist(s["from"][0], s["from"][1], s["to"][0], s["to"][1], x, y) \
+                                    < float(s.get("width_mm", 0.2)) / 2 + _clr + vm:
+                                return False
+                return True
+
+            # pads de tous les composants (hash spatial 4 mm) : un dogbone ne doit
+            # pas passer à moins de pad/2 + clearance + via sur un pad étranger
+            _PAD_CELL = 4.0
+            _pad_hash = {}
+            for _ref, _entry in state.data["placement"].items():
+                for _p in _pad_positions(_ref, _entry):
+                    if _p.get("net") == net:
+                        continue
+                    _pad_hash.setdefault((int(_p["x"] // _PAD_CELL), int(_p["y"] // _PAD_CELL)), []) \
+                        .append((_p["x"], _p["y"], _p.get("size_mm", 1.0) / 2))
+
+            def _seg_free_of_pads(px, py, vx, vy):
+                steps = max(1, int(math.hypot(vx - px, vy - py) / (g / 2)))
+                for i in range(steps + 1):
+                    t = i / steps
+                    x, y = px + t * (vx - px), py + t * (vy - py)
+                    cx, cy = int(x // _PAD_CELL), int(y // _PAD_CELL)
+                    for gx in (cx - 1, cx, cx + 1):
+                        for gy in (cy - 1, cy, cy + 1):
+                            for (qx, qy, qr) in _pad_hash.get((gx, gy), ()):
+                                if math.hypot(qx - x, qy - y) < qr + _clr + vm:
+                                    return False
+                return True
+
+            def _seg_inside_board(px, py, vx, vy):
+                # le dogbone pad->via doit rester dans le board (outline + cutouts)
+                # avec la marge DRC, sinon cutout_clearance/board_outline
+                margin = _clr + vm + 0.1
+                steps = max(1, int(math.hypot(vx - px, vy - py) / (g / 2)))
+                for i in range(steps + 1):
+                    t = i / steps
+                    if not inside_board(state, px + t * (vx - px), py + t * (vy - py), margin=margin):
+                        return False
+                return True
+
+            def _via_point_in_plane(px, py):
+                """Point of the région of the plan the more close of (px, py), on the
+                grid, in the board AND out of all the footprints (the via is never
+                on a pad row : it would block the escape of the signaux voisins) ;
+                the pad lui-same only if no alternative."""
+                from .drc import _bbox
+                boxes = [_bbox(e) for e in state.data["placement"].values()]
+
+                def _free_of_others(x, y):
+                    # pas de via/segment d'un AUTRE net à moins de via_pad/2 + clr (+ w/2)
+                    for nname, nentry in state.data["routing"]["nets"].items():
+                        if nname == net:
+                            continue
+                        for v in nentry.get("vias", []):
+                            if math.hypot(v["x"] - x, v["y"] - y) < float(v.get("pad_mm", 0.6)) / 2 + _clr + vm:
+                                return False
+                        for s in nentry.get("segments", []):
+                            if _seg_pt_dist(s["from"][0], s["from"][1], s["to"][0], s["to"][1], x, y) \
+                                    < float(s.get("width_mm", 0.2)) / 2 + _clr + vm:
+                                return False
+                    return True
+
+                def _free_of_boxes(x, y):
+                    return all(not (b[0] - vm <= x <= b[2] + vm and b[1] - vm <= y <= b[3] + vm)
+                               for b in boxes)
+
+                if plane_contains(plane, board, px, py) and inside_board(state, px, py, margin=0.3) \
+                        and _free_of_others(px, py):
+                    return px, py, None  # via sur le pad si le pad est dans son plan
+                # recherche grossière puis fine : balayage radial par pas de 2 mm
+                # (plane_contains sur polygone est O(npts), fait UNE fois par anneau
+                # grossier, pas à chaque cellule de la grille fine)
+                r_max = min(60.0, max(float(board["width_mm"]), float(board["height_mm"])))
+                coarse = []
+                r = 2.0
+                while r <= r_max and not coarse:
+                    for k in range(32):
+                        a = 2 * math.pi * k / 32
+                        x = round((px + r * math.cos(a)) / g) * g
+                        y = round((py + r * math.sin(a)) / g) * g
+                        if plane_contains(plane, board, x, y) and inside_board(state, x, y, margin=0.3):
+                            coarse.append((math.hypot(x - px, y - py), x, y))
+                    r += 2.0
+                # affinement fin autour du premier anneau grossier touché, en
+                # préférant le candidat dont le dogbone droit évite les pads étrangers
+                cands = []
+                if coarse:
+                    r0 = min(c[0] for c in coarse)
+                    r = max(g, r0 - 2.0)
+                    while r <= r0 + 2.0:
+                        for k in range(32):
+                            a = 2 * math.pi * k / 32
+                            x = round((px + r * math.cos(a)) / g) * g
+                            y = round((py + r * math.sin(a)) / g) * g
+                            if plane_contains(plane, board, x, y) and inside_board(state, x, y, margin=0.3):
+                                cands.append((math.hypot(x - px, y - py), x, y))
+                        r += g
+                cands.sort()
+                best = None
+                for d, x, y in cands[:64]:
+                    if _free_of_others(x, y) and _seg_free_of_pads(px, py, x, y):
+                        best = (d, x, y)
+                        break
+                if best is None and cands:
+                    # 2e essai relaxé : le plus proche, même s'il frôle (un via de
+                    # stitch un peu proche vaut mieux qu'un pad non connecté)
+                    best = cands[0]
+                if best is None:
+                    return px, py, None  # repli : le pad lui-même
+                vx, vy = best[1], best[2]
+                # dogbone droit d'abord (les rails couvrent leur zone : le dogbone
+                # est court) ; A* seulement si le droit n'est pas possible, et
+                # seulement si le chemin reste court (un long dogbone A* serait
+                # une piste qui traverse toute la carte et croise les signaux)
+                if math.hypot(vx - px, vy - py) <= 40.0 and _seg_inside_board(px, py, vx, vy) \
+                        and _seg_free_of_others(px, py, vx, vy) and _seg_free_of_pads(px, py, vx, vy):
+                    return vx, vy, [{"from": [px, py], "to": [vx, vy], "layer": "top"}]
+                path = None
+                try:
+                    from .router import astar_route, RouteTimeout
+                    path = astar_route(state, (px, py), (vx, vy), net=net, layer="top",
+                                       goal_layer="top", grid_mm=g, allow_via=False,
+                                       max_expansions=60000, time_budget_ms=250)
+                except RouteTimeout:
+                    path = None
+                if path and path.get("segments"):
+                    plen = sum(math.hypot(s["to"][0] - s["from"][0], s["to"][1] - s["from"][1])
+                               for s in path["segments"])
+                    if plen <= 40.0:
+                        return vx, vy, path["segments"]
+                # dernier recours : segment droit quand même (connectivité d'abord ;
+                # un dogbone qui frôle un autre via vaut mieux qu'un pad non connecté)
+                return vx, vy, [{"from": [px, py], "to": [vx, vy], "layer": "top"}]
+
             for ref, entry in state.data["placement"].items():
                 for pad in _pad_positions(ref, entry):
                     if pad["net"] != net:
                         continue
                     if layer_index(state, pad["layer"]) == pli:
                         continue  # pad already on the layer of plan
+                    vx, vy, dogbone = _via_point_in_plane(float(pad["x"]), float(pad["y"]))
                     entry_r = state.data["routing"]["nets"].setdefault(
                         net, {"segments": [], "vias": []})
-                    if any(abs(v["x"] - pad["x"]) < 1e-9 and abs(v["y"] - pad["y"]) < 1e-9
-                           for v in entry_r["vias"]):
-                        continue
-                    state.add_via(net, {"x": pad["x"], "y": pad["y"], "type": "through",
-                                        "drill_mm": rules["via_drill_mm"],
-                                        "pad_mm": rules["via_pad_mm"]})
+                    _via_exists = any(abs(v["x"] - vx) < 1e-9 and abs(v["y"] - vy) < 1e-9
+                                      for v in entry_r["vias"])
+                    if not _via_exists:
+                        state.add_via(net, {"x": vx, "y": vy, "type": "through",
+                                            "drill_mm": rules["via_drill_mm"],
+                                            "pad_mm": rules["via_pad_mm"]})
+                    # pad hors of the région of the plan : short piste directe pad -> via
+                    # (on not route not the whole rail net : the via alone connecte at plan)
+                    if dogbone:
+                        for seg in dogbone:
+                            seg = dict(seg)
+                            seg.setdefault("layer", pad["layer"])
+                            state.add_segment(net, seg)
 
     def route_all(self, grid_mm=None, skip_plane_nets=True, use_pathfinder=False,
                   pathfinder_iter=12, time_budget_ms=500, fanout=True, pth_multilayer=False,
                   escape=True, via_in_pad=False, retry_max_total_ms=60000, rescue_max_total_ms=60000,
-                  progress_cb=None):
+                  total_budget_ms=30000, strict=True, progress_cb=None):
         """Route all nets of the netlist (except the ones servis by a plan).
 
         The differential pairs declared (diff_pair) are routed via
@@ -492,8 +673,20 @@ class BoardProject:
                 print("\rroutage [%s] %d/%d (%.0f%%) %s%s" % (bar, done, total, pct, name, state), end="", flush=True)
                 if done == total:
                     print()
-            results.update(connect_nets_batch(self.state, singles, grid_mm=grid_mm,
-                                             progress_cb=_progress))
+            # routage sequentiel net par net (chaque net voit les precedentes via
+            # le delta ROUTED + halo) : plus robuste que le batch Rust sur les
+            # cartes denses ; deadline globale = total_budget_ms
+            import time as _t3
+            _deadline = _t3.time() + total_budget_ms / 1000.0
+            for _i, _net in enumerate(singles):
+                if _t3.time() > _deadline:
+                    results[_net] = False
+                    continue
+                _progress(_i, len(singles), _net)
+                results[_net] = connect_net(self.state, _net, grid_mm=grid_mm,
+                                            time_budget_ms=time_budget_ms,
+                                            max_attempts=4)
+            _progress(len(singles), len(singles), "")
         # retry nets always no connectes TO THE SAME GRILLE (she not change never)
         from .drc import run_drc, board_rules
         from .router import length_match_groups
@@ -501,7 +694,8 @@ class BoardProject:
         retry_deadline = _t.time() + retry_max_total_ms / 1000.0
         for factor in (1,):
             failing = sorted({v.net for v in run_drc(self.state, expected_nets=self.expected_nets)
-                              if v.rule == "net_connectivity" and v.severity == "error"})
+                              if v.rule == "net_connectivity" and v.severity == "error"
+                              and v.net not in plane_nets})  # plans servis par cuivre, pas par A*
             if not failing:
                 break
             for net in failing:
@@ -511,24 +705,61 @@ class BoardProject:
                     results[net] = False
                     continue
                 # retry with budget strict (the deadline Rust is a true timeout) :
-                # the derniers nets (often petits goal enclaved) pass then
+                # on ripped d'abord the net (ses segments partiels bloquent), puis
+                # re-routage dur from zéro
+                self.state.route_net(net, segments=[], vias=[])
                 results[net] = self.route(net, grid_mm=grid_mm,
-                                          max_attempts=4, time_budget_ms=250)
+                                          max_attempts=6, time_budget_ms=3000)
         # passe of secours : congestion negotiated (PathFinder) for the derniers nets
         # still cut, with rip-up nets in conflit -> re-routing dur
         # budgets stricts : max_iter capped, time_budget_ms real, deadline global
         failing = sorted({v.net for v in run_drc(self.state, expected_nets=self.expected_nets)
-                          if v.rule == "net_connectivity" and v.severity == "error"})
+                          if v.rule == "net_connectivity" and v.severity == "error"
+                          and v.net not in plane_nets})
         if failing:
             from .router import pathfinder_rescue
             pathfinder_rescue(self.state, failing, grid_mm=grid_mm,
-                              max_iter=4, time_budget_ms=250,
+                              max_iter=4, time_budget_ms=1500,
                               max_total_ms=rescue_max_total_ms)
             # not marquer OK that this which is really connected (checked by DRC)
             still = {v.net for v in run_drc(self.state, expected_nets=self.expected_nets)
                      if v.rule == "net_connectivity" and v.severity == "error"}
             for net in failing:
                 results[net] = net not in still
+        # nettoyage des violations of clearance residuelles (croisements laisses
+        # par la passe soft de secours) : on rip-up the nets impliqués and on
+        # re-route en dur (bloquant) un par un — un net non re-routable reste
+        # non route (connectivite), mais ne croise plus les autres.
+        if strict:
+            import time as _t2
+            _clean_deadline = _t2.time() + min(rescue_max_total_ms, 8000) / 1000.0
+            _err_count = lambda: sum(1 for v in run_drc(self.state, expected_nets=self.expected_nets)
+                                     if v.severity == "error")
+            _best = _err_count()
+            for _round in range(3):
+                if _t2.time() > _clean_deadline:
+                    break
+                _viol_pairs = [(v.net, v.message) for v in run_drc(self.state, expected_nets=self.expected_nets)
+                               if v.rule in ("net_clearance", "voltage_clearance")
+                               and v.severity == "error" and v.net in self.expected_nets
+                               and v.net not in plane_nets]
+                # les plans ne sont jamais rippés (leurs segments sont des stitchs pad->via)
+                if not _viol_pairs:
+                    break
+                # on ne rip-up qu'UN SEUL net par passe : the plus court (moins of
+                # segments) — l'autre reste en place et bloque dur le re-routage
+                _segs = {n: len(self.state.data["routing"]["nets"].get(n, {}).get("segments", []))
+                         for n, _m in _viol_pairs}
+                _victim = min(_segs, key=lambda n: (_segs[n], n))
+                _seq = self.state.data["history"][-1]["seq"] if self.state.data["history"] else 0
+                self.state.route_net(_victim, segments=[], vias=[])
+                self.route(_victim, grid_mm=grid_mm, max_attempts=4, time_budget_ms=1500)
+                # garde-fou : si le rip-up + re-routage aggrave le DRC, on annule
+                _now = _err_count()
+                if _now > _best:
+                    self.state.revert_to(_seq)
+                    break
+                _best = _now
         results["_length_matched"] = length_match_groups(self.state)
         from .router import ROUTE_STATS as _RS
         failed = _RS.get("failed_nets", [])
@@ -537,6 +768,16 @@ class BoardProject:
             for net, why in failed:
                 print("  %s : %s" % (net, why))
         results["_failed_nets"] = [n for n, _ in failed]
+        if strict:
+            # DRC bloquant en sortie of routage : not of validation/gerber on a
+            # routage en erreur (connectivity, clearance, plans...).
+            remaining = [v for v in run_drc(self.state, expected_nets=self.expected_nets)
+                         if v.severity == "error"]
+            if remaining:
+                raise ValueError(
+                    f"route_all: {len(remaining)} erreur(s) DRC persistante(s) après "
+                    f"routage : " + "; ".join(
+                        f"{v.rule}({v.net or v.ref})" for v in remaining))
         return results
 
     def suggest_layers(self, utilization_max=0.45):
@@ -616,6 +857,11 @@ class BoardProject:
         """Violations of severity error only (bloquent the export Gerber)."""
         return [v for v in run_drc(self.state, expected_nets=self.expected_nets)
                 if v.severity == "error"]
+
+    def render_png(self, path, **kw):
+        """Rendu PNG de l'état courant (placement seul ou routage incomplet)."""
+        from .render import render_png
+        return render_png(self.state, path, **kw)
 
     def gerber(self, outdir, check=True):
         self._sync_object_attrs()

@@ -602,11 +602,21 @@ pub fn drc_connectivity(payload: &str) -> PyResult<String> {
     }
 
     // net_routed : nets attendus no servis by a plan and without segments
+    // (un net a un seul pad n'a rien a router)
     let plane_nets: std::collections::HashSet<&str> = p.plane_nets.iter().map(|s| s.as_str()).collect();
     let has_segs: std::collections::HashSet<&str> = p.segs.iter().map(|s| s.net.as_str()).collect();
+    let mut pad_count: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for pad in &p.pads {
+        if !pad.net.is_empty() {
+            *pad_count.entry(pad.net.as_str()).or_default() += 1;
+        }
+    }
     for name in &p.expected_nets {
         if plane_nets.contains(name.as_str()) {
             continue;
+        }
+        if pad_count.get(name.as_str()).copied().unwrap_or(0) == 1 {
+            continue;  // net a un seul pad : rien a router
         }
         if !has_segs.contains(name.as_str()) {
             out.push(Viol::new("net_routed", (*name).clone(), 0.0, 0.0, format!("net {} attendu by the netlist goal unrouted", name)));
@@ -688,7 +698,13 @@ pub fn drc_planes(payload: &str) -> PyResult<String> {
             (None, Some(r)) => *r,
             (None, None) => [0.0, 0.0, p.board_w, p.board_h],
         };
-        if pl.region.is_some() || pl.polygon.is_some() {
+        if let Some(poly) = &pl.polygon {
+            // polygone : ce sont ses SOMMETS qui doivent etre dans l'outline
+            // (les coins de la bbox seraient faux pour un secteur annulaire)
+            if !poly.iter().all(|&(cx, cy)| inside_outline(p.board_w, p.board_h, &p.outline, cx, cy)) {
+                out.push(Viol::new("plane_outline", pl.net.clone(), 0.0, 0.0, format!("plan {} out of outline of board", pl.name)));
+            }
+        } else if pl.region.is_some() {
             let corners = [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])];
             if !corners.iter().all(|&(cx, cy)| inside_outline(p.board_w, p.board_h, &p.outline, cx, cy)) {
                 out.push(Viol::new("plane_outline", pl.net.clone(), 0.0, 0.0, format!("plan {} out of outline of board", pl.name)));
@@ -1148,6 +1164,41 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
             for cx in ((x0 - m) / cell).floor() as i64..=((x1 + m) / cell).ceil() as i64 {
                 for cy in ((y0 - m) / cell).floor() as i64..=((y1 + m) / cell).ceil() as i64 {
                     buckets.entry((sg.layer, cx, cy)).or_default().push(i);
+                }
+            }
+        }
+        // pad (nets different) vs pad : clearance pad-to-pad (meme layer, or PTH traversant)
+        fn pad_pad_gap(a: &PadSimple, b: &PadSimple) -> f64 {
+            let rect = |p: &PadSimple| p.w.map(|w| (w / 2.0, p.h.unwrap_or(p.size) / 2.0));
+            match (rect(a), rect(b)) {
+                (None, None) => (a.x - b.x).hypot(a.y - b.y) - a.size / 2.0 - b.size / 2.0,
+                (Some((haw, hah)), Some((hbw, hbh))) => {
+                    let dx = (a.x - b.x).abs() - haw - hbw;
+                    let dy = (a.y - b.y).abs() - hah - hbh;
+                    if dx <= 0.0 && dy <= 0.0 { -1.0 } else { dx.max(0.0).hypot(dy.max(0.0)) }
+                }
+                (Some((hw, hh)), None) => {
+                    let dx = (a.x - b.x).abs() - hw;
+                    let dy = (a.y - b.y).abs() - hh;
+                    let d = if dx <= 0.0 && dy <= 0.0 { 0.0 } else { dx.max(0.0).hypot(dy.max(0.0)) };
+                    d - b.size / 2.0
+                }
+                (None, Some(_)) => pad_pad_gap(b, a),
+            }
+        }
+        let mut pp_done: std::collections::HashSet<(usize, usize)> = std::collections::HashSet::new();
+        for (pi, a) in p.pads.iter().enumerate() {
+            if a.net.is_empty() { continue; }
+            for (pj, b) in p.pads.iter().enumerate() {
+                if pj <= pi || a.net == b.net || a.ref_ == b.ref_ || !pp_done.insert((pi, pj)) { continue; }
+                // meme layer, ou l'un des deux est un pad traversant (PTH) ;
+                // pads d'un meme composant (ref_) exclus : pas checkés intra-footprint
+                if a.layer != b.layer && a.drill.is_none() && b.drill.is_none() { continue; }
+                let gap = pad_pad_gap(a, b);
+                if gap < p.clearance - 1e-4 {
+                    out.push(Viol::new("net_clearance", b.net.clone(), b.x, b.y, format!(
+                        "clearance pad-to-pad between {} ({}) and {} ({}) : {:.3} mm < {:.3} mm required",
+                        a.ref_, a.net, b.ref_, b.net, gap, p.clearance)));
                 }
             }
         }

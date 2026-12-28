@@ -161,6 +161,9 @@ def _fanout_route(state, a, b, net, grid_mm, soft, penalty, history,
     else:
         cx, cy = a["x"], a["y"]
     base = math.atan2(a["y"] - cy, a["x"] - cx)
+    # fanout legs are courts (<= 4 mm) : budget A* réduit par appel, sinon
+    # max_tries x 2 appels x budget plein peuvent depasser toute la passe.
+    leg_budget_ms = min(time_budget_ms, 300.0)
     tries = 0
     for dist in (0.75, 0.9, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 3.5, 4.0):
         for dang in (0, 20, -20, 40, -40, 60, -60, 90, -90, 135, -135, 180):
@@ -175,7 +178,7 @@ def _fanout_route(state, a, b, net, grid_mm, soft, penalty, history,
                                  layer=a["layer"], goal_layer=order[t], grid_mm=grid_mm,
                                  allow_via=True, via_cost=8.0, soft=soft, penalty=penalty,
                                  history=history, max_expansions=max_expansions,
-                                 time_budget_ms=time_budget_ms, pth_multilayer=pth_multilayer)
+                                 time_budget_ms=leg_budget_ms, pth_multilayer=pth_multilayer)
                 if r1 is None:
                     continue
                 for seg in r1["segments"]:
@@ -185,7 +188,7 @@ def _fanout_route(state, a, b, net, grid_mm, soft, penalty, history,
                 r2 = _astar_no_timeout(state, (vx, vy), (b["x"], b["y"]), net=net,
                                  layer=order[t], goal_layer=b["layer"], grid_mm=grid_mm,
                                  allow_via=True, soft=soft, penalty=penalty, history=history,
-                                 max_expansions=max_expansions, time_budget_ms=time_budget_ms,
+                                 max_expansions=max_expansions, time_budget_ms=leg_budget_ms,
                                  pth_multilayer=pth_multilayer)
                 if r2 is not None:
                     for seg in r2["segments"]:
@@ -197,7 +200,7 @@ def _fanout_route(state, a, b, net, grid_mm, soft, penalty, history,
 
 
 def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
-                      via_in_pad=False, nets=None):
+                      via_in_pad=False, nets=None, refs=None):
     """Passe of escape dedicated BEFORE the batch : for each pad of component
     fine-pitch (pitch <= fine_pitch_mm), poser a via at point libre the more
     close out of footprints (direction radiale from the center of component),
@@ -205,7 +208,8 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
     emprunter these segments (owner == net_id, passables for the net).
     `via_in_pad=True` (option user) : pose also a via traversante at
     CENTER of pads PTH (drill_mm) — never on pads SMD.
-    `nets` : list of nets to escaper (escape) (default None = all nets no-plan)."""
+    `nets` : list of nets to escaper (escape) (default None = all nets no-plan).
+    `refs` : list of designators of components to escaper (default None = all)."""
     from .drc import _bbox
     if grid_mm is None:
         grid_mm = board_grid_mm(state.data["board"])
@@ -261,6 +265,18 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
     from .drc import _seg_rect_dist
     trace_w = float(rules.get("trace_width_mm", 0.2))
 
+    def _remember_via(x, y, net):
+        # via posé pendant la passe : il bloque les escapes des autres nets suivants
+        via_grid.setdefault((int(x // CELL), int(y // CELL)), []).append((x, y, via_pad / 2, net))
+
+    def _remember_seg(x1, y1, x2, y2, net, w):
+        ww = float(w) / 2
+        x0, x1b = min(x1, x2) - ww, max(x1, x2) + ww
+        y0, y1b = min(y1, y2) - ww, max(y1, y2) + ww
+        for gx in range(int(x0 // CELL), int(x1b // CELL) + 1):
+            for gy in range(int(y0 // CELL), int(y1b // CELL) + 1):
+                seg_grid.setdefault((gx, gy), []).append((x0, y0, x1b, y1b, net))
+
     def _seg_clear(pad, vx, vy, net):
         """The path droit pad->(vx,vy) doit stay to >= clearance of edge of
         all pad foreign (otherwise the trace of escape viole the DRC net_clearance)."""
@@ -312,6 +328,8 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
     # are also bloquants)
     todo = []
     for ref, entry in placed.items():
+        if refs is not None and ref not in refs:
+            continue
         pads = [p for p in _pad_positions(ref, entry) if p.get("net")]
         if len(pads) < 2:
             continue
@@ -328,6 +346,8 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
     for ref, entry in placed.items():
         if _time.time() > deadline:
             break
+        if refs is not None and ref not in refs:
+            continue
         pads = [p for p in _pad_positions(ref, entry) if p.get("net")]
         if len(pads) < 2:
             continue
@@ -367,9 +387,13 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                         if r is not None:
                             for seg in r["segments"]:
                                 state.add_segment(net, seg)
+                                _remember_seg(seg["from"][0], seg["from"][1],
+                                              seg["to"][0], seg["to"][1], net,
+                                              seg.get("width_mm", trace_w))
                             state.add_via(net, {"x": mx, "y": my, "type": "through",
                                                 "drill_mm": rules["via_drill_mm"],
                                                 "pad_mm": via_pad})
+                            _remember_via(mx, my, net)
                             made += 1
                             continue  # via placed in the interstice, pad suivant
             # logique KiCad : trace DROITE of fanout PERPENDICULAIRE to the row
@@ -422,9 +446,11 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                                             "to": [vx, vy],
                                             "layer": pad["layer"],
                                             "width_mm": rules["trace_width_mm"]})
+                    _remember_seg(pad["x"], pad["y"], vx, vy, net, rules["trace_width_mm"])
                     state.add_via(net, {"x": vx, "y": vy, "type": "through",
                                         "drill_mm": rules["via_drill_mm"],
                                         "pad_mm": via_pad})
+                    _remember_via(vx, vy, net)
                     made += 1
                     placed_via = True
             if not placed_via:
@@ -449,6 +475,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                                             "to": [best[0], best[1]],
                                             "layer": pad["layer"],
                                             "width_mm": rules["trace_width_mm"]})
+                    _remember_seg(pad["x"], pad["y"], best[0], best[1], net, rules["trace_width_mm"])
                     made += 1
                 else:
                     missing.append(f"{ref}.{pad.get('number')}")
@@ -656,6 +683,8 @@ def pathfinder_rescue(state, nets, grid_mm=None, max_iter=4, time_budget_ms=250,
     from .drc import run_drc
     deadline = _time.time() + max_total_ms / 1000.0
     nets = list(nets)
+    plane_nets = {p["net"] for p in state.data.get("planes", {}).values()}
+    nets = [n for n in nets if n not in plane_nets]  # les plans ne sont jamais rippés
     for _ in range(rounds):
         if not nets or _time.time() > deadline:
             break
@@ -666,7 +695,7 @@ def pathfinder_rescue(state, nets, grid_mm=None, max_iter=4, time_budget_ms=250,
         conflicts = _conflict_nets(state, grid_mm)
         if not conflicts:
             break
-        victims = sorted(n for n in conflicts if n not in nets)
+        victims = sorted(n for n in conflicts if n not in nets and n not in plane_nets)
         for net in victims:
             state.route_net(net, segments=[], vias=[])  # rip-up
         for net in victims:
@@ -800,9 +829,10 @@ def add_trombone(state, net, extra_mm, amplitude_mm=1.0):
     return extra_mm
 
 
-def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
+def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None, total_budget_ms=None):
     """Route a list of nets in A SEULE passe Rust (the boucle tourne Side Rust,
     `progress_cb(done, total, name)` is called ~1 times/s for a barre of progression).
+    `total_budget_ms` : budget total of la batch (nets restants markés en échec).
     Returns {net: bool}."""
     from .router_rust import rust_route_all, HAS_RUST
     from .drc import class_rules, ipc_rules, _pad_positions
@@ -841,7 +871,8 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None):
         jobs.append((net, nid, pairs))
     if not jobs:
         return {n: True for n in nets}
-    results = rust_route_all(state, jobs, grid_mm=grid_mm, progress_cb=progress_cb)
+    results = rust_route_all(state, jobs, grid_mm=grid_mm, progress_cb=progress_cb,
+                             total_budget_ms=total_budget_ms)
     out = {}
     for r in results:
         net = r["name"]

@@ -2,7 +2,7 @@ import fnmatch
 import math
 from dataclasses import asdict, dataclass
 
-from .planes import in_region, region_of
+from .planes import in_region, plane_contains, region_of
 from .impedance import stackup_of, width_for_impedance
 from .geometry import (
     board_grid_mm,
@@ -428,6 +428,27 @@ def _segments_intersect(a, b):
     return False
 
 
+def _poly_distance(pa, pb):
+    """Distance between two polygons : 0 if they intersect/touch, otherwise the
+    min edge-to-edge distance."""
+    pa = [(float(x), float(y)) for x, y in pa]
+    pb = [(float(x), float(y)) for x, y in pb]
+    from .geometry import point_in_polygon
+    if any(point_in_polygon(x, y, pb) for x, y in pa) or \
+       any(point_in_polygon(x, y, pa) for x, y in pb):
+        return 0.0
+    best = None
+    na, nb = len(pa), len(pb)
+    for i in range(na):
+        a = (pa[i], pa[(i + 1) % na])
+        for j in range(nb):
+            b = (pb[j], pb[(j + 1) % nb])
+            d = _seg_seg_dist(a, b)
+            if best is None or d < best:
+                best = d
+    return best if best is not None else 0.0
+
+
 def _seg_seg_dist(a, b):
     if _segments_intersect(a, b):
         return 0.0
@@ -795,6 +816,8 @@ def _check_connectivity(state, expected_nets):
     for name in expected_nets or []:
         if name in plane_nets:
             continue  # servi by a plan copper
+        if len(pads_by_net.get(name, [])) == 1:
+            continue  # net a un seul pad : rien a router
         entry = state.data["routing"]["nets"].get(name)
         if entry is None or not entry.get("segments"):
             violations.append(
@@ -1043,7 +1066,15 @@ def _check_planes(state, violations):
     plane_boxes = {}
     for pname, plane in planes.items():
         x0, y0, x1, y1 = region_of(plane, board)
-        if plane.get("region") is not None and not all(
+        if plane.get("polygon"):
+            # polygone : ce sont ses SOMMETS qui doivent etre dans l'outline
+            # (les coins de la bbox seraient faux pour un secteur annulaire)
+            if not all(inside_board(state, px, py) for px, py in plane["polygon"]):
+                violations.append(
+                    Violation(type="bounds",
+                              message=f"plan {pname} out of outline of board",
+                              rule="plane_outline", net=plane["net"]))
+        elif plane.get("region") is not None and not all(
                 inside_board(state, cx, cy) for cx, cy in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))):
             violations.append(
                 Violation(type="bounds",

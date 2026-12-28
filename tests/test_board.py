@@ -1216,13 +1216,17 @@ class TestRoutePriority(unittest.TestCase):
         prj.priority("N_C", "N_A")
         self.assertEqual(prj.state.data["rules"]["route_priority"], ["N_C", "N_A"])
         order = []
-        from pcbc.board import router as _r
-        _orig = _r.connect_nets_batch
-        _r.connect_nets_batch = lambda state, nets, **kw: (order.extend(nets), {n: True for n in nets})[1]
+        import importlib as _il
+        _pj = _il.import_module("pcbc.board.project")
+        _orig = _pj.connect_net
+        def _fake(state, net, **kw):
+            order.append(net)
+            return True
+        _pj.connect_net = _fake
         try:
             prj.route_all(grid_mm=0.5)
         finally:
-            _r.connect_nets_batch = _orig
+            _pj.connect_net = _orig
         self.assertEqual(order[:2], ["N_C", "N_A"])
         self.assertIn("N_B", order)
 
@@ -1607,6 +1611,86 @@ class TestOutlineAndNPTH(unittest.TestCase):
         self.assertTrue(connect_net(state, "SIG"))
         v = run_drc(state)
         self.assertFalse(any(x.rule == "npth_clearance" for x in v), [str(x) for x in v])
+
+
+class TestHaloRefcount(unittest.TestCase):
+    def test_halo_8_directions_count_uncount(self):
+        """Halo dynamique des pistes (refcount + masque de nets par pixel) : on
+        pose 8 segments du net A en etoile dans les 8 directions au centre d'une
+        board etroite -> le net B (mur A bloque) ne passe pas ; on retire les 8
+        segments un par un -> B ne passe plus qu'apres le dernier (compteur a 0)."""
+        from pcbc.board import connect_net
+        from pcbc.board.placement import prefill_grid
+        dirs = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]
+
+        def fresh_state():
+            state = make_state(width_mm=30, height_mm=8)
+            fp = {"w_mm": 2, "h_mm": 1,
+                  "pads": [{"net": "B", "x": -1, "y": 0, "size_mm": 1.0},
+                           {"net": "B", "x": 1, "y": 0, "size_mm": 1.0}]}
+            state.place("RB1", 2, 4, footprint=fp)
+            state.place("RB2", 28, 4, footprint=fp)
+            prefill_grid(state)
+            return state
+
+        # temoin : sans halo, B passe
+        self.assertTrue(connect_net(fresh_state(), "B", time_budget_ms=300, max_attempts=4))
+
+        import json as _json
+        from pcbc.board.router_rust import pcbc_rust
+
+        def halo_sum():
+            return _json.loads(pcbc_rust.halo_info())["sum"]
+
+        from pcbc.board.router_rust import pcbc_rust as _pr
+        _pr.halo_clear()
+        state = fresh_state()
+        sum0 = halo_sum()
+        self.assertEqual(sum0, 0)
+        # 8 segments du net A en etoile au centre (15,4), rayon 10 mm, 8 directions,
+        # sur les 2 couches
+        segs = []
+        for dx, dy in dirs:
+            for layer in ("top", "bottom"):
+                seg = {"from": [15 - 10 * dx, 4 - 10 * dy], "to": [15 + 10 * dx, 4 + 10 * dy],
+                       "layer": layer, "width_mm": 0.2}
+                state.add_segment("A", seg)
+                segs.append(seg)
+        self.assertGreater(halo_sum(), sum0)
+        # on retire 15 segments sur 16 : refcount toujours > sum0
+        for seg in segs[:15]:
+            state.remove_segment("A", state.data["routing"]["nets"]["A"]["segments"].index(seg))
+        self.assertGreater(halo_sum(), sum0)
+        # le 16e : tous les refcounts de A retombent -> retour au niveau initial
+        state.remove_segment("A", 0)
+        self.assertEqual(halo_sum(), sum0)
+        # et B repasse
+        self.assertTrue(connect_net(state, "B", time_budget_ms=300, max_attempts=4))
+
+    def test_halo_croisement_change_de_couche(self):
+        """Croisement simple : le net B (vertical) croise le halo du net A
+        (horizontal, top) -> B doit changer de couche (via) avant d'entrer dans
+        le halo, passer dessous, puis revenir en top apres. Verif : B route,
+        >= 2 vias, pas de net_clearance."""
+        from pcbc.board import connect_net
+        from pcbc.board.placement import prefill_grid
+        state = make_state(width_mm=30, height_mm=8)
+        fpB = {"w_mm": 1, "h_mm": 1,
+               "pads": [{"net": "B", "x": 0, "y": 0, "size_mm": 1.0}]}
+        state.place("RB1", 15, 1, footprint=fpB)  # pad B en (15,1)
+        state.place("RB2", 15, 7, footprint=fpB)  # pad B en (15,7)
+        prefill_grid(state)
+        # mur A horizontal en travers, top uniquement
+        state.add_segment("A", {"from": [5, 4], "to": [25, 4], "layer": "top", "width_mm": 0.2})
+        self.assertTrue(connect_net(state, "B", time_budget_ms=300, max_attempts=4))
+        vias = state.data["routing"]["nets"]["B"].get("vias", [])
+        self.assertGreaterEqual(len(vias), 2, "B doit poser des vias pour changer de couche")
+        v = run_drc(state)
+        self.assertFalse(any(x.rule == "net_clearance" and x.severity == "error" for x in v),
+                         [str(x) for x in v])
+        v = run_drc(state)
+        self.assertFalse(any(x.rule == "net_clearance" and x.severity == "error" for x in v),
+                         [str(x) for x in v])
 
 
 class TestExoticExtensions(unittest.TestCase):

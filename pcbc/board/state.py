@@ -657,11 +657,35 @@ class BoardState:
         )
         return old
 
+    def _halo_mark(self, net, segment, remove=False):
+        """Marque/démarque the halo of a segment in the grille d'occupation Rust
+        (refcount + masque of nets par pixel) : the rip-up is incremental, not of
+        rebuild of the grille."""
+        from .router_rust import HAS_RUST, pcbc_rust
+        if not HAS_RUST:
+            return
+        board = self.data["board"]
+        g = float(board.get("grid_mm") or 0.05)
+        a, b = segment["from"], segment["to"]
+        net_ids = self.data.setdefault("_net_ids", {})
+        nid = net_ids.setdefault(net, len(net_ids) + 2)
+        from .drc import layer_index, layer_order
+        li = layer_index(self, segment.get("layer", "top"))
+        pcbc_rust.halo_mark(json.dumps({
+            "width": float(board["width_mm"]), "height": float(board["height_mm"]),
+            "grid": g, "clearance": float(board.get("clearance_mm", 0.2)),
+            "board_uid": self.data.get("_board_uid", ""),
+            "grid_key": f'{self.data.get("_board_uid", "")}:{self.data.get("_grid_ver", 0)}',
+            "remove": remove, "n_layers": len(layer_order(self)),
+            "segs": [[a[0], a[1], b[0], b[1], float(segment.get("width_mm", 0.2)), li, nid]],
+        }))
+
     def add_segment(self, net, segment, index=None):
         entry = self.data["routing"]["nets"].setdefault(net, {"segments": [], "vias": []})
         if index is None:
             index = len(entry["segments"])
         entry["segments"].insert(index, segment)
+        self._halo_mark(net, segment, remove=False)
         self._log(
             "add_segment",
             "routing",
@@ -674,6 +698,7 @@ class BoardState:
         """Retire a segment of a net (undoable, for the rerouter autrement)."""
         segments = self.data["routing"]["nets"][net]["segments"]
         segment = segments.pop(index)
+        self._halo_mark(net, segment, remove=True)
         self._log(
             "remove_segment",
             "routing",

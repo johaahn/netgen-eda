@@ -21,6 +21,10 @@ static BASE: std::sync::Mutex<Option<(String, usize, Vec<u32>)>> = std::sync::Mu
 // traces/vias already routed (all nets) : marquage CUMULATIF, persistant between calls
 // of a same board (uid) ; remis to zero if the board change
 static ROUTED: std::sync::Mutex<Option<(String, Vec<u32>)>> = std::sync::Mutex::new(None);
+// Halo dynamique des pistes posees (refcount par pixel) : cnt>0 = couvert, nets =
+// masque u64 des net_id < 64, big_cnt = pistes de net_id >= 64. Permet d'effacer
+// une piste (remove) sans rebuilder la grille : on decremente le corridor.
+static HALO: std::sync::Mutex<Option<(String, usize, usize, Vec<u16>, Vec<u64>, Vec<u16>)>> = std::sync::Mutex::new(None);
 
 static REUSE: std::sync::Mutex<Reuse> = std::sync::Mutex::new(Reuse {
     owner: Vec::new(), pen: Vec::new(),
@@ -46,7 +50,9 @@ struct Payload {
     #[serde(default = "default_nl")] n_layers: usize,
     #[serde(default)] layer_names: Vec<String>,
     #[serde(default)] net_id: u32, // id digital of net routed (0 = no) : owner==net_id is unblockable
+    #[serde(default)] halo_block: bool, // bloque sur le halo dynamique des pistes (opt-in)
     #[serde(default)] net_widths: Vec<(u32, f64)>, // net_id -> width propre : corridor of segs_own = w/2 + w_self/2 + clearance
+    #[serde(default)] own_w: f64, // half-width of the trace in progress adds to the halo of pads
     #[serde(default = "default_w")] heuristic_weight: f64, // w : f = g + w*h (w>1 = search more gloutonne)
     #[serde(default)] board_uid: String, // board courante : invalide BASE/ROUTED if changed
     #[serde(default)] grid_key: String, // board_uid + version of grille : invalide BASE/GRID if placement a changed
@@ -142,28 +148,13 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
             }
             drop(g);
             // pads with masque of layers : SMD -> its layer, PTH -> all the layers
-            for &(px, py, pw, ph, nid, mask) in &p.pad_layers {
-                // blocage rectangulaire (not a circle) : the DRC mesure the pad
-                // like a rectangle, a circle under-bloquerait the corners of pad
-                let rx = ((pw / 2.0 + p.clearance) / p.grid).ceil().max(1.0) as i64;
-                let ry = ((ph / 2.0 + p.clearance) / p.grid).ceil().max(1.0) as i64;
-                let ccx = (px / p.grid).round() as i64;
-                let ccy = (py / p.grid).round() as i64;
-                for x in (ccx - rx).max(0)..=(ccx + rx).min(nx as i64 - 1) {
-                    for y in (ccy - ry).max(0)..=(ccy + ry).min(ny as i64 - 1) {
-                        for l in 0..nl {
-                            if mask & (1 << l) != 0 { base[bidx(x, y, l)] = 1_000_000 + nid; }
-                        }
-                    }
-                }
-            }
             // plans (layer_boxes) : statiques -> in the base
             for &(x0, y0, x1, y1, l) in &p.layer_boxes {
                 let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
                 let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
                 let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
                 let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
-                for x in ix0..=ix1 { for y in iy0..=iy1 { base[bidx(x, y, l as usize)] = 1; } }
+                for x in ix0..=ix1 { for y in iy0..=iy1 { base[bidx(x, y, l as usize)] = 2; } }  // 2 = plan : interdit aux pistes, traversable en via (anti-pad)
             }
             *b = Some((gkey.clone(), cells, base));
         }
@@ -175,8 +166,30 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
         *routed_guard = Some((p.board_uid.clone(), vec![0u32; cells]));
     }
     let routed: &mut Vec<u32> = &mut routed_guard.as_mut().unwrap().1;
-    macro_rules! rd_own { ($i:expr) => {
-        if s_own[$i] == gen { owner[$i] } else if routed[$i] != 0 { routed[$i] } else { base[$i] } } }
+    // halo dynamique des pistes (refcount) : bloque si couvert par un AUTRE net
+    let halo_guard = HALO.lock().unwrap();
+    let hzero: Vec<u16> = vec![0; cells];
+    let hzero64: Vec<u64> = vec![0; cells];
+    let (hcnt, hmask, hbig) = match halo_guard.as_ref() {
+        Some((k, hx, hy, c, m, b)) if k == &gkey && *hx * *hy * nl == cells => {
+            (c.as_slice(), m.as_slice(), b.as_slice())
+        }
+        _ => (hzero.as_slice(), hzero64.as_slice(), hzero.as_slice()),
+    };
+    macro_rules! rd_own { ($i:expr) => {{
+        if s_own[$i] == gen { owner[$i] }
+        else if routed[$i] != 0 { routed[$i] }
+        else if p.halo_block && p.net_id != 0 && hcnt[$i] > 0 {
+            // passable seulement si the halo couvre UNIQUEMENT this net
+            let nid = p.net_id;
+            let only_mine = if nid < 64 {
+                hmask[$i] == (1u64 << nid) && hbig[$i] == 0
+            } else {
+                hbig[$i] == 1 && hmask[$i] == 0
+            };
+            if only_mine { base[$i] } else { 1 }  // halo ne débloque jamais la base (cutout/outline)
+        }
+        else { base[$i] } } } }
     macro_rules! wr_routed { ($i:expr) => { if routed[$i] == 0 { routed[$i] = 1; } } }
     // (ancien block scanline deleted IC-dessous)
     let _ = (clr_cells,);
@@ -203,10 +216,32 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
             wr!(s_own, owner, idx(x, y, bl), 1);
         }}
     }
+    // pads of ALL nets : blocage RECTANGULAIRE par call (owner), avec le w/2 of the
+    // trace in progress ajoute au halo : clearance cuivre-a-cuivre comptée UNE fois
+    let w_self = if p.own_w > 0.0 { p.own_w } else {
+        p.net_widths.iter().find(|(n, _)| *n == p.net_id).map(|(_, w)| *w).unwrap_or(0.2)
+    };
+    for &(px, py, pw, ph, nid, mask) in &p.pad_layers {
+        if nid == p.net_id { continue; }  // pads du net courant : débloqués par pad_pts
+        let rx = ((pw / 2.0 + p.clearance + w_self / 2.0) / p.grid).ceil().max(1.0) as i64;
+        let ry = ((ph / 2.0 + p.clearance + w_self / 2.0) / p.grid).ceil().max(1.0) as i64;
+        let ccx = (px / p.grid).round() as i64;
+        let ccy = (py / p.grid).round() as i64;
+        for x in (ccx - rx).max(0)..=(ccx + rx).min(nx - 1) {
+            for y in (ccy - ry).max(0)..=(ccy + ry).min(ny - 1) {
+                for l in 0..nl {
+                    if mask & (1 << l) != 0 {
+                        wr!(s_own, owner, idx(x, y, l), 1_000_000 + nid);
+                    }
+                }
+            }
+        }
+    }
     // CORRIDOR in number INTEGER of cellules of grille : r_cells = ceil((w/2+clearance)/grid)
     for &(x1, y1, x2, y2, l, w) in &p.segs {
-        // corridor = ceil((half-width + clearance) / grille), in cellules whole
-        let r_cells = (((w / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
+        // corridor edge-to-edge comme segs_own : + demi-largeur du net en cours,
+        // sinon la trace posée frôle à w_self/2 près la trace étrangère (DRC < clearance)
+        let r_cells = (((w / 2.0 + w_self / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for s in 0..=steps {
@@ -315,10 +350,10 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             for l in 0..nl {
                 let k = idx(x, y, l);
-                let bo = base[k];
-                // obstacles statiques (outline/Cutout/NPTH, base==1) and pads of
-                // others nets remain of interdits, same in the bbox of component current
-                if bo == 1 || (bo >= 1_000_000 && bo - 1_000_000 != p.net_id) { continue; }
+                // obstacles (statiques base==1, pads d'autres nets, segments/vias
+                // d'autres nets) restent interdits, même dans la bbox du composant
+                let o = rd_own!(k);
+                if o != 0 && o != p.net_id && !(o >= 1_000_000 && o - 1_000_000 == p.net_id) { continue; }
                 wr!(s_own, owner, k, 0);
             }
         }}
@@ -363,7 +398,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
                 if n.g > rd!(s_g, gscore, key, f64::INFINITY) { continue; }
                 expansions += 1;
                 if expansions >= p.max_expansions { return Err("timeout"); }
-                if expansions % 1024 == 0
+                if expansions % 64 == 0
                     && t0.elapsed().as_secs_f64() * 1000.0 > p.time_budget_ms { return Err("timeout"); }
                 for &(dx, dy, cost) in &dirs {
                     let (jx, jy) = (n.x + dx, n.y + dy);
@@ -386,8 +421,19 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
                 if p.allow_via {
                     for ol in 0..nl as u8 {
                         if ol == n.l { continue; }
-                        let ov = rd_own!(idx(n.x, n.y, ol as usize));
-                        if ov != 0 && ov != p.net_id && !(ov >= 1_000_000 && ov - 1_000_000 == p.net_id) { continue; }
+                        // le pad du via existe sur TOUTES les couches qu'il traverse :
+                        // il faut qu'il soit libre sur chacune, pas seulement sur la cible
+                        let (la, lb) = if n.l < ol { (n.l, ol) } else { (ol, n.l) };
+                        let mut via_ok = true;
+                        for cl in la..=lb {
+                            let ov = rd_own!(idx(n.x, n.y, cl as usize));
+                            if ov == 2 { continue; } // plan d'un autre net : traversable en via (anti-pad)
+                            if ov != 0 && ov != p.net_id && !(ov >= 1_000_000 && ov - 1_000_000 == p.net_id) {
+                                via_ok = false;
+                                break;
+                            }
+                        }
+                        if !via_ok { continue; }
                         let span = (ol as i64 - n.l as i64).abs() as f64;
                         let ng = n.g + p.via_cost * span;
                         let k2 = idx(n.x, n.y, ol as usize);
@@ -453,6 +499,7 @@ struct AllPayload {
     #[serde(flatten)]
     base: Payload,
     nets: Vec<NetJob>,
+    #[serde(default)] budget_ms: f64, // budget total of la batch (0 = illimité)
 }
 
 #[pyfunction]
@@ -461,6 +508,7 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     let total = ap.nets.len();
     let mut results: Vec<serde_json::Value> = Vec::new();
+    let t_batch = std::time::Instant::now();
     let mut last_cb = std::time::Instant::now();
     let mut last_pct = -1i64;
     // segments already routed during this batch : re-marked in ROUTED via p.segs
@@ -471,12 +519,26 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
     ap.base.net_widths = net_widths.iter().map(|(k, v)| (*k, *v)).collect();
     for (i, job) in ap.nets.iter().enumerate() {
         let t0 = std::time::Instant::now();
+        // budget total épuisé : the nets restants sont marqués en échec sans A*
+        if ap.budget_ms > 0.0 && t_batch.elapsed().as_secs_f64() * 1000.0 >= ap.budget_ms {
+            results.push(serde_json::json!({
+                "name": job.name, "ok": false, "segments": [], "vias": [],
+                "expansions": 0usize, "ms": 0.0,
+            }));
+            continue;
+        }
         let w_job = job.width.unwrap_or(0.2);
         let mut segments = Vec::new();
         let mut vias = Vec::new();
         let mut expansions = 0usize;
         let mut ok = true;
         for &(sx, sy, gx, gy, sl) in &job.pairs {
+            // budget total aussi entre les paires d'un même net (un rail a des
+            // dizaines of pads : ne not bloque pas sur la première paire lente)
+            if ap.budget_ms > 0.0 && t_batch.elapsed().as_secs_f64() * 1000.0 >= ap.budget_ms {
+                ok = false;
+                break;
+            }
             let mut p = ap.base.clone();
             p.start = (sx, sy);
             p.goal = (gx, gy);
@@ -535,6 +597,7 @@ struct GridPayload {
     #[serde(default)] board_uid: String,
     #[serde(default)] grid_key: String, // board_uid + version : key of cache statique GRID
     #[serde(default)] clearance: f64, // marge of clearance around outline/Cutout/NPTH
+    #[serde(default)] n_layers: usize,
 }
 static GRID: std::sync::Mutex<Option<(String, usize, usize, Vec<u32>, Vec<String>)>> = std::sync::Mutex::new(None);
 
@@ -552,27 +615,40 @@ fn prefill_grid(payload: &str) -> PyResult<String> {
     }
     let mut owner = vec![0u32; nx * ny];
     // obstacles of abord (pre-filter permissif) : out outline / Cutout / keep-out
-    // marge in NUMBER INTEGER of cellules : clr_cells = ceil(clearance / grid)
+    // Remplissage par SCANLINE (O(pixels + sommets*lignes)) au lieu de point_in_poly
+    // par cellule (O(pixels*sommets)) ; la marge of clearance est une dilatation 1D
+    // (distance de Chebyshev, conservative) : the jugement final reste géométrique
+    // exact en Python (DRC).
     let clr_cells = (p.clearance / p.grid).ceil().max(0.0) as i64;
     let clr_mm = clr_cells as f64 * p.grid;
-    for x in 0..nx {
-        for y in 0..ny {
-            let (px, py) = (x as f64 * p.grid, y as f64 * p.grid);
-            let mut blocked = false;
-            if !p.outline.is_empty() {
-                if !point_in_poly(px, py, &p.outline) || dist_point_poly(px, py, &p.outline) < clr_mm {
-                    blocked = true;
-                }
-            }
-            for c in &p.cutouts {
-                if point_in_poly(px, py, c) || dist_point_poly(px, py, c) < clr_mm {
-                    blocked = true;
-                }
-            }
-            if blocked {
-                owner[x * ny + y] = 1;
+    // Marge exacte (dist_point_poly) mais seulement pour les pixels de la bbox
+    // élargie de la marge -> O(bbox*sommets) au lieu de O(grille*sommets).
+    let mut mark_poly = |poly: &[(f64, f64)], invert: bool| {
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for &(px, py) in poly {
+            x0 = x0.min(px); y0 = y0.min(py); x1 = x1.max(px); y1 = y1.max(py);
+        }
+        let ix0 = ((x0 - clr_mm) / p.grid).floor().max(0.0) as usize;
+        let ix1 = ((x1 + clr_mm) / p.grid).ceil().min((nx - 1) as f64) as usize;
+        let iy0 = ((y0 - clr_mm) / p.grid).floor().max(0.0) as usize;
+        let iy1 = ((y1 + clr_mm) / p.grid).ceil().min((ny - 1) as f64) as usize;
+        for x in ix0..=ix1 {
+            for y in iy0..=iy1 {
+                let (px, py) = (x as f64 * p.grid, y as f64 * p.grid);
+                let inside = point_in_poly(px, py, poly);
+                let d = dist_point_poly(px, py, poly);
+                // outline (invert=true) : bloque si hors ou a moins de clr du bord ;
+                // cutout (invert=false) : bloque si dedans ou a moins de clr du bord
+                let blocked = if invert { !inside || d < clr_mm } else { inside || d < clr_mm };
+                if blocked { owner[x * ny + y] = 1; }
             }
         }
+    };
+    if !p.outline.is_empty() {
+        mark_poly(&p.outline, true);
+    }
+    for c in &p.cutouts {
+        mark_poly(c, false);
     }
     for &(cx, cy, r) in &p.npth_circles {
         let r_cells = (r / p.grid).ceil().max(1.0) as i64; // r inclut already the marge, arrondi in cellules
@@ -648,12 +724,90 @@ fn prefill_grid(payload: &str) -> PyResult<String> {
         }
     }
     let gkey = if p.grid_key.is_empty() { p.board_uid.clone() } else { p.grid_key.clone() };
-    *GRID.lock().unwrap() = Some((gkey, nx, ny, owner, p.refs));
+    *GRID.lock().unwrap() = Some((gkey.clone(), nx, ny, owner, p.refs));
     Ok(format!("{{\"nx\": {}, \"ny\": {}}}", nx, ny))
 }
 
 // Candidats DRC from the grid : components out outline (cellule to 1 in their bbox)
 // and pairs of components adjacents. The jugement final remains geometric exact (Python).
+#[derive(Deserialize)]
+struct HaloPayload {
+    width: f64, height: f64, grid: f64, clearance: f64,
+    #[serde(default)] board_uid: String,
+    #[serde(default)] grid_key: String,
+    #[serde(default)] remove: bool,
+    #[serde(default)] n_layers: usize,
+    segs: Vec<(f64, f64, f64, f64, f64, u8, u32)>, // x1,y1,x2,y2,w,layer,nid
+}
+
+#[pyfunction]
+fn halo_mark(payload: &str) -> PyResult<String> {
+    let p: HaloPayload = serde_json::from_str(payload)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let nx = (p.width / p.grid).round() as usize + 1; // meme formule que astar_core
+    let ny = (p.height / p.grid).round() as usize + 1;
+    let nl = p.n_layers.max(1);
+    let cells = nx * ny * nl;
+    let key = if p.grid_key.is_empty() { p.board_uid.clone() } else { p.grid_key.clone() };
+    let mut h = HALO.lock().unwrap();
+    if h.as_ref().map(|(k, _, _, _, _, _)| k.as_str()) != Some(key.as_str())
+        || h.as_ref().map(|(_, x, y, _, _, _)| (*x, *y)) != Some((nx, ny))
+    {
+        *h = Some((key.clone(), nx, ny, vec![0u16; cells], vec![0u64; cells], vec![0u16; cells]));
+    }
+    let (_, _, _, cnt, mask, big) = h.as_mut().unwrap();
+    let idx = |x: i64, y: i64, l: usize| ((x * ny as i64 + y) as usize) * nl + l;
+    let clr = p.clearance;
+    for &(x1, y1, x2, y2, w, l, nid) in &p.segs {
+        // corridor bord-a-bord : w/2 (segment) + clearance + w/2 (piste a venir)
+        let r_cells = (((w + clr) / p.grid).ceil() as i64).max(1);
+        let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
+        let steps = (len / (p.grid / 2.0)).ceil() as i64;
+        let l = (l as usize).min(nl - 1);
+        for s in 0..=steps {
+            let t = s as f64 / steps as f64;
+            let (cx, cy) = (x1 + t * (x2 - x1), y1 + t * (y2 - y1));
+            let ccx = (cx / p.grid).round() as i64;
+            let ccy = (cy / p.grid).round() as i64;
+            for x in (ccx - r_cells).max(0)..=(ccx + r_cells).min(nx as i64 - 1) {
+                for y in (ccy - r_cells).max(0)..=(ccy + r_cells).min(ny as i64 - 1) {
+                    let dx = x - ccx;
+                    let dy = y - ccy;
+                    if dx * dx + dy * dy > r_cells * r_cells { continue; }
+                    let i = idx(x, y, l);
+                    if p.remove {
+                        if cnt[i] > 0 { cnt[i] -= 1; }
+                        if nid < 64 { mask[i] &= !(1u64 << nid); }
+                        else if big[i] > 0 { big[i] -= 1; }
+                    } else {
+                        cnt[i] += 1;
+                        if nid < 64 { mask[i] |= 1u64 << nid; } else { big[i] += 1; }
+                    }
+                }
+            }
+        }
+    }
+    let total: u64 = cnt.iter().map(|&c| c as u64).sum();
+    Ok(format!("{{\"halo_cells\": {}}}", total))
+}
+
+#[pyfunction]
+fn halo_clear() -> PyResult<String> {
+    *HALO.lock().unwrap() = None;
+    Ok("{}".to_string())
+}
+
+#[pyfunction]
+fn halo_info() -> PyResult<String> {
+    let h = HALO.lock().unwrap();
+    match h.as_ref() {
+        Some((k, nx, ny, c, _, _)) => Ok(format!(
+            "{{\"key\": \"{}\", \"nx\": {}, \"ny\": {}, \"cells\": {}, \"sum\": {}}}",
+            k, nx, ny, c.len(), c.iter().map(|&x| x as u64).sum::<u64>())),
+        None => Ok("{\"key\": null, \"nx\": 0, \"ny\": 0, \"cells\": 0, \"sum\": 0}".to_string()),
+    }
+}
+
 #[pyfunction]
 fn grid_candidates() -> PyResult<String> {
     let g = GRID.lock().unwrap();
@@ -696,6 +850,9 @@ fn pcbc_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(route_all, m)?)?;
     m.add_function(wrap_pyfunction!(auto_place, m)?)?;
     m.add_function(wrap_pyfunction!(prefill_grid, m)?)?;
+    m.add_function(wrap_pyfunction!(halo_mark, m)?)?;
+    m.add_function(wrap_pyfunction!(halo_info, m)?)?;
+    m.add_function(wrap_pyfunction!(halo_clear, m)?)?;
     m.add_function(wrap_pyfunction!(grid_candidates, m)?)?;
     Ok(())
 }
@@ -710,6 +867,7 @@ struct PlacePayload {
     #[serde(default)] power_neighbors: Vec<Vec<usize>>, // voisins of same rail of alim (attraction strengthened)
     #[serde(default)] near_neighbors: Vec<Vec<usize>>,  // pairs `near` (attraction forte, poids 0.5)
     init: Vec<(f64, f64)>,                 // position initiale by ref
+    #[serde(default)] chain_pins: Vec<usize>, // indices of membres of a chaîne seedés sur the contour : rappel élastique vers init
     #[serde(default)] rots: Vec<f64>,      // rotation initiale (degrees) by ref
     #[serde(default)] outline: Vec<(f64, f64)>,   // outline aplati ; vide = rectangle width×height
     #[serde(default)] cutouts: Vec<Vec<(f64, f64)>>, // Cutouts internes (polygons absolus)
@@ -860,6 +1018,7 @@ fn auto_place(payload: &str, progress: PyObject) -> PyResult<String> {
          (x, y - hh), (x + hw, y), (x, y + hh), (x - hw, y)]
             .iter().all(|&(cx, cy)| {
                 point_in_poly(cx, cy, &p.outline)
+                    && dist_point_poly(cx, cy, &p.outline) >= p.clearance
                     && p.cutouts.iter().all(|cut| {
                         !point_in_poly(cx, cy, cut) && dist_point_poly(cx, cy, cut) >= p.clearance
                     })
@@ -1013,6 +1172,13 @@ fn auto_place(payload: &str, progress: PyObject) -> PyResult<String> {
                             let ny = nb.iter().map(|&j| pos_snap[j].1).sum::<f64>() / nb.len() as f64;
                             fx += (nx - x) * 0.15;
                             fy += (ny - y) * 0.15;
+                        }
+                        // membres of a chaîne seedés on the contour (anneau) : rappel
+                        // élastique vers leur position init, pour that the chaîne suive
+                        // the contour in order au lieu of s'effondrer vers the centre.
+                        if p.chain_pins.contains(&i) {
+                            fx += (p.init[i].0 - x) * 0.8;
+                            fy += (p.init[i].1 - y) * 0.8;
                         }
                         // components partageant a rail of alim : grouped for itself servir of plan
                         let pn = p.power_neighbors.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
@@ -1224,6 +1390,25 @@ fn auto_place(payload: &str, progress: PyObject) -> PyResult<String> {
     }
     separation(&mut pos, &rots);
     repair_overlaps(&mut pos, &rots);
+
+    // Phase 4 : application stricte de l'outline (la phase 3 de rotation et la
+    // separation peuvent avoir pousse un composant hors outline / dans un cutout).
+    for _ in 0..3 {
+        for i in 0..n {
+            if fixed.contains(&i) { continue; }
+            let (x, y) = keep_inside(i, pos[i].0, pos[i].1, rots[i]);
+            pos[i] = ((x / p.grid).round() * p.grid, (y / p.grid).round() * p.grid);
+            let (x, y) = keep_inside(i, pos[i].0, pos[i].1, rots[i]);
+            pos[i] = (x, y);
+        }
+        separation(&mut pos, &rots);
+        for i in 0..n {
+            if fixed.contains(&i) { continue; }
+            let (x, y) = keep_inside(i, pos[i].0, pos[i].1, rots[i]);
+            pos[i] = (x, y);
+        }
+        repair_overlaps(&mut pos, &rots);
+    }
 
     Ok(serde_json::to_string(&PlaceOut { pos, rots }).unwrap())
 }
