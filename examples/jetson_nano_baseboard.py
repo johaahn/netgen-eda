@@ -758,6 +758,11 @@ C3 = Capacitor0603_100n(value="100n")
 C3.pin1 = v3v3
 C3.pin2 = gnd
 
+# Import "design seul" (scénarios, tests) : on s'arrête après le schematic,
+# avant la netlist / création de la board / placement / routage.
+if os.environ.get("JETSON_DESIGN_ONLY") == "1":
+    raise SystemExit(0)
+
 write_netlist("jetson_nano_baseboard.net")
 
 # Rails of alim declares like plans (set_power) : plane_strategy("8L") in fera
