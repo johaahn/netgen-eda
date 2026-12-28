@@ -1,5 +1,7 @@
+from contextlib import contextmanager
+
 from .io import IOType
-from .net import Net
+from .net import Net, NetGroup, NetClass, DiffPair
 
 
 class DRCError(Exception):
@@ -27,7 +29,11 @@ class Schematic:
         self.name = name
         self.components = []
         self.nets = []
+        self.groups = []        # objets NetGroup déclarés (toutes feuilles)
+        self.net_classes = []   # objets NetClass
+        self.diff_pairs = []    # objets DiffPair
         self._counters = {}
+        self._sheets = []       # pile des feuilles hiérarchiques courantes
 
     def __enter__(self):
         global _current
@@ -46,16 +52,78 @@ class Schematic:
         ).upper()
         self._counters[prefix] = self._counters.get(prefix, 0) + 1
         comp.designator = f"{prefix}{self._counters[prefix]}"
+        comp.sheet_path = tuple(self._sheets)
         self.components.append(comp)
         return comp
 
+    # --- feuilles hiérarchiques : les noms dérivés en slashes ne servent que
+    # pour le debug / la netlist / le Gerber et la recherche find() ---
+
+    @property
+    def sheet_path(self):
+        return list(self._sheets)
+
+    @contextmanager
+    def sheet(self, ref):
+        """Ouvre une feuille hiérarchique : `with sch.sheet("STAGE1"): ...`.
+        Les nets créés dedans ont un nom dérivé "STAGE1/..." (slashes)."""
+        self._sheets.append(str(ref))
+        try:
+            yield self
+        finally:
+            self._sheets.pop()
+
     def net(self, name):
+        full = "/".join(self._sheets + [name]) if self._sheets else name
         for n in self.nets:
-            if n.name == name:
+            if n.name == full:
                 return n
-        n = Net(name)
+        n = Net(full, local_name=name, sheet_path=self._sheets)
         self.nets.append(n)
         return n
+
+    def group(self, label=None, nets=()):
+        """Crée un groupe de nets sous forme d'objet (enregistré sur le schematic)."""
+        g = NetGroup(label=label, nets=nets)
+        self.groups.append(g)
+        return g
+
+    def net_class(self, label=None):
+        """Crée une classe de nets sous forme d'objet."""
+        c = NetClass(label=label)
+        self.net_classes.append(c)
+        return c
+
+    def diff_pair(self, net_p, net_m, label=None):
+        """Crée une paire différentielle sous forme d'objet."""
+        from .net import PinRef
+        if isinstance(net_p, PinRef):
+            net_p = net_p.net
+        if isinstance(net_m, PinRef):
+            net_m = net_m.net
+        p = DiffPair(net_p, net_m, label=label)
+        self.diff_pairs.append(p)
+        return p
+
+    def find(self, path):
+        """Retrouve un objet par son nom hiérarchique (seul point d'entrée string) :
+        `sch.find("STAGE1/VIN")` -> Net, `sch.find("POWER")` -> NetGroup/NetClass,
+        `sch.find("STAGE1/R1")` -> Component. Lève KeyError si introuvable."""
+        for n in self.nets:
+            if n.name == path:
+                return n
+        for coll in (self.groups, self.net_classes, self.diff_pairs):
+            for g in coll:
+                if g.label == path:
+                    return g
+        for c in self.components:
+            hier = "/".join(list(getattr(c, "sheet_path", ())) + [c.designator or ""])
+            if c.designator == path or hier == path:
+                return c
+        raise KeyError(f"find: aucun objet nommé {path!r}")
+
+    def __getitem__(self, path):
+        return self.find(path)
 
     def _merge(self, na, nb):
         if na is nb:

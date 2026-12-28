@@ -181,7 +181,7 @@ def scenario_pcbc_full():
     # connecteur de bord préposé (pattern LAYOUT=auto du repo) : J1 USB au bord
     # droit, rotation exacte amont (180°), sans snap 90°
     j1 = DATA["components"]["J1"]
-    ng.preplace_edge("J1", near=(j1["at"][0], j1["at"][1]), rot=j1["at"][2],
+    ng.preplace_edge(ng.schematic.find("J1"), near=(j1["at"][0], j1["at"][1]), rot=j1["at"][2],
                      snap_rot=False, footprint=fps["J1"])
     t0 = time.perf_counter()
     place_error = None

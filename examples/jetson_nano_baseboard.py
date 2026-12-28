@@ -818,23 +818,23 @@ print("Placement:", LAYOUT)
 # strict that KiCad ; auto_place exige a grille >= 0.05, 0.001 -> OOM Rust).
 # differential pairs haut throughput : declared -> routed IN PREMIER, by pair,
 # with length matching (trombone) and DRC of skew
-ng.diff_pair("PCIE0_CLK", pcie_clk["P"], pcie_clk["N"])
+ng.diff_pair(pcie_clk["P"], pcie_clk["N"])
 for _d in ("RX", "TX"):
     for _i in range(4):
-        ng.diff_pair(f"PCIE0_{_d}{_i}", pcie[f"{_d}{_i}_P"], pcie[f"{_d}{_i}_N"])
+        ng.diff_pair(pcie[f"{_d}{_i}_P"], pcie[f"{_d}{_i}_N"])
 for _i in range(4):
-    ng.diff_pair(f"ML_C_LANE{_i}", ml[f"LANE{_i}_P"], ml[f"LANE{_i}_N"])
+    ng.diff_pair(ml[f"LANE{_i}_P"], ml[f"LANE{_i}_N"])
 for _i in range(3):
-    ng.diff_pair(f"TMDS_D{_i}", tmds[f"D{_i}_P"], tmds[f"D{_i}_N"])
-ng.diff_pair("TMDS_CLK", tmds_clk["P"], tmds_clk["N"])
+    ng.diff_pair(tmds[f"D{_i}_P"], tmds[f"D{_i}_N"])
+ng.diff_pair(tmds_clk["P"], tmds_clk["N"])
 for _bus in ("A", "B"):
-    ng.diff_pair(f"CSI_{_bus}_CLK", csi_a["CLK_P"] if _bus == "A" else csi_b["CLK_P"],
+    ng.diff_pair(csi_a["CLK_P"] if _bus == "A" else csi_b["CLK_P"],
                  csi_a["CLK_N"] if _bus == "A" else csi_b["CLK_N"])
     for _i in range(2):
         _p = csi_a if _bus == "A" else csi_b
-        ng.diff_pair(f"CSI_{_bus}_D{_i}", _p[f"D{_i}_P"], _p[f"D{_i}_N"])
+        ng.diff_pair(_p[f"D{_i}_P"], _p[f"D{_i}_N"])
 for _i in range(4):
-    ng.diff_pair(f"ENET_TRD{_i}", enet[f"TRD{_i}_P"], enet[f"TRD{_i}_N"])
+    ng.diff_pair(enet[f"TRD{_i}_P"], enet[f"TRD{_i}_N"])
 
 ng.route_all(grid_mm=0.25)
 _viol = [v for v in ng.check() if v.severity == "error"]

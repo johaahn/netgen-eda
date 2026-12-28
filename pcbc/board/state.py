@@ -42,7 +42,7 @@ class BoardState:
             "routing": {"nets": {}},
             "drc": {"violations": [], "waivers": []},
             "rules": {"net_classes": {"default": {}}, "net_class_of": {}, "custom_rules": [],
-                      "length_groups": [], "net_options": {}},
+                      "length_groups": [], "net_options": {}, "net_groups": []},
             "planes": {},
             "checkpoints": [],
             "snapshots": {},
@@ -773,6 +773,23 @@ class BoardState:
             [{"op": "net_class", "name": name, "value": old}],
         )
         return merged
+
+    def set_net_group(self, label, nets, opts):
+        """Enregistre un groupe de nets (objet NetGroup côté langage) :
+        consignes width/clearance/via... applicables à tous les nets du groupe.
+        Fusionne par label si le groupe existe déjà."""
+        groups = self.data["rules"].setdefault("net_groups", [])
+        for g in groups:
+            if g["label"] == label:
+                g["nets"] = list(nets)
+                g["opts"].update(opts)
+                self._log("set_net_group", "rules",
+                          {"label": label, "nets": list(nets), "opts": dict(opts)}, [])
+                return g
+        g = {"label": label, "nets": list(nets), "opts": dict(opts)}
+        groups.append(g)
+        self._log("set_net_group", "rules", g, [])
+        return g
 
     def assign_net_class(self, net, class_name):
         mapping = self.data["rules"]["net_class_of"]

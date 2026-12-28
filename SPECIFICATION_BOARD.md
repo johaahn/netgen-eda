@@ -47,12 +47,24 @@ routing → DRC → plans → export Gerber**, pilotable by a LLM orchestrateur.
   refaire a trace autrement, `move`/`rotate` (ex. rotate a component of 90°
   during routing), `checkpoint(name)`/`restore(name)`.
 
-## 3. Rules of design (style KiCad/Allegro)
+## 3. Rules of design (style KiCad/Allegro) — API 100 % objets
 
 - Class **IPC** globale (1/2/3) : clearance, width of trace, via (drill/pad).
-- **Net classes named** (`add_net_class`, `assign_net_class`) : surchargent
-  clearance/width/via by net ; **rules custom** to patterns fnmatch
-  (`add_custom_rule`, ex. `HV*`) ; **same-net spacing**.
+- **Objets règles** : `sch.group()` (NetGroup), `sch.net_class()` (NetClass),
+  `sch.diff_pair(p, m)` (DiffPair) — membres par **objets Net**, consignes
+  posées directement dessus (`g.width_mm = 0.5`, `g.clearance_mm = 0.3`,
+  `g.length_tolerance_mm = 0.5`, `usb.impedance = 90.0`) ; consignes par net :
+  `vcc.width_mm = 0.5`, `vcc.route_options(...)`, `sig.waive(Rule.CLEARANCE)`,
+  `hv.clearance_to(gnd, 3.0)`. **Aucun string** accepté comme cible d'option
+  (`TypeError`) ; seul lookup string autorisé : `sch.find("STAGE1/VIN")`.
+- **Précédence** `class_rules` : board/IPC < classe < groupe/paire < net.
+- **Feuilles hiérarchiques** `with sch.sheet("STAGE1"):` : noms de nets dérivés
+  en slashes (`STAGE1/RC/N1`) pour netlist/debug/Gerber uniquement.
+- **Marqueurs multi-fichiers** : chaque fichier du design (composants
+  hiérarchiques compris) déclare `@design/@placement/@routing` ; le runner
+  exécute tous les marqueurs stage par stage, racine d'abord.
+- Placement par objets : `R1.place(x, y)`, `C1.place(R1.x + 2, R1.y)`,
+  `C1.near(R1, max_mm=2.0)`, `U1.fix()` (coordonnées absolues, `.x`/`.y`).
 - All rules are logged (undoable) and applied by the DRC.
 
 ## 4. DRC Deterministic (`run_drc`)
@@ -280,11 +292,12 @@ Example complet : `examples/rc_filter_bnc_board.py` (schematic + board + `route_
 
 - **Ordre** : schematic -> `write_netlist` -> board (`project(...)`) -> placement
   (`preplace` + `auto_place`) -> routing (`route_all`) -> `check()` -> `gerber()`.
-- **Options by net in a call** : `net_options(net, width_mm=..., clearance_mm=...,
-  impedance=90, length_group="USB", tolerance_mm=0.5, plane="AGND", layer="bottom")`
-  — dispatche towards width of trace, RULE custom of clearance, RULE of impedance,
-  group of length matching (created if need) and plan copper. `class_rules` fusionne
-  net class + options by net ; all is logged (undoable).
+- **Consignes par objets** (plus de strings) : `vcc.width_mm = 0.5`,
+  `vcc.route_options(width_mm=..., clearance_mm=..., current_a=..., voltage_v=...)`,
+  `g = sch.group(); g.add(n1, n2); g.width_mm=...; g.length_tolerance_mm=0.5`,
+  `usb = sch.diff_pair(dp, dm); usb.impedance=90`, `sig.route()`, `sig.waive(Rule.CLEARANCE)`.
+  `class_rules` fusionne board < classe < groupe/paire < net ; tout est loggé (undoable).
+  Lookup hiérarchique seul string autorisé : `sch.find("STAGE1/VIN")` -> objet Net.
 
 ## 15. Contexte current (not of variable)
 
@@ -295,13 +308,16 @@ Then, more of variable : `brd.preplace(...)`, `brd.auto_place(...)`, `brd.route_
 `brd.check()`, `brd.gerber(...)`, `brd.net_options(...)`... visent the board courante
 (Delegation of `pcbc.board` towards `current_board()`).
 
-## 16. Objects netlist at place of strings
+## 16. Objects netlist at place of strings (API 100 % objets)
 
-Side board, on passe the **objects** of schematic : `brd.net_options(J1.signal, ...)` (PinRef),
-`brd.net_options(gnd, ...)` (Net), `brd.preplace(J1, ...)` (Component), pads of footprint
-with `{"net": R1.pin1, ...}`. Nets anonymes are named of after their first pin
-(ex. `J1.signal`). The core accepte from now on `Net` like value of connection
-(`C1.pin2 = gnd`). `expected_nets` is solved to the request from the objects.
+Side board, on passe **uniquement des objets** : `vcc.width_mm = 0.5` (Net),
+`brd.net_options(J1.signal, ...)` (PinRef), `brd.preplace(J1, ...)` (Component),
+`R1.place(x, y)` / `C1.near(R1, ...)` / `U1.fix()`, pads of footprint with
+`{"net": R1.pin1, ...}`. Passer un string comme cible d'option lève `TypeError`.
+Seul point d'entrée string : le lookup hiérarchique `sch.find("STAGE1/VIN")`
+(retourne l'objet Net/NetGroup/Component ; les noms en slashes servent au
+debug, à la netlist et au Gerber). Nets anonymes are named of after their first
+pin (ex. `J1.signal`). `expected_nets` is solved to the request from the objects.
 
 ## 17. Merge at the level of root
 

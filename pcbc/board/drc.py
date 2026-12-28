@@ -234,15 +234,30 @@ def net_class_of(state, net):
 
 
 def class_rules(state, net):
-    """Rules effectives of a net : class IPC + net class + options by net."""
+    """Rules effectives of a net. Précédence (du plus général au plus spécifique) :
+    rules board/IPC < classe de net < groupe de nets < options du net."""
     base = board_rules(state.data["board"])
     base.setdefault("same_net_clearance_mm", 0.0)
     base.update(state.data["rules"]["net_classes"].get(net_class_of(state, net), {}))
+    for g in state.data["rules"].get("net_groups", []):
+        if net not in g.get("nets", []):
+            continue
+        gopts = g.get("opts", {})
+        if "width_mm" in gopts:
+            base["trace_width_mm"] = gopts["width_mm"]
+        if "clearance_mm" in gopts:
+            base["clearance_mm"] = gopts["clearance_mm"]
+        for key in ("via_drill_mm", "via_pad_mm", "same_net_clearance_mm"):
+            if key in gopts:
+                base[key] = gopts[key]
     opts = state.data["rules"].get("net_options", {}).get(net, {})
     if "width_mm" in opts:
         base["trace_width_mm"] = opts["width_mm"]
     if "clearance_mm" in opts:
         base["clearance_mm"] = opts["clearance_mm"]
+    for key in ("via_drill_mm", "via_pad_mm", "same_net_clearance_mm"):
+        if key in opts:
+            base[key] = opts[key]
     return base
 
 
