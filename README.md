@@ -97,5 +97,5 @@ python -m unittest discover -s tests -v
 
 ## License
 
-LGPL-2.1 (see `LICENSE`). Example designs derived from upstream hardware keep
+LGPL-3.0-or-later (see `LICENSE`). Example designs derived from upstream hardware keep
 their own licenses (see file headers, e.g. CERN-OHL for OrangeCrab).
