@@ -19,6 +19,9 @@ pub mod oracle_api;
 pub mod mouse_trail_tracer;
 pub mod selftest;
 pub mod utils;
+pub mod via;
+pub mod hole;
+pub mod sizes;
 
 pub use geom::{Seg, V2};
 
