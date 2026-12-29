@@ -124,41 +124,89 @@ fn hull_intersection(hull: &LineChain, line: &LineChain) -> Vec<Intersection> {
     ips
 }
 
-/// Port fidèle de LINE::Walkaround( aObstacle, aPath, aCw ) — modifie aPath en place.
+/// Port fidèle de LINE::Walkaround( aObstacle, aPath, aCw ) — traduction 1:1
+/// de pns_line.cpp, en s'appuyant sur les primitives kimath strictes de geom.
 pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<LineChain> {
+    use super::geom::{
+        find_strict, intersect_strict, point_inside_strict, point_on_edge_strict,
+        seg_collinear, seg_contains, simplify2_strict, split_strict, IntersectionX, Seg, V2,
+    };
     if line.segment_count() < 1 {
         return None;
     }
     let p_first = line.pts[0];
-    let in_first = obstacle.point_inside(p_first) && !obstacle.point_on_edge(p_first);
+    let in_first = point_inside_strict(obstacle, p_first) && !point_on_edge_strict(obstacle, p_first);
     if in_first {
         return None;
     }
 
-    let ips = hull_intersection(obstacle, line);
+    // HullIntersection(aObstacle, line, ips) — pns_utils.cpp
+    let raw = intersect_strict(obstacle, line, false);
+    let mut ips: Vec<IntersectionX> = Vec::new();
+    for mut p in raw {
+        if !p.is_corner_our && !p.is_corner_their {
+            ips.push(p);
+            continue;
+        }
+        if p.index_our >= obstacle.segment_count() as i64 {
+            p.index_our -= obstacle.segment_count() as i64;
+        }
+        let mut d1: Vec<Seg> = Vec::new();
+        if p.is_corner_our {
+            d1.push(obstacle.segment(p.index_our as usize));
+            let prev = if p.index_our > 0 { p.index_our - 1 } else { obstacle.segment_count() as i64 - 1 };
+            d1.push(obstacle.segment(prev as usize));
+        } else {
+            d1.push(obstacle.segment(p.index_our as usize));
+        }
+        let mut d2: Vec<V2> = Vec::new();
+        if p.is_corner_their {
+            if p.index_their > 0 {
+                d2.push(line.segment((p.index_their - 1) as usize).a);
+            }
+            if p.index_their < (line.point_count() - 1) as i64 {
+                d2.push(line.segment(p.index_their as usize).b);
+            }
+        } else {
+            d2.push(line.segment(p.index_their as usize).a);
+            d2.push(line.segment(p.index_their as usize).b);
+        }
+        let mut valid = false;
+        for ds in &d1 {
+            for dp in &d2 {
+                // SEG::Side(dp) > 0
+                let side = ((ds.b.x - ds.a.x) as i128) * ((dp.y - ds.a.y) as i128)
+                    - ((ds.b.y - ds.a.y) as i128) * ((dp.x - ds.a.x) as i128);
+                if side > 0 {
+                    valid = true;
+                }
+            }
+        }
+        if valid {
+            ips.push(p);
+        }
+    }
 
     let mut pnew = line.clone();
     let mut hnew = obstacle.clone();
 
     if let Some(isect) = pnew.self_intersecting() {
         if isect.p != *pnew.pts.last().unwrap() {
-            pnew.split(isect.p);
+            split_strict(&mut pnew, isect.p);
         }
     }
-
     for ip in &ips {
-        if pnew.find(ip.p, 1) < 0 {
-            pnew.split(ip.p);
+        if find_strict(&pnew, ip.p, 1) < 0 {
+            split_strict(&mut pnew, ip.p);
         }
-        if hnew.find(ip.p, 1) < 0 {
-            hnew.split(ip.p);
+        if find_strict(&hnew, ip.p, 1) < 0 {
+            split_strict(&mut hnew, ip.p);
         }
     }
-
     for i in 0..pnew.point_count() {
         let p = pnew.point(i);
-        if hnew.point_on_edge(p) && hnew.find(p, 0) < 0 {
-            hnew.split(p);
+        if point_on_edge_strict(&hnew, p) && find_strict(&hnew, p, 0) < 0 {
+            split_strict(&mut hnew, p);
         }
     }
 
@@ -169,11 +217,10 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
         vts.iter().position(|v| v.pos == pos)
     };
 
-    // sommets du chemin, classés
     for i in 0..pnew.point_count() {
         let p = pnew.point(i);
-        let on_edge = hnew.point_on_edge(p);
-        let inside = hnew.point_inside(p);
+        let on_edge = point_on_edge_strict(&hnew, p);
+        let inside = point_inside_strict(&hnew, p);
         vts.push(Vertex {
             vtype: if inside && !on_edge {
                 VertexType::Inside
@@ -190,16 +237,12 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
             visited: false,
         });
     }
-
-    // liens chemin (dans les deux sens)
     for i in 0..pnew.point_count().saturating_sub(1) {
         vts[i].neighbours.push(i + 1);
     }
     for i in 1..pnew.point_count() {
         vts[i].neighbours.push(i - 1);
     }
-
-    // sommets du hull
     for i in 0..hnew.point_count() {
         let hp = hnew.point(i);
         if let Some(vi) = find_vertex(&vts, hp) {
@@ -217,22 +260,17 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
             });
         }
     }
-
-    // liens autour du hull (CPoint wrappe modulo le nombre de points)
     for i in 0..hnew.point_count() {
-        if let (Some(a), Some(b)) = (
-            find_vertex(&vts, hnew.point(i)),
-            find_vertex(&vts, hnew.point(i + 1)),
-        ) {
+        if let (Some(a), Some(b)) = (find_vertex(&vts, hnew.point(i)), find_vertex(&vts, hnew.point(i + 1))) {
             vts[a].neighbours.push(b);
         }
     }
 
-    let in_last = obstacle.point_inside(line.last()) && !obstacle.point_on_edge(line.last());
+    let in_last = point_inside_strict(obstacle, line.last()) && !point_on_edge_strict(obstacle, line.last());
     let mut append_v = true;
     let mut last_dst: i128 = i64::MAX as i128;
 
-    let mut vi = 0usize; // vts[0] = départ
+    let mut vi = 0usize;
     let mut v_prev: Option<usize> = None;
     let mut out = LineChain::new();
     let mut iter_limit = 1000i32;
@@ -313,11 +351,7 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
                             if d < last_dst {
                                 last_dst = d;
                             } else {
-                                let seg = Seg {
-                                    a: vts[vi].pos,
-                                    b: vts[nxt].pos,
-                                    width: 0,
-                                };
+                                let seg = Seg { a: vts[vi].pos, b: vts[nxt].pos, width: 0 };
                                 let proj = nearest_point_on_seg(line.last(), seg);
                                 out.append(proj);
                                 append_v = false;
@@ -338,8 +372,7 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
     if append_v {
         out.append(vts[vi].pos);
     }
-    let mut out = out;
-    out.simplify2();
+    simplify2_strict(&mut out, false);
     Some(out)
 }
 
