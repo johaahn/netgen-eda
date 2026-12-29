@@ -67,12 +67,7 @@ def main():
         t0 = time.perf_counter()
         st.route_net(net, segments=[], vias=[])          # rip de la route S1
         reset_rust_routed(st)                          # grille ROUTED resend sans ce net
-        ok = connect_net(st, net, grid_mm=0.1, time_budget_ms=30000, max_attempts=50)
-        if not ok:
-            # repli sur grille plus fine (marge de rastérisation plus faible)
-            st.route_net(net, segments=[], vias=[])
-            reset_rust_routed(st)
-            ok = connect_net(st, net, grid_mm=0.05, time_budget_ms=30000, max_attempts=50)
+        ok = connect_net(st, net, grid_mm=0.05, time_budget_ms=30000, max_attempts=50)
         dt = time.perf_counter() - t0
         if not ok:
             # echec = bug routeur (S1 prouve le chemin) : on restaure la route S1

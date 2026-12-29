@@ -302,6 +302,19 @@ def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None,
                                         plane_mult=plane_mult)
     payload["start"] = list(start)
     payload["goal"] = list(goal)
+    # poche du pad but : rayon = demi-diag du pad le plus proche du goal
+    import math as _m
+    from .drc import _pad_positions
+    gr = 0.0
+    for _ref, _e in state.data["placement"].items():
+        for _p in _pad_positions(_ref, _e):
+            if _p.get("net") != net:
+                continue
+            d = _m.hypot(_p["x"] - goal[0], _p["y"] - goal[1])
+            if d < 1.5:
+                gr = max(gr, _m.hypot(float(_p.get("w_mm", _p.get("size_mm", 1.0))),
+                                      float(_p.get("h_mm", _p.get("size_mm", 1.0)))) / 2.0)
+    payload["goal_r"] = gr
     payload["start_layer"] = L(layer)
     if goal_layer is not None:
         payload["goal_layer"] = L(goal_layer)

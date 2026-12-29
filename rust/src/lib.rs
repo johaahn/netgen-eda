@@ -52,6 +52,7 @@ struct Payload {
     #[serde(default)] start: (f64, f64), #[serde(default)] goal: (f64, f64),
     #[serde(default)] start_layer: u8,
     #[serde(default)] goal_layer: Option<u8>, // layer of arrival (default = start_layer)
+    #[serde(default)] goal_r: f64, // rayon de la poche du pad but : atteindre N'IMPORTE quelle cellule dans ce rayon = succès (le centre du pad peut être occupé par un via d'un autre net)
     pad_pts: Vec<(f64, f64, f64, u8)>,         // x,y,pad_radius,layer (to unblock)
     #[serde(default)] vias: Vec<(f64, f64, f64, u32)>, // x,y,radius pad,masque layers (delta, written in ROUTED)
     soft_segs: Vec<(f64, f64, f64, f64, u8, f64, f64)>, // x1,y1,x2,y2,layer,width,penalty (PathFinder)
@@ -444,7 +445,8 @@ fn astar_core_dbg(p: Payload, nexp: &std::sync::Arc<std::sync::atomic::AtomicUsi
                 let cx = (ci / nl) as i64 / ny;
                 let cy = (ci / nl) as i64 % ny;
                 let cl = (ci % nl) as u8;
-                if cx == gx && cy == gy && cl == goal_l { break (cx, cy, cl); }
+                if cl == goal_l { let gr = (p.goal_r / p.grid).ceil() as i64;
+                    if (cx - gx) * (cx - gx) + (cy - gy) * (cy - gy) <= gr * gr { break (cx, cy, cl); } }
                 let cc = cells[ci];
                 if cc.gen != gen { continue; }
                 if cc.g & G_CLOSED != 0 { continue; }

@@ -63,7 +63,7 @@ def main():
     # AVANT le batch (le couloir entre pads est négatif, la piste droite est
     # impossible) ; via_in_pad pour les PTH. Best-effort (non bloquant).
     try:
-        made = ng.escape_fanout(grid_mm=0.1, fine_pitch_mm=0.65, max_dist_mm=4.0,
+        made = ng.escape_fanout(grid_mm=0.05, fine_pitch_mm=0.65, max_dist_mm=4.0,
                                 via_in_pad=True, nets=fine_nets)
         print(f"escape fanout: {made} pads équipés d'un via d'échappement", flush=True)
     except RuntimeError as e:
@@ -72,7 +72,7 @@ def main():
 
     # --- routage 100% pcbc (aucune piste amont) ---
     t1 = time.perf_counter()
-    res = ng.route_all(grid_mm=0.1, skip_plane_nets=True, strict=False,
+    res = ng.route_all(grid_mm=0.05, skip_plane_nets=True, strict=False,
                        total_budget_ms=900_000, retry_max_total_ms=300_000,
                        rescue_max_total_ms=300_000, time_budget_ms=15000)
     dt_route = time.perf_counter() - t1
