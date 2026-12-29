@@ -338,6 +338,36 @@ fn seg_dist_point_exact(s: Seg, p: V2) -> i64 {
     ((d2 as f64).sqrt()) as i64
 }
 
+/// SHAPE_LINE_CHAIN::PathLength(aP, aIndex) — traduction 1:1 (longueur le long
+/// de la chaîne jusqu'au point d'index aIndex, ou jusqu'à aP sur ce segment).
+pub fn path_length(chain: &LineChain, p: V2, a_index: i64) -> i64 {
+    let sc = chain.segment_count();
+    let mut sum: i128 = 0;
+    for i in 0..sc {
+        let seg = chain.segment(i);
+        let index_match = if a_index >= 0 {
+            if a_index == sc as i64 {
+                i == sc - 1
+            } else {
+                i as i64 == a_index
+            }
+        } else {
+            seg_contains(seg, p)
+        };
+        if index_match {
+            let d = (p.x - seg.a.x) as i128 * (p.x - seg.a.x) as i128
+                + (p.y - seg.a.y) as i128 * (p.y - seg.a.y) as i128;
+            sum += (d as f64).sqrt() as i128;
+            return sum as i64;
+        } else {
+            let dx = (seg.b.x - seg.a.x) as i128;
+            let dy = (seg.b.y - seg.a.y) as i128;
+            sum += ((dx * dx + dy * dy) as f64).sqrt() as i128;
+        }
+    }
+    -1
+}
+
 /// SHAPE_LINE_CHAIN::Simplify2(aRemoveColinear=false) — stage 1 dedup uniquement.
 pub fn simplify2_strict(chain: &mut LineChain, remove_colinear: bool) {
     let np = chain.point_count();

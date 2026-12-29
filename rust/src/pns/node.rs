@@ -148,37 +148,25 @@ impl Node {
         out
     }
 
-    /// NearestObstacle (pns_node.cpp) : obstacle le plus proche du chemin,
-    /// avec sa distance. Retourne (forme, couche, distance au carré).
+    /// NODE::NearestObstacle (pns_node.cpp) — traduction 1:1 :
+    /// pour chaque obstacle en collision, HullIntersection(hull, linePath),
+    /// dist = PathLength au point d'intersection ; le plus proche gagne
+    /// (premier à dist==0). Si aucune intersection : premier obstacle.
     pub fn nearest_obstacle(&self, path: &LineChain, head_width: i64, head_net: u32, layer: i32) -> Option<(Obstacle, usize, i128)> {
-        use super::geom::{seg_seg_dist, Obstacle, Seg};
-        let mut best: Option<(Obstacle, usize, i128)> = None;
-        let clr = self.visitor_clearance;
-        let consider = |ob: &Obstacle, li: usize, best: &mut Option<(Obstacle, usize, i128)>| {
-            if li as i32 != layer {
-                return;
+        use super::geom::{intersect_strict, path_length, seg_collinear, seg_contains, seg_intersect_point, Obstacle, Seg, V2};
+        // QueryColliding : obstacles en collision avec la ligne
+        let mut obstacles: Vec<(Obstacle, usize)> = Vec::new();
+        for (ob, l) in &self.obstacles {
+            if *l as i32 != layer {
+                continue;
             }
-            for i in 0..path.segment_count() {
+            let hit = (0..path.segment_count()).any(|i| {
                 let ps = Seg { a: path.pts[i], b: path.pts[i + 1], width: head_width };
-                let need = (clr + ps.width / 2) as f64;
-                let d: f64 = match ob {
-                    Obstacle::Seg(s) => {
-                        let dd = seg_seg_dist(ps, *s);
-                        let m = (dd - (s.width as f64 / 2.0)).max(0.0);
-                        m * m
-                    }
-                    Obstacle::Rect { c, hx, hy } => {
-                        (super::geom::seg_rect_dist_sq(ps, *c, *hx, *hy) as f64).sqrt()
-                    }
-                };
-                let _ = need;
-                if d < best.as_ref().map(|(_, _, b)| *b as f64).unwrap_or(f64::MAX) {
-                    *best = Some((*ob, li, (d * d * 1e6) as i128));
-                }
+                super::geom::obstacle_collide(ps, *ob, self.visitor_clearance - 5) // hullRoundingTolerance=5
+            });
+            if hit {
+                obstacles.push((*ob, *l));
             }
-        };
-        for (ob, layer) in &self.obstacles {
-            consider(ob, *layer, &mut best);
         }
         for it in &self.items {
             if it.net == head_net && head_net != 0 {
@@ -190,10 +178,83 @@ impl Node {
                 _ => None,
             };
             if let Some(ob) = ob {
-                consider(&ob, it.layers.start as usize, &mut best);
+                if it.layers.start as i32 == layer {
+                    let hit = (0..path.segment_count()).any(|i| {
+                        let ps = Seg { a: path.pts[i], b: path.pts[i + 1], width: head_width };
+                        super::geom::obstacle_collide(ps, ob, self.visitor_clearance - 5)
+                    });
+                    if hit {
+                        obstacles.push((ob, it.layers.start as usize));
+                    }
+                }
             }
         }
-        best
+        if obstacles.is_empty() {
+            return None;
+        }
+        // hull de chaque obstacle (clearance + width/2, walkaround_thickness 0 -> cl = clr)
+        let clr = self.visitor_clearance + head_width / 2;
+        let mut best: Option<(Obstacle, usize, i128)> = None;
+        for (ob, l) in &obstacles {
+            let hull = match ob {
+                Obstacle::Seg(s) => super::hull::segment_hull(*s, clr, 0),
+                Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
+                    V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr, 0),
+            };
+            // HullIntersection(hull, linePath) avec filtre de coins (comme pns_utils)
+            let raw = intersect_strict(&hull, path, false);
+            for mut ip in raw {
+                if !ip.is_corner_our && !ip.is_corner_their {
+                    // valide
+                } else {
+                    if ip.index_our >= hull.segment_count() as i64 {
+                        ip.index_our -= hull.segment_count() as i64;
+                    }
+                    let mut d1: Vec<Seg> = Vec::new();
+                    if ip.is_corner_our {
+                        d1.push(hull.segment(ip.index_our as usize));
+                        let prev = if ip.index_our > 0 { ip.index_our - 1 } else { hull.segment_count() as i64 - 1 };
+                        d1.push(hull.segment(prev as usize));
+                    } else {
+                        d1.push(hull.segment(ip.index_our as usize));
+                    }
+                    let mut d2: Vec<V2> = Vec::new();
+                    if ip.is_corner_their {
+                        if ip.index_their > 0 {
+                            d2.push(path.segment((ip.index_their - 1) as usize).a);
+                        }
+                        if ip.index_their < (path.point_count() - 1) as i64 {
+                            d2.push(path.segment(ip.index_their as usize).b);
+                        }
+                    } else {
+                        d2.push(path.segment(ip.index_their as usize).a);
+                        d2.push(path.segment(ip.index_their as usize).b);
+                    }
+                    let mut valid = false;
+                    for ds in &d1 {
+                        for dp in &d2 {
+                            let side = ((ds.b.x - ds.a.x) as i128) * ((dp.y - ds.a.y) as i128)
+                                - ((ds.b.y - ds.a.y) as i128) * ((dp.x - ds.a.x) as i128);
+                            if side > 0 {
+                                valid = true;
+                            }
+                        }
+                    }
+                    if !valid {
+                        continue;
+                    }
+                }
+                let dist = path_length(path, ip.p, ip.index_their) as i128;
+                if best.as_ref().map(|(_, _, b)| *b).unwrap_or(i128::MAX) > dist {
+                    best = Some((*ob, *l, dist));
+                    if dist == 0 {
+                        break;
+                    }
+                }
+            }
+        }
+        // si aucune intersection trouvée, retourne le premier obstacle (comme le vendor)
+        Some(best.unwrap_or((obstacles[0].0, obstacles[0].1, i64::MAX as i128)))
     }
 
     /// TOPOLOGY::AssembleCluster (simplifié fidèle) : cluster d'obstacles
