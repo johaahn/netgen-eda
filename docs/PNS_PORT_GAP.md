@@ -49,3 +49,18 @@ couche et fait un walkaround propre. Cause : pas de LINE_PLACER/SHOVE/NODE.
 
 Vérification à chaque étape : `tests/test_pns_bitexact.py` (T01–T04) +
 `tests/test_pns_parity.py` (8 tests × 3 engines) + `cargo test pns::`.
+
+## Analyse fonction par fonction (2026-12-29, mise à jour)
+
+Méthodes C++ par fichier vs port Rust (les noms Rust sont en snake_case, le
+matching est fait en casse-insensitive ; « manquantes » = pas de fonction Rust
+de nom équivalent) :
+
+- pns_line.cpp (38) : Walkaround porté ; restent les Drag*/Clip*/Link* (drag interactif, hors scope batch)
+- pns_walkaround.cpp (9) : start/singleStep/Route portés (noms snake_case) ; setters restants triviaux
+- pns_line_placer.cpp (48) : buildInitialLine/rhWalkBase/rhWalkOnly/routeStep/splitHeadTail/handleSelfIntersections/handlePullback/cursorDistMinimum/clipAndCheckCollisions portés ; restent CommitPlacement/Start/Move (cycle de vie interactif)
+- pns_optimizer.cpp (32) : mergeFull/mergeStep/mergeObtuse/mergeColinear/CornerCost portés ; restent fanoutCleanup/smartPads/breakouts (mode shove/fanout)
+- pns_shove.cpp (57) : squelette Run porté ; le cœur (onColliding*, pushLineStack, springback) reste — 2682 ln
+- pns_node.cpp (56) : query_colliding/nearest_obstacle/assemble_cluster portés (simplifiés) ; Branch/Commit/rtree exacts restent
+- pns_topology.cpp (19) : AssembleCluster + clusterOrderKey portés ; le reste (ratnest, tuning) hors scope bit-exact T04
+- pns_item.cpp (8) : modèle porté ; Collide/Format triviaux
