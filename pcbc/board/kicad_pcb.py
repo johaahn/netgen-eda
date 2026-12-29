@@ -627,8 +627,20 @@ def load_kicad_pcb(path, state=None):
             pname = f"zone:{name}" if len(cu_list) == 1 else f"zone:{name}:{cu}"
             state.add_plane(pname, name,
                             layer=_cu_to_pcbc(cu, nlayers), region=region)
-    # règles custom KiCad (.kicad_dru) embarquées à côté du board
-    dru = os.path.splitext(path)[0] + ".kicad_dru"
+    # règles custom KiCad (.kicad_dru) et netclasses (.kicad_pro) à côté du board
+    stem = os.path.splitext(path)[0]
+    pro = stem + ".kicad_pro"
+    if os.path.isfile(pro):
+        import json as _json
+        try:
+            proj = _json.load(open(pro, encoding="utf-8"))
+            assigns = (proj.get("net_settings") or {}).get("netclass_assignments") or (proj.get("board") or {}).get("netclass_assignments") or {}
+            nco = state.data["rules"].setdefault("net_class_of", {})
+            for net, cls in assigns.items():
+                nco[str(net)] = ",".join(cls) if isinstance(cls, list) else str(cls)
+        except Exception:
+            pass
+    dru = stem + ".kicad_dru"
     if os.path.isfile(dru):
         from .kicad_dru import parse_kicad_dru, apply_dru_rules
         apply_dru_rules(state, parse_kicad_dru(dru))

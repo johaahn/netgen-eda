@@ -2109,6 +2109,37 @@ def run_drc(state, expected_nets=None):
                     )
                 )
 
+    # largeur de piste min/max par net (règle .kicad_dru "track_width")
+    for name, opt in state.data["rules"].get("net_options", {}).items():
+        if name not in nets:
+            continue
+        wmin = opt.get("trace_width_min_mm")
+        wmax = opt.get("trace_width_max_mm")
+        if wmin is None and wmax is None:
+            continue
+        entry = nets[name]
+        net_w = float(entry.get("width_mm", class_rules(state, name)["trace_width_mm"]))
+        for seg in entry.get("segments", []):
+            w = float(seg.get("width_mm", net_w))
+            if wmin is not None and w < float(wmin) - _EPS:
+                violations.append(
+                    Violation(
+                        type="min_trace_width",
+                        message=f"trace of {name} : {w:.3f} mm < min {float(wmin):.3f} mm",
+                        rule="min_trace_width",
+                        net=name,
+                    )
+                )
+            if wmax is not None and w > float(wmax) + _EPS:
+                violations.append(
+                    Violation(
+                        type="trace_width",
+                        message=f"trace of {name} : {w:.3f} mm > max {float(wmax):.3f} mm",
+                        rule="trace_width",
+                        net=name,
+                    )
+                )
+
     # longueur cible par net (règle .kicad_dru "length" -> net_options)
     for name, opt in state.data["rules"].get("net_options", {}).items():
         if name not in nets:

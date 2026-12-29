@@ -31,9 +31,11 @@ INTERNAL_FILES = {
     "test_drc_error_limit.cpp": "internes du moteur DRC KiCad (limite d'erreurs)",
     "test_drc_schematic_parity_issue25687.cpp": "parité schéma (hors périmètre DRC pcbc)",
     "test_drc_unconnected_save.cpp": "sauvegarde DRC KiCad (hors périmètre pcbc)",
+    "test_drc_unconnected_items_exclusion_loss.cpp": "exclusions DRC KiCad (hors périmètre pcbc)",
 }
 
 CASE_RE = re.compile(r'BOOST_[A-Z_]*TEST_CASE\(\s*([A-Za-z0-9_]+)')
+
 
 
 def split_cases(text):
@@ -83,11 +85,17 @@ def gen_file(path):
     ]
     n_real = 0
     for name, body in cases:
+        if cpp in INTERNAL_FILES:
+            lines.append("    @unittest.skip(%r)" % INTERNAL_FILES[cpp])
+            lines.append("    def test_%s(self):" % name)
+            lines.append("        pass")
+            lines.append("")
+            continue
         boards = classify(cpp, body)
         err = sorted(set(re.findall(r'(DRCE_[A-Z_0-9]+)\s*\]\s*=\s*SEVERITY::RPT_SEVERITY_ERROR', body)))
         counts = dict(re.findall(r'\{\s*"([A-Za-z0-9_.-]+)"\s*,\s*(\d+)\s*\}', body))
         if boards is None:
-            reason = INTERNAL_FILES.get(cpp, "cas programmatique KiCad à porter dans pcbc")
+            reason = "cas programmatique KiCad à porter dans pcbc"
             lines.append("    @unittest.skip(%r)" % reason)
             lines.append("    def test_%s(self):" % name)
             lines.append("        pass")

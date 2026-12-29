@@ -84,8 +84,11 @@ def parse_kicad_dru(path):
                 constraints.append(_constraint_args(sub))
         m = re.search(r"hasNetclass\('([^']+)'\)", condition) or re.search(r"netClass\s*==\s*'([^']+)'", condition)
         netclass = m.group(1) if m else None
+        netclasses = [c.strip() for c in netclass.split(",")] if netclass else None
+        netnames = re.findall(r"NetName\s*==\s*'([^']+)'", condition)
         for kind, params in constraints:
             entry = {"kind": kind, "name": name, "netclass": netclass,
+                     "netclasses": netclasses, "netnames": netnames,
                      "source": "kicad_dru"}
             entry.update({k: v for k, v in params.items()})
             rules.append(entry)
@@ -98,13 +101,24 @@ def apply_dru_rules(state, dru_rules):
     net_class_of = rules.get("net_class_of", {})
     for r in dru_rules:
         kind = r["kind"]
-        nc = r.get("netclass")
-        nets = [n for n, c in net_class_of.items() if nc is None or c == nc]
+        all_nets = list(state.data["routing"]["nets"].keys())
+        ncs = r.get("netclasses") or ([r["netclass"]] if r.get("netclass") else None)
+        if r.get("netnames"):
+            nets = [n for n in r["netnames"] if n in all_nets]
+        elif ncs:
+            low = {c.lower() for c in ncs}
+            nets = [n for n, c in net_class_of.items()
+                    if set(str(c).split(",")) & set(ncs)
+                    or ({"default"} & low and n not in net_class_of)]
+            if "default" in low:
+                nets += [n for n in all_nets if n not in net_class_of]
+        else:
+            nets = all_nets
         if kind == "skew":
             rules.setdefault("custom_rules", []).append({
                 "kind": "diff_pair_skew",
                 "name": r["name"],
-                "netclass": nc,
+                "netclass": r.get("netclass"),
                 "tolerance_mm": float(r.get("max") or 0.25),
                 "within_diff_pairs": bool(r.get("within_diff_pairs", False)),
             })
@@ -119,6 +133,10 @@ def apply_dru_rules(state, dru_rules):
             for n in nets:
                 opt = rules.setdefault("net_options", {}).setdefault(n, {})
                 if kind == "clearance":
-                    opt["clearance_mm"] = float(r.get("min") or 0.0)
+                    if r.get("min") is not None:
+                        opt["clearance_mm"] = float(r["min"])
                 else:
-                    opt["trace_width_mm"] = float(r.get("min") or r.get("max") or 0.0)
+                    if r.get("min") is not None:
+                        opt["trace_width_min_mm"] = float(r["min"])
+                    if r.get("max") is not None:
+                        opt["trace_width_max_mm"] = float(r["max"])

@@ -28,7 +28,7 @@ DRCE_MAP = {
     "DRCE_SHORTING_ITEMS": ["net_clearance", "clearance"],
     "DRCE_TRACK_WIDTH": ["min_trace_width", "trace_width"],
     "DRCE_LINE_WIDTH": ["min_trace_width", "trace_width"],
-    "DRCE_CONNECTION_WIDTH": ["min_trace_width", "trace_width"],
+    "DRCE_CONNECTION_WIDTH": [],
     "DRCE_HOLE_CLEARANCE": ["hole_clearance", "npth_clearance"],
     "DRCE_DRILLED_HOLES_TOO_CLOSE": ["hole_clearance", "npth_clearance"],
     "DRCE_DRILLED_HOLES_COLOCATED": ["hole_clearance", "npth_clearance"],

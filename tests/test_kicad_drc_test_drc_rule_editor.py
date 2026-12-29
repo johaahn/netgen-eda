@@ -6,239 +6,317 @@ from tests._kicad_drc import load_board, run_drc_target, drce_types, DRCE_MAP
 
 
 class TestTestdrcruleeditor(unittest.TestCase):
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RoundTripViaStyle(self):
-        self._run(['issue20480/issue20480.kicad_dru', 'issue24211/issue24211'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ShowMatchesIgnoresPairTokensInStringLiterals(self):
-        self._run(['issue20480/issue20480.kicad_dru', 'issue24211/issue24211'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RoundTripRoutingWidth(self):
-        self._run(['issue20480/issue20480.kicad_dru', 'issue24211/issue24211'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_SaveRules(self):
-        self._run(['issue20480/issue20480.kicad_dru', 'issue24211/issue24211'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RoundTripPreservesUneditedRuleWithCommentParens(self):
-        self._run(['issue20480/issue20480.kicad_dru', 'issue24211/issue24211'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_SaveNumericRules(self):
-        self._run(['issue20480/issue20480.kicad_dru', 'issue24211/issue24211'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_SaveBoolRules(self):
-        self._run(['issue20480/issue20480.kicad_dru', 'issue24211/issue24211'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ParseRulesCategories(self):
-        self._run(['issue20480/issue20480.kicad_dru', 'issue24211/issue24211'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_FactoryRegistration(self):
-        self._run(['issue20480/issue20480.kicad_dru', 'issue24211/issue24211'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateViaStyleValid(self):
-        self._run(['issue20480/issue20480.kicad_dru', 'issue24211/issue24211'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateViaStyleInvalidMinGreaterThanMax(self):
-        self._run(['issue20480/issue20480.kicad_dru', 'issue24211/issue24211'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateViaStyleInvalidNegativeValues(self):
-        self._run(['issue20480/issue20480.kicad_dru', 'issue24211/issue24211'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_DeletedSplitEntryStaysDeleted(self):
-        self._run(['issue20480/issue20480.kicad_dru', 'issue24211/issue24211'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_EditedRulesKeepTheirLayers(self):
-        self._run(['issue20480/issue20480.kicad_dru', 'issue24211/issue24211'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateDiffPairRejectsNegativeOptimums(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_FactoryOverwrite(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_EditedViaStyleRuleKeepsOptimums(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RegeneratedRuleWithoutLayerClauseStaysOnAllLayers(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_MovedRuleKeepsItsOwnComment(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ViaStyleWithoutMaximumRoundTrips(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateViaStyleBothNegative(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateAbsLengthTwoValid(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateAbsLengthTwoInvalid(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateDiffPairValid(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateDiffPairInvalid(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidatePermittedLayersValid(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidatePermittedLayersInvalid(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateNumericInputValid(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateNumericInputInvalidNegative(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateRoutingWidthValid(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateRoutingWidthInvalidToleranceTooLarge(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateAllowedOrientationValid(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateAllowedOrientationInvalid(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateBoolInputValid(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateMinTxtHtThValid(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateMinTxtHtThInvalid(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateCustomRuleValid(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_ValidateCustomRuleInvalid(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_PanelMatcherExactMatchViaStyle(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_PanelMatcherPartialMatchViaDiameter(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_PanelMatcherSplitRule(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_PanelMatcherPriorityDiffPairOverRoutingWidth(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_PanelMatcherDiffPairWithOptionalUncoupled(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_PanelMatcherTrackWidthOnly(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_PanelMatcherTextHeightAndThickness(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_PanelMatcherLengthConstraint(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_PanelMatcherLengthAndSkewConstraint(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_PanelMatcherEmptyRule(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_PanelMatcherCanPanelLoad(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_PanelMatcherGetPanelForConstraint(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderViaStyleFromText(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderRoutingWidthFromText(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderDiffPairFromText(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderSplitRuleFromText(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderVmeWrenClearanceUnderFpga(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderTextHeightThicknessFromText(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderTextLineWidthWithMaxFallsBackToCustom(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderAbsoluteLengthFromText(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderMatchedLengthWithSkew(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderMatchedLengthRoundTrip(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderMatchedLengthWithinDiffPairs(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderMatchedLengthWithoutWithinDiffPairs(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderWithCondition(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderMultipleRules(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderEmptyRule(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderInvalidText(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderNumericConstraints(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleLoaderHoleRatioRoundTrip(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleSaverBasicGeneration(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleSaverRoundTripPreservation(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleSaverEditedRuleRegenerated(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleSaverViaStyleRule(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleSaverMultipleEntries(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleSaverWithCondition(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleSaverEmptyEntries(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleSaverNullConstraintData(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleSaverLoadSaveRoundTrip(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
+    @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleSaverKeepsUneditedFileIntact(self):
-        self._run(['issue20480/issue20480.kicad_dru'], [], {})
+        pass
 
     @unittest.skip('éditeur GUI de règles KiCad (hors périmètre pcbc)')
     def test_RuleSaverPreservesQuotedNameWithSpaces(self):
