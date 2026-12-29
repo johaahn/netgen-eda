@@ -174,16 +174,51 @@ impl<'a> LinePlacer<'a> {
         false
     }
 
-    /// rhWalkOnly : walkaround + optimize, retourne la nouvelle head.
+    /// LINE_PLACER::route — traduction 1:1 de la boucle routeStep.
     pub fn route(&mut self, p: V2) -> bool {
-        match self.rh_walk_base(p) {
-            Some(l) => {
-                self.head = l;
-                let last = if self.head.point_count() > 0 { self.head.clast_point() } else { self.tail.clast_point() };
-                last == p
+        let mut n_iter = 1i32;
+        let mut go_back = false;
+        let mut fail = false;
+        let mut i = 0;
+        while i < n_iter {
+            let prev_tail = self.tail.clone();
+            let prev_head = self.head.clone();
+            match self.rh_walk_base(p) {
+                Some(l) => {
+                    self.head = l;
+                    self.tail = Line::new(LineChain::new(), self.width, self.layer, self.net);
+                }
+                None => {
+                    self.tail = prev_tail;
+                    self.head = prev_head;
+                    if self.tail.point_count() == 0 {
+                        self.tail.line.pts.push(self.current_start);
+                        self.tail.line.pts.push(self.current_start);
+                    }
+                    fail = true;
+                }
             }
-            None => false,
+            if fail {
+                break;
+            }
+            if handle_self_intersections(&mut self.head.line, &mut self.tail.line, true) {
+                n_iter += 1;
+                go_back = true;
+            }
+            if !go_back && handle_pullback(&self.head.line, &mut self.tail.line) {
+                n_iter += 1;
+                self.head.line.pts.clear();
+                go_back = true;
+            }
+            go_back = false;
+            i += 1;
         }
+        let last = if self.head.point_count() > 0 {
+            self.head.clast_point()
+        } else {
+            self.tail.clast_point()
+        };
+        !fail && last == p
     }
 }
 
