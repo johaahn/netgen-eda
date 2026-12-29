@@ -63,34 +63,13 @@ impl<'a> LinePlacer<'a> {
             init.append_chain(&l1.line);
             init.simplify2();
             // walkaround sur chaque obstacle en collision, comme WALKAROUND::Route
-            let mut path = init.clone();
-            // boucle WALKAROUND::singleStep : on traite l'obstacle LE PLUS PROCHE
-            // (nearestObstacle), pas le premier en collision
-            for _ in 0..32 {
-                let near = self.node.nearest_obstacle(&path, self.width, self.net, self.layer);
-                let Some((ob, _li, _d)) = near else { break };
-                // en collision avec le chemin ?
-                let collides = (0..path.segment_count()).any(|i| {
-                    let ps = Seg { a: path.pts[i], b: path.pts[i + 1], width: self.width };
-                    super::geom::obstacle_collide(ps, ob, self.clearance)
-                });
-                if !collides {
-                    break;
-                }
-                let hull = match ob {
-                    super::geom::Obstacle::Seg(s) => super::hull::segment_hull(s, self.clearance, self.width),
-                    super::geom::Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
-                        V2::new(c.x - hx, c.y - hy),
-                        V2::new(2 * hx, 2 * hy),
-                        self.clearance + (self.width + 1) / 2,
-                        0,
-                    ),
-                };
-                match walkaround(&path, &hull, cw) {
-                    Some(np) => path = np,
-                    None => break,
-                }
-            }
+            // WALKAROUND::Route complet (port fidèle pns_walkaround.cpp)
+            let wa = super::walkaround::Walkaround::new(self.node, &init, self.width, self.layer, self.net);
+            let wr = wa.route(&init);
+            let mut path = match cw {
+                true => wr.lines[super::walkaround::WP_CW].clone(),
+                false => wr.lines[super::walkaround::WP_CCW].clone(),
+            };
             // optimize merge
             let mut cand = Line::new(path.clone(), self.width, self.layer, self.net);
             let obs = self.node_obstacles_on_layer(self.layer);

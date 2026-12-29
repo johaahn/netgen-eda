@@ -379,3 +379,156 @@ mod wa_tests {
         assert!(out.point_count() >= 3);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Port fidèle de la classe WALKAROUND (pns_walkaround.h/cpp) :
+// politiques CW/CCW, singleStep (nearestObstacle + cluster + Walkaround),
+// Route (boucle d'itérations avec limite de longueur).
+// ---------------------------------------------------------------------------
+
+use super::geom::Obstacle;
+use super::hull;
+use super::node::Node;
+
+pub const WP_CW: usize = 0;
+pub const WP_CCW: usize = 1;
+pub const MAX_WALK_POLICIES: usize = 2;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WalkStatus {
+    Stuck,
+    InProgress,
+    AlmostDone,
+    Done,
+}
+
+pub struct WalkResult {
+    pub status: [WalkStatus; MAX_WALK_POLICIES],
+    pub lines: [LineChain; MAX_WALK_POLICIES],
+}
+
+/// PNS::WALKAROUND
+pub struct Walkaround<'a> {
+    pub world: &'a Node,
+    pub width: i64,
+    pub clearance: i64,
+    pub layer: i32,
+    pub net: u32,
+    pub iteration_limit: i32,
+    pub length_expansion_factor: f64,
+    pub enabled: [bool; MAX_WALK_POLICIES],
+    pub initial_length: i64,
+    pub current: WalkResult,
+    pub iteration: i32,
+}
+
+impl<'a> Walkaround<'a> {
+    pub fn new(world: &'a Node, initial: &LineChain, width: i64, layer: i32, net: u32) -> Self {
+        Self {
+            world,
+            width,
+            clearance: world.clearance,
+            layer,
+            net,
+            iteration_limit: 50,
+            length_expansion_factor: 2.0,
+            enabled: [true, true],
+            initial_length: initial.length(),
+            current: WalkResult {
+                status: [WalkStatus::InProgress; MAX_WALK_POLICIES],
+                lines: [initial.clone(), initial.clone()],
+            },
+            iteration: 0,
+        }
+    }
+
+    fn hull_of(&self, ob: Obstacle) -> LineChain {
+        match ob {
+            Obstacle::Seg(s) => hull::segment_hull(s, self.clearance, self.width),
+            Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
+                V2::new(c.x - hx, c.y - hy),
+                V2::new(2 * hx, 2 * hy),
+                self.clearance + (self.width + 1) / 2,
+                0,
+            ),
+        }
+    }
+
+    /// un pas pour une policy : nearestObstacle -> cluster -> walkaround chaque item du cluster
+    fn single_step_policy(&mut self, pol: usize, cw: bool) {
+        if self.current.status[pol] != WalkStatus::InProgress {
+            return;
+        }
+        let line = self.current.lines[pol].clone();
+        let Some((ob, _l, _d)) = self.world.nearest_obstacle(&line, self.width, self.net, self.layer) else {
+            self.current.status[pol] = WalkStatus::Done;
+            return;
+        };
+        let collides = (0..line.segment_count()).any(|i| {
+            let ps = Seg { a: line.pts[i], b: line.pts[i + 1], width: self.width };
+            super::geom::obstacle_collide(ps, ob, self.clearance)
+        });
+        if !collides {
+            self.current.status[pol] = WalkStatus::Done;
+            return;
+        }
+        let cluster_margin = 2 * self.clearance + self.width;
+        let cluster = self.world.assemble_cluster(&ob, self.layer, cluster_margin, 64);
+        let mut path = line.clone();
+        path.simplify2();
+        for cl_item in cluster {
+            let h = self.hull_of(cl_item);
+            match walkaround(&path, &h, cw) {
+                Some(np) => path = np,
+                None => {
+                    self.current.status[pol] = WalkStatus::Stuck;
+                    return;
+                }
+            }
+        }
+        self.current.lines[pol] = path;
+    }
+
+    /// WALKAROUND::Route
+    pub fn route(mut self, initial: &LineChain) -> WalkResult {
+        self.initial_length = initial.length().max(1);
+        while self.iteration < self.iteration_limit {
+            let mut still_in_progress = false;
+            for pol in 0..MAX_WALK_POLICIES {
+                if !self.enabled[pol] {
+                    continue;
+                }
+                self.single_step_policy(pol, pol == WP_CW);
+                let st = self.current.status[pol];
+                if st == WalkStatus::InProgress {
+                    still_in_progress = true;
+                }
+                // limite d'expansion de longueur (m_lengthLimitOn)
+                if st != WalkStatus::Done {
+                    let lf = self.current.lines[pol].length() as f64 / self.initial_length as f64;
+                    if lf > self.length_expansion_factor {
+                        self.current.status[pol] = WalkStatus::AlmostDone;
+                    }
+                }
+            }
+            if !still_in_progress {
+                break;
+            }
+            self.iteration += 1;
+        }
+        for pol in 0..MAX_WALK_POLICIES {
+            let st = &mut self.current.status[pol];
+            let ln = &self.current.lines[pol];
+            if *st == WalkStatus::InProgress {
+                *st = WalkStatus::AlmostDone;
+            }
+            if ln.segment_count() < 1 || ln.pts.first() != initial.pts.first() {
+                *st = WalkStatus::Stuck;
+            }
+            if ln.point_count() > 0 && ln.last() != initial.last() {
+                *st = WalkStatus::AlmostDone;
+            }
+        }
+        self.current
+    }
+}

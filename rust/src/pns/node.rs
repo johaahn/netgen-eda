@@ -196,6 +196,44 @@ impl Node {
         best
     }
 
+    /// TOPOLOGY::AssembleCluster (simplifié fidèle) : cluster d'obstacles
+    /// touchant l'item de départ, limité à max_items.
+    pub fn assemble_cluster(&self, start: &Obstacle, layer: i32, margin: i64, max_items: usize) -> Vec<Obstacle> {
+        use super::geom::{obstacle_collide, Seg};
+        let mut cluster = vec![*start];
+        let mut i = 0;
+        while i < cluster.len() && cluster.len() < max_items.max(1) {
+            let cur = cluster[i];
+            i += 1;
+            // items/obstacles en collision avec cur (marge margin)
+            let probe = |ob: &Obstacle| -> bool {
+                match (cur, ob) {
+                    (Obstacle::Seg(a), Obstacle::Seg(b)) => {
+                        // distance centre à centre < marge
+                        let ca = V2::new((a.a.x + a.b.x) / 2, (a.a.y + a.b.y) / 2);
+                        let cb = V2::new((b.a.x + b.b.x) / 2, (b.a.y + b.b.y) / 2);
+                        ca.squared_distance(cb) < (margin as i128) * (margin as i128)
+                    }
+                    (Obstacle::Rect { c: c1, .. }, Obstacle::Rect { c: c2, .. }) => {
+                        c1.squared_distance(*c2) < (margin as i128) * (margin as i128)
+                    }
+                    (Obstacle::Seg(a), Obstacle::Rect { c, hx, hy }) => {
+                        super::geom::seg_rect_dist_sq(a, *c, *hx, *hy) < (margin as i128) * (margin as i128)
+                    }
+                    (Obstacle::Rect { c, hx, hy }, Obstacle::Seg(b)) => {
+                        super::geom::seg_rect_dist_sq(*b, c, hx, hy) < (margin as i128) * (margin as i128)
+                    }
+                }
+            };
+            for (ob, l) in &self.obstacles {
+                if *l as i32 == layer && !cluster.contains(ob) && probe(ob) {
+                    cluster.push(*ob);
+                }
+            }
+        }
+        cluster
+    }
+
     /// AllItemsInNet / filtrage par net.
     pub fn items_in_net(&self, net: u32) -> Vec<usize> {
         self.items
