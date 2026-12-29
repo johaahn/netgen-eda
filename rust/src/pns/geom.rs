@@ -133,3 +133,58 @@ mod tests {
         assert!((seg_seg_dist(a, b) - 500.0).abs() < 1e-6);
     }
 }
+
+// ---- Collision exacte SEG<->SEG avec clearance (miroir de pns_item.cpp SEGMENT::Collide).
+// Entiers nm : distance au carré en i128, seuil (clearance + w1/2 + w2/2)^2.
+
+/// distance au carré point-segment en entiers (i128), exacte.
+pub fn point_seg_dist_sq(p: V2, s: Seg) -> i128 {
+    let abx = s.b.x - s.a.x;
+    let aby = s.b.y - s.a.y;
+    let apx = p.x - s.a.x;
+    let apy = p.y - s.a.y;
+    let len_sq = abx as i128 * abx as i128 + aby as i128 * aby as i128;
+    let t = if len_sq == 0 { 0 } else { (apx as i128 * abx as i128 + apy as i128 * aby as i128).clamp(0, len_sq) };
+    let cx = s.a.x as i128 + (abx as i128 * t) / len_sq.max(1);
+    let cy = s.a.y as i128 + (aby as i128 * t) / len_sq.max(1);
+    let dx = p.x as i128 - cx;
+    let dy = p.y as i128 - cy;
+    dx * dx + dy * dy
+}
+
+/// true si les deux segments (avec leurs demi-largeurs) sont à moins de `clearance`.
+pub fn seg_seg_collide(a: Seg, b: Seg, clearance: i64) -> bool {
+    let need = clearance + a.width / 2 + b.width / 2;
+    let need_sq = (need as i128) * (need as i128);
+    // distance seg-seg au carré (min des 4 combinaisons point-seg + intersection)
+    if seg_seg_intersect_exact(a, b).is_some() {
+        return true;
+    }
+    let d = point_seg_dist_sq(a.a, b)
+        .min(point_seg_dist_sq(a.b, b))
+        .min(point_seg_dist_sq(b.a, a))
+        .min(point_seg_dist_sq(b.b, a));
+    d < need_sq
+}
+
+#[cfg(test)]
+mod collide_tests {
+    use super::*;
+
+    #[test]
+    fn parallel_gap() {
+        let a = Seg { a: V2::new(0, 0), b: V2::new(1_000_000, 0), width: 200_000 };
+        let b = Seg { a: V2::new(0, 500_000), b: V2::new(1_000_000, 500_000), width: 200_000 };
+        // gap cuivre = 500000 - 100000 - 100000 = 300000 ; clearance 200000 -> OK
+        assert!(!seg_seg_collide(a, b, 200_000));
+        // clearance 300001 -> collision
+        assert!(seg_seg_collide(a, b, 300_001));
+    }
+
+    #[test]
+    fn crossing() {
+        let a = Seg { a: V2::new(0, 0), b: V2::new(1_000_000, 0), width: 200_000 };
+        let b = Seg { a: V2::new(500_000, -1_000_000), b: V2::new(500_000, 1_000_000), width: 200_000 };
+        assert!(seg_seg_collide(a, b, 0));
+    }
+}
