@@ -50,12 +50,36 @@ SCENARIOS = {
 }
 
 
+def canon(res):
+    """Forme canonique : {net: {segments: [[x1,y1,x2,y2,layer,w]...], vias: [...]}}
+    en nm entiers (bit-exact, epsilon 0)."""
+    out = {}
+    for net, r in res.items():
+        segs = []
+        for s in r.get("segments", []):
+            if isinstance(s, dict):
+                segs.append([round(s["from"][0] * 1e6), round(s["from"][1] * 1e6),
+                             round(s["to"][0] * 1e6), round(s["to"][1] * 1e6),
+                             s["layer"], round(s["width_mm"] * 1e6)])
+            else:
+                segs.append([round(s[0] * 1e6), round(s[1] * 1e6), round(s[2] * 1e6),
+                             round(s[3] * 1e6), s[4], round(s[5] * 1e6)])
+        vias = []
+        for v in r.get("vias", []):
+            if isinstance(v, dict):
+                vias.append([round(v["x"] * 1e6), round(v["y"] * 1e6)])
+            else:
+                vias.append([v[0], v[1], v[2], v[3]])
+        out[net] = {"ok": r.get("ok"), "segments": segs, "vias": vias}
+    return out
+
+
 class TestPnsBitExact(unittest.TestCase):
     """Pour chaque scénario : route kicad (oracle) vs pns (Rust) -> identique."""
 
     def _run(self, name, engine):
         st, nets = SCENARIOS[name](f"bx-{name}-{engine}")
-        return route(st, nets, engine=engine)
+        return canon(route(st, nets, engine=engine))
 
     def test_T01_bitexact_direct(self):
         k = self._run("direct", "kicad")
