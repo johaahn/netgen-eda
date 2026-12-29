@@ -385,6 +385,15 @@ Objectif : couvrir la **correction du DRC** (clearance, court-circuits, trous,
 zones, drill, silk…) comme KiCad, chacun en e2e : state JSON → `drc_check` →
 assert des violations attendues. Plan : P0 (~50 critiques) d'abord, puis P1, P2.
 
+### B0. Fait — P0 en place (15/15 OK)
+`tests/test_kicad_drc_p0.py` : 15 cas P0 e2e via `run_drc` → `pcbc_rust.drc_check` /
+`drc_routing` / `drc_connectivity` (R14) — clearance seg-seg / seg-pad / via-seg /
+via-via / via-pad, trou de pad (hole_clearance), largeur min, hors-board,
+court-circuit, connectivité, NC. **Nouveau règle ajoutée côté Rust** :
+clearance via↔cuivre (seg/pad/via) et hole-to-hole dans `drc_routing`
+(rust/src/drc.rs) — absent avant, couvert par les tests ci-dessus.
+Reste : P1 (~100) puis P2 (~150).
+
 ## C. Tests de scénarios (e2e, mêmes fonctions `route`/`unroute`/`drc_check`)
 | Scénario | Fichier | Objectif |
 |---|---|---|
