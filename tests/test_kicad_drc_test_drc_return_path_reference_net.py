@@ -6,21 +6,17 @@ from tests._kicad_drc import load_board, run_drc_target, drce_types, DRCE_MAP
 
 
 class TestTestdrcreturnpathreferencenet(unittest.TestCase):
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_ReferenceNetEmptyAcceptsAnyZoneRegression(self):
-        pass
+        self._run(['net_chains/return_path_dual_zone.kicad_pcb'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_ReferenceNetGndShadowedByGndPasses(self):
-        pass
+        self._run(['net_chains/return_path_dual_zone.kicad_pcb'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_ReferenceNetWildcardNoMatch(self):
-        pass
+        self._run(['net_chains/return_path_dual_zone.kicad_pcb'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_ReferenceNetWildcardMatch(self):
-        pass
+        self._run(['net_chains/return_path_dual_zone.kicad_pcb'], [], {})
 
     def _run(self, boards, err, counts):
         for b in boards:

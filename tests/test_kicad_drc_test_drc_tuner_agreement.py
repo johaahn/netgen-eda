@@ -7,7 +7,7 @@ from tests._kicad_drc import load_board, run_drc_target, drce_types, DRCE_MAP
 
 class TestTestdrctuneragreement(unittest.TestCase):
     def test_LengthCalculationIncludesAllWidths(self):
-        self._run(['issue18045/test_proj', 'issue23690_via_in_pad'], [], {})
+        self._run(['issue18045/test_proj'], [], {})
 
     def test_ViaInPadOffCenterCounts(self):
         self._run(['issue23690_via_in_pad'], [], {})

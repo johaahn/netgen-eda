@@ -9,7 +9,7 @@ class TestTestdrcreturnpathzonebbox(unittest.TestCase):
     @unittest.expectedFailure
     def test_ZoneSpatialFilterFiresForUnshadowedChain(self):
         """DRCE non couvert par le DRC pcbc: DRCE_NET_CHAIN_RETURN_PATH_BREAK"""
-        self._run([], ['DRCE_NET_CHAIN_RETURN_PATH_BREAK'], {})
+        self._run(['net_chains/return_path_zone_bbox.kicad_pcb'], ['DRCE_NET_CHAIN_RETURN_PATH_BREAK'], {})
 
     def _run(self, boards, err, counts):
         for b in boards:

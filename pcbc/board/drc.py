@@ -155,8 +155,27 @@ def vias_needed_for_current(current_a, drill_mm, t_mm=0.035, delta_t_c=10.0):
     return max(1, int(math.ceil(float(current_a) / cap - 1e-12)))
 
 
+def via_span_mm(state, via):
+    """Portée électrique d'un via (mm) : épaisseur du stackup entre ses couches
+    (via traversant = épaisseur totale du board), comme le calcul de longueur KiCad."""
+    stk = state.data["board"].get("stackup") or {}
+    layers = stk.get("layers") or []
+    if not layers:
+        return 0.0
+    span = via.get("span_layers") or via.get("layers")
+    if span and len(span) == 2:
+        names = [l["name"] for l in layers]
+        try:
+            i, j = names.index(span[0]), names.index(span[1])
+        except ValueError:
+            return stk.get("total_mm", 0.0)
+        lo, hi = min(i, j), max(i, j)
+        return sum(l["thickness_mm"] for l in layers[lo:hi + 1])
+    return stk.get("total_mm", 0.0)
+
+
 def net_length_mm(state, net):
-    """Length routed of a net (mm) : somme of segments (vias no counted)."""
+    """Length routed of a net (mm) : somme of segments + portée électrique des vias."""
     entry = state.data["routing"]["nets"].get(net)
     if entry is None:
         return 0.0
@@ -164,6 +183,8 @@ def net_length_mm(state, net):
     for seg in entry.get("segments", []):
         a, b = _seg_of(seg)
         total += math.hypot(b[0] - a[0], b[1] - a[1])
+    for via in entry.get("vias", []):
+        total += via_span_mm(state, via)
     return total
 
 # Rules geometric by class IPC (inspired of IPC-2221, values by default

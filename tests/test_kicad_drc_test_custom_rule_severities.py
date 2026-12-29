@@ -7,7 +7,7 @@ from tests._kicad_drc import load_board, run_drc_target, drce_types, DRCE_MAP
 
 class TestTestcustomruleseverities(unittest.TestCase):
     def test_DRCCustomRuleSeverityTest(self):
-        self._run(['issue24264/issue24264', 'severities'], [], {})
+        self._run(['issue24264/issue24264'], [], {})
 
     def test_DRCMarkerKeepsRuleSeverityAcrossRecompile(self):
         self._run(['issue24264/issue24264'], [], {})

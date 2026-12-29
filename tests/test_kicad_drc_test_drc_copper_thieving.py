@@ -7,7 +7,7 @@ from tests._kicad_drc import load_board, run_drc_target, drce_types, DRCE_MAP
 
 class TestTestdrccopperthieving(unittest.TestCase):
     def test_ThievingZoneProducesNoIsolatedCopperViolations(self):
-        self._run(['drc_copper_thieving/copper_thieving', 'drc_copper_thieving/copper_thieving.kicad_pcb'], [], {})
+        self._run(['drc_copper_thieving/copper_thieving.kicad_pcb'], [], {})
 
     def _run(self, boards, err, counts):
         for b in boards:

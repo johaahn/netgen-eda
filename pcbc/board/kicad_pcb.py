@@ -337,6 +337,30 @@ def load_kicad_pcb(path, state=None):
                 and isinstance(e[1], (int, float)):
             net_names[int(e[1])] = str(e[2]) if len(e) > 2 else ""
 
+    # stackup (épaisseurs) pour la longueur électrique des vias
+    _stackup = None
+    st = _child(root, "setup")
+    if st:
+        stk = _child(st, "stackup")
+        if stk:
+            layers = []
+            total = 0.0
+            for e in stk:
+                if isinstance(e, list) and e and e[0] == "layer" and len(e) > 1:
+                    name = str(e[1]).strip('"')
+                    th = 0.0
+                    typ = ""
+                    for sub in e[2:]:
+                        if isinstance(sub, list) and sub:
+                            if sub[0] == "thickness":
+                                th = float(sub[1])
+                            elif sub[0] == "type":
+                                typ = str(sub[1]).strip('"')
+                    layers.append({"name": name, "type": typ, "thickness_mm": th})
+                    if typ in ("copper", "prepreg", "core"):
+                        total += th
+            _stackup = {"layers": layers, "total_mm": total}
+
     # couches cuivre -> nombre de couches
     cu_layers = []
     layers_block = _child(root, "layers")
@@ -368,6 +392,8 @@ def load_kicad_pcb(path, state=None):
 
     if state is None:
         state = BoardState()
+    if _stackup is not None:
+        state.data["board"]["stackup"] = _stackup
     state.set_board(w, h, layers=nlayers, ipc_class="2")
     # contour : on reconstruit l'outline (points + arcs) en chaînant les éléments
     # Edge.Cuts par leurs extrémités (l'ordre du fichier est quelconque)

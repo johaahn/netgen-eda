@@ -7,7 +7,7 @@ from tests._kicad_drc import load_board, run_drc_target, drce_types, DRCE_MAP
 
 class TestTestdrcnetclassliteral(unittest.TestCase):
     def test_DRCNetclassNameEndingInBackslash(self):
-        self._run([], [], {})
+        self._run(['connection_width_rules'], [], {})
 
     def _run(self, boards, err, counts):
         for b in boards:

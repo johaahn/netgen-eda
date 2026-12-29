@@ -9,27 +9,27 @@ class TestTestsoldermaskbridging(unittest.TestCase):
     @unittest.expectedFailure
     def test_DRCSolderMaskBridgingTest(self):
         """DRCE non couvert par le DRC pcbc: DRCE_SOLDERMASK_BRIDGE"""
-        self._run(['issue24951/issue24951', 'npth_mask_bridge_test'], ['DRCE_SOLDERMASK_BRIDGE'], {})
+        self._run(['issue24951/issue24951'], ['DRCE_SOLDERMASK_BRIDGE'], {})
 
     @unittest.expectedFailure
     def test_DRCSolderMaskBridgeDeterminismTest(self):
         """DRCE non couvert par le DRC pcbc: DRCE_SOLDERMASK_BRIDGE"""
-        self._run(['issue24951/issue24951', 'npth_mask_bridge_test'], ['DRCE_SOLDERMASK_BRIDGE'], {})
+        self._run(['issue24951/issue24951'], ['DRCE_SOLDERMASK_BRIDGE'], {})
 
     @unittest.expectedFailure
     def test_DRCSolderMaskBridgeAllTracksTest(self):
         """DRCE non couvert par le DRC pcbc: DRCE_SOLDERMASK_BRIDGE"""
-        self._run(['npth_mask_bridge_test'], ['DRCE_SOLDERMASK_BRIDGE'], {})
+        self._run(['brd_name', 'npth_mask_bridge_test', 'wxT'], ['DRCE_SOLDERMASK_BRIDGE'], {})
 
     @unittest.expectedFailure
     def test_DRCSolderMaskBridgeSingleErrorTest(self):
         """DRCE non couvert par le DRC pcbc: DRCE_SOLDERMASK_BRIDGE"""
-        self._run(['npth_mask_bridge_test'], ['DRCE_SOLDERMASK_BRIDGE'], {})
+        self._run(['brd_name', 'npth_mask_bridge_test', 'wxT'], ['DRCE_SOLDERMASK_BRIDGE'], {})
 
     @unittest.expectedFailure
     def test_DRCTrackToPadBridgeTest(self):
         """DRCE non couvert par le DRC pcbc: DRCE_SOLDERMASK_BRIDGE"""
-        self._run(['npth_mask_bridge_test'], ['DRCE_SOLDERMASK_BRIDGE'], {})
+        self._run(['brd_name', 'npth_mask_bridge_test', 'wxT'], ['DRCE_SOLDERMASK_BRIDGE'], {})
 
     @unittest.expectedFailure
     def test_DRCSolderMaskNPTHBridge(self):

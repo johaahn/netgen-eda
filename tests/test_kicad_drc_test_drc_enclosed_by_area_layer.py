@@ -7,7 +7,7 @@ from tests._kicad_drc import load_board, run_drc_target, drce_types, DRCE_MAP
 
 class TestTestdrcenclosedbyarealayer(unittest.TestCase):
     def test_EnclosedByAreaHonorsEvaluationLayer(self):
-        self._run(['issue21184/issue21184', 'issue21184/issue21184.kicad_pcb'], [], {})
+        self._run(['issue21184/issue21184.kicad_pcb'], [], {})
 
     def _run(self, boards, err, counts):
         for b in boards:

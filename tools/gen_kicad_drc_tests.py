@@ -24,14 +24,18 @@ KICAD_SRC = os.environ.get("KICAD_SRC", "/tmp/kicad")
 SRC = os.path.join(KICAD_SRC, "qa", "tests", "pcbnew", "drc")
 OUT = os.path.join(ROOT, "tests")
 
-INTERNAL_FILES = {
-    "test_drc_rule_editor.cpp": "éditeur GUI de règles KiCad (hors périmètre pcbc)",
-    "test_drc_rule_document.cpp": "parseur de document de règles KiCad (hors périmètre pcbc)",
-    "test_drc_prepared_candidates.cpp": "internes du moteur DRC KiCad (candidats préparés)",
-    "test_drc_error_limit.cpp": "internes du moteur DRC KiCad (limite d'erreurs)",
-    "test_drc_schematic_parity_issue25687.cpp": "parité schéma (hors périmètre DRC pcbc)",
-    "test_drc_unconnected_save.cpp": "sauvegarde DRC KiCad (hors périmètre pcbc)",
-    "test_drc_unconnected_items_exclusion_loss.cpp": "exclusions DRC KiCad (hors périmètre pcbc)",
+# Fichiers KiCad hors périmètre pcbc : non générés du tout.
+# pcbc n'a ni GUI (éditeur de règles), ni parseur de document de règles,
+# ni les internes du moteur DRC KiCad, ni la parité schéma, ni la
+# persistance des exclusions DRC.
+OUT_OF_SCOPE_FILES = {
+    "test_drc_rule_editor.cpp",
+    "test_drc_rule_document.cpp",
+    "test_drc_prepared_candidates.cpp",
+    "test_drc_error_limit.cpp",
+    "test_drc_schematic_parity_issue25687.cpp",
+    "test_drc_unconnected_save.cpp",
+    "test_drc_unconnected_items_exclusion_loss.cpp",
 }
 
 CASE_RE = re.compile(r'BOOST_[A-Z_]*TEST_CASE\(\s*([A-Za-z0-9_]+)')
@@ -53,17 +57,35 @@ def split_cases(text):
     return cases
 
 
-def classify(cpp, body):
+def file_boards(filetext):
+    """Boards référencés n'importe où dans le fichier (helpers compris)."""
     boards = set()
-    for m in re.finditer(r'LoadBoard\(\s*m_settingsManager\s*,\s*"([^"]+)"', body):
-        boards.add(m.group(1))
-    for m in re.finditer(r'RequireBoardFromPcbnewQAData\(\s*"([^"]+\.kicad_pcb)"', body):
+    for m in re.finditer(r'LoadBoard\(\s*\w+\s*,\s*([A-Za-z0-9_.]+|"[^"]+")', filetext):
+        b = m.group(1).strip('"')
+        if re.match(r'^[A-Za-z0-9_.-]+$', b):
+            boards.add(b)
+    for m in re.finditer(r'RequireBoardFromPcbnewQAData\(\s*"([^"]+\.kicad_pcb)"', filetext):
         boards.add(m.group(1)[:-len(".kicad_pcb")])
-    for m in re.finditer(r'\{\s*"([A-Za-z0-9_.-]+)"\s*,\s*(\d+)\s*\}', body):
+    for m in re.finditer(r'"([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+)"', filetext):
         boards.add(m.group(1))
+    return boards
+
+
+def classify(cpp, body, filetext):
+    boards = set()
     for m in re.finditer(r'"([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+)"', body):
         boards.add(m.group(1))
-    if "LoadBoard" not in body and "RequireBoardFromPcbnewQAData" not in body and not boards:
+    for m in re.finditer(r'\{\s*"([A-Za-z0-9_.-]+)"\s*,\s*\d+\s*\}', body):
+        boards.add(m.group(1))
+    if not boards and ("LoadBoard" in filetext or "RequireBoardFromPcbnewQAData" in filetext):
+        # le cas passe par un helper du fichier : boards du fichier mentionnés
+        # dans le cas, sinon tous les boards du fichier
+        fb = file_boards(filetext)
+        inbody = {b for b in fb if b in body or b.split("/")[-1] in body}
+        boards = inbody or fb
+        if boards:
+            return sorted(boards)
+    if not boards:
         return None
     return sorted(boards)
 
@@ -73,6 +95,7 @@ def gen_file(path):
     base = cpp[:-4]
     text = open(path, encoding="utf-8", errors="replace").read()
     cases = split_cases(text)
+    fboards = file_boards(text)
     lines = [
         '"""Tests DRC portés de KiCad: qa/tests/pcbnew/drc/%s (%d cas).' % (cpp, len(cases)),
         'Généré par tools/gen_kicad_drc_tests.py — ne pas éditer à la main.',
@@ -85,15 +108,12 @@ def gen_file(path):
     ]
     n_real = 0
     for name, body in cases:
-        if cpp in INTERNAL_FILES:
-            lines.append("    @unittest.skip(%r)" % INTERNAL_FILES[cpp])
-            lines.append("    def test_%s(self):" % name)
-            lines.append("        pass")
-            lines.append("")
-            continue
-        boards = classify(cpp, body)
+        boards = classify(cpp, body, text)
         err = sorted(set(re.findall(r'(DRCE_[A-Z_0-9]+)\s*\]\s*=\s*SEVERITY::RPT_SEVERITY_ERROR', body)))
         counts = dict(re.findall(r'\{\s*"([A-Za-z0-9_.-]+)"\s*,\s*(\d+)\s*\}', body))
+        for m in re.finditer(r'"([A-Za-z0-9_./-]+)"\s*,\s*(\d+)\s*\)', body):
+            counts.setdefault(m.group(1).split("/")[-1], m.group(2))
+            counts.setdefault(m.group(1), m.group(2))
         if boards is None:
             reason = "cas programmatique KiCad à porter dans pcbc"
             lines.append("    @unittest.skip(%r)" % reason)
@@ -133,6 +153,7 @@ def gen_file(path):
 def main():
     total = real = 0
     files = sorted(glob.glob(os.path.join(SRC, "test_*.cpp")))
+    files = [p for p in files if os.path.basename(p) not in OUT_OF_SCOPE_FILES]
     for path in files:
         n, r = gen_file(path)
         total += n

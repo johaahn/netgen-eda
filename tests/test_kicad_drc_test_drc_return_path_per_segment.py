@@ -6,13 +6,11 @@ from tests._kicad_drc import load_board, run_drc_target, drce_types, DRCE_MAP
 
 
 class TestTestdrcreturnpathpersegment(unittest.TestCase):
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_PartiallyShadowedTrunkReportsOneMarker(self):
-        pass
+        self._run(['net_chains/return_path_partial.kicad_pcb', 'net_chains/return_path_unshadowed.kicad_pcb'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_FullyUnshadowedTrunkReportsOneMarker(self):
-        pass
+        self._run(['net_chains/return_path_partial.kicad_pcb', 'net_chains/return_path_unshadowed.kicad_pcb'], [], {})
 
     def _run(self, boards, err, counts):
         for b in boards:

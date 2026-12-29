@@ -21,13 +21,11 @@ class TestTestdrcstublength(unittest.TestCase):
         """DRCE non couvert par le DRC pcbc: DRCE_NET_CHAIN_STUB_TOO_LONG"""
         self._run(['net_chains/stub_length_pad_to_die.kicad_pcb'], ['DRCE_NET_CHAIN_STUB_TOO_LONG'], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_StubLengthAcceptsTimeDomainUnits(self):
-        pass
+        self._run(['net_chains/stub_length.kicad_pcb', 'net_chains/stub_length_pad_to_die.kicad_pcb', 'net_chains/stub_length_two_net.kicad_pcb'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_ReturnPathDoesNotCarryTimeDomainOption(self):
-        pass
+        self._run(['net_chains/stub_length.kicad_pcb', 'net_chains/stub_length_pad_to_die.kicad_pcb', 'net_chains/stub_length_two_net.kicad_pcb'], [], {})
 
     def _run(self, boards, err, counts):
         for b in boards:

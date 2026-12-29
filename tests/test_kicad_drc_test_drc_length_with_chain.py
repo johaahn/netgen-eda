@@ -7,7 +7,7 @@ from tests._kicad_drc import load_board, run_drc_target, drce_types, DRCE_MAP
 
 class TestTestdrclengthwithchain(unittest.TestCase):
     def test_PerNetLengthFiresAlongsideChainLength(self):
-        self._run([], ['DRCE_LENGTH_OUT_OF_RANGE'], {})
+        self._run(['net_chains/length_with_chain.kicad_pcb'], ['DRCE_LENGTH_OUT_OF_RANGE'], {})
 
     def _run(self, boards, err, counts):
         for b in boards:

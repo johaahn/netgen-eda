@@ -6,9 +6,8 @@ from tests._kicad_drc import load_board, run_drc_target, drce_types, DRCE_MAP
 
 
 class TestTestdrcissue23868(unittest.TestCase):
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_DRCIssue23868PropagationDelayCacheAfterLoad(self):
-        pass
+        self._run(['issue23868/issue23868.kicad_pcb', 'issue23868/issue23868.kicad_pro'], ['DRCE_LENGTH_OUT_OF_RANGE'], {})
 
     def _run(self, boards, err, counts):
         for b in boards:

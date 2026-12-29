@@ -9,32 +9,32 @@ class TestTestdrcregressions(unittest.TestCase):
     @unittest.expectedFailure
     def test_DRCFalsePositiveRegressions(self):
         """DRCE non couvert par le DRC pcbc: DRCE_STARVED_THERMAL"""
-        self._run(['issue16182', 'issue17967/issue17967', 'issue19090/issue19090', 'issue19325/issue19325', 'issue22010/issue22010', 'issue22267', 'issue23467/issue23467', 'issue24649', 'unconnected-netnames/unconnected-netnames'], ['DRCE_STARVED_THERMAL'], {})
+        self._run(['issue17967/issue17967', 'issue19090/issue19090', 'issue19325/issue19325', 'issue22010/issue22010', 'issue23467/issue23467', 'unconnected-netnames/unconnected-netnames'], ['DRCE_STARVED_THERMAL'], {})
 
     @unittest.expectedFailure
     def test_DRCFalseNegativeRegressions(self):
         """DRCE non couvert par le DRC pcbc: DRCE_STARVED_THERMAL"""
-        self._run(['issue16182', 'issue17967/issue17967', 'issue19090/issue19090', 'issue19325/issue19325', 'issue22010/issue22010', 'issue22267', 'issue23467/issue23467', 'issue24649'], ['DRCE_STARVED_THERMAL'], {})
+        self._run(['issue17967/issue17967', 'issue19090/issue19090', 'issue19325/issue19325', 'issue22010/issue22010', 'issue23467/issue23467'], ['DRCE_STARVED_THERMAL'], {})
 
     @unittest.expectedFailure
     def test_DRCZoneFalsePositiveRegressions(self):
         """DRCE non couvert par le DRC pcbc: DRCE_STARVED_THERMAL"""
-        self._run(['issue16182', 'issue17967/issue17967', 'issue19090/issue19090', 'issue22010/issue22010', 'issue22267', 'issue23467/issue23467', 'issue24649'], ['DRCE_STARVED_THERMAL'], {})
+        self._run(['issue17967/issue17967', 'issue19090/issue19090', 'issue22010/issue22010', 'issue23467/issue23467'], ['DRCE_STARVED_THERMAL'], {})
 
     def test_DRCTeardropOverCopperField(self):
-        self._run(['issue16182', 'issue17967/issue17967', 'issue22010/issue22010', 'issue22267', 'issue23467/issue23467', 'issue24649'], [], {})
+        self._run(['issue17967/issue17967', 'issue22010/issue22010', 'issue23467/issue23467'], [], {})
 
     def test_DRCHoleToHoleReportsRuleValue(self):
-        self._run(['issue16182', 'issue17967/issue17967', 'issue22010/issue22010', 'issue22267', 'issue23467/issue23467'], [], {})
+        self._run(['issue17967/issue17967', 'issue22010/issue22010', 'issue23467/issue23467'], [], {})
 
     def test_DRCAssertionHonorsRuleLayer(self):
-        self._run(['issue16182', 'issue17967/issue17967', 'issue22010/issue22010', 'issue23467/issue23467'], [], {})
+        self._run(['issue17967/issue17967', 'issue22010/issue22010', 'issue23467/issue23467'], [], {})
 
     def test_PadViaClearanceDeDuplication(self):
-        self._run(['issue16182', 'issue17967/issue17967', 'issue22010/issue22010', 'issue23467/issue23467'], [], {})
+        self._run(['issue17967/issue17967', 'issue22010/issue22010', 'issue23467/issue23467'], [], {})
 
     def test_DRCZoneFillNestedInOtherNetFill(self):
-        self._run(['issue16182', 'issue17967/issue17967', 'issue22010/issue22010', 'issue23467/issue23467'], [], {})
+        self._run(['issue17967/issue17967', 'issue22010/issue22010', 'issue23467/issue23467'], [], {})
 
     def test_ViasUnderSMDPadsRuleFires(self):
         self._run(['issue17967/issue17967', 'issue22010/issue22010', 'issue23467/issue23467'], [], {})

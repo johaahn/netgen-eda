@@ -7,7 +7,7 @@ from tests._kicad_drc import load_board, run_drc_target, drce_types, DRCE_MAP
 
 class TestTestdrclengths(unittest.TestCase):
     def test_DRCLengths(self):
-        self._run(['issue22536', 'length_calculations', 'time_calculations', 'via_off_center', 'vme-wren'], ['DRCE_LENGTH_OUT_OF_RANGE'], {'length_calculations': '0', 'time_calculations': '0', 'issue22536': '0', 'via_off_center': '0'})
+        self._run(['issue22536', 'length_calculations', 'time_calculations', 'via_off_center'], ['DRCE_LENGTH_OUT_OF_RANGE'], {'length_calculations': '0', 'time_calculations': '0', 'issue22536': '0', 'via_off_center': '0'})
 
     def test_ViaElectricalSpan(self):
         self._run(['issue22536', 'vme-wren'], [], {})

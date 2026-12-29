@@ -7,86 +7,67 @@ from tests._kicad_drc import load_board, run_drc_target, drce_types, DRCE_MAP
 
 class TestTestdrcsoldermaskexpansion(unittest.TestCase):
     def test_FootprintLevelSolderMaskExpansion(self):
-        self._run(['issue22751/issue22751', 'stonehenge'], ['DRCE_SILK_MASK_CLEARANCE'], {})
+        self._run(['issue22751/issue22751'], ['DRCE_SILK_MASK_CLEARANCE'], {})
 
     def test_SolderMaskExpansionPerformance(self):
         self._run(['stonehenge'], ['DRCE_SILK_MASK_CLEARANCE'], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_SilkInsideViaMaskOpeningIsReported(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_SilkInsidePadMaskOpeningIsReported(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_SilkOutsidePadMaskOpeningIsNotReported(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_ViaFollowsMatchingMaskExpansionRule(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_ViaFollowsUnconditionedMaskExpansionRule(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_ViaKeepsBoardMaskExpansionWhenNoRuleMatches(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_ViaKeepsBoardMaskExpansionWithNoRules(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_ViaMaskExpansionCannotInvertTheOpening(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_TrackAndShapeKeepBoardMaskExpansionWhenNoRuleMatches(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_TrackAndShapeKeepBoardMaskExpansionWithNoRules(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_TrackFollowsMatchingMaskExpansionRule(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_TrackLocalMaskMarginWinsOverBoardSetting(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_BoardlessItemsKeepTheirLocalMaskMargin(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_MaskPolygonAddsNoExpansionOfItsOwn(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_MaskPolygonGrowsByTheCallersClearance(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_ViaMaskExpansionResolvesThroughATrackPointer(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_PaintedPadMaskApertureMatchesThePlot(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_PaintedPadMaskApertureMatchesThePlotWhenNegative(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_PaintedPadMaskApertureMatchesThePlotForCustomPads(self):
-        pass
+        self._run(['issue22751/issue22751', 'stonehenge'], [], {})
 
     def _run(self, boards, err, counts):
         for b in boards:

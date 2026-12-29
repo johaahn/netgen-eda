@@ -57,21 +57,17 @@ class TestTestdrccreepage(unittest.TestCase):
     def test_CreepageNPTHBetweenPadsIssue24286(self):
         self._run(['issue24286/issue24286'], ['DRCE_CREEPAGE'], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_CreepageCircleToHoleKeepsReachableTangent(self):
-        pass
+        self._run(['creepage/creepage'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_CreepageCircleInsideHoleKeepsRadialGap(self):
-        pass
+        self._run(['creepage/creepage'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_CreepageStadiumCapsBlockOuterSide(self):
-        pass
+        self._run(['creepage/creepage', 'creepage/creepage_malformed_edge', 'creepage_slots/creepage_slots', 'issue20480/issue20480', 'issue21482/issue21482', 'issue23389/issue23389', 'issue23578/issue23578', 'issue23658/issue23658', 'issue24286/issue24286', 'issue24523/issue24523', 'issue24543/issue24543', 'issue24544/issue24544', 'issue24597/issue24597', 'issue24853/issue24853'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_CreepageStadiumCapsArcOutward(self):
-        pass
+        self._run(['creepage/creepage', 'creepage/creepage_malformed_edge', 'creepage_slots/creepage_slots', 'issue20480/issue20480', 'issue21482/issue21482', 'issue23389/issue23389', 'issue23578/issue23578', 'issue23658/issue23658', 'issue24286/issue24286', 'issue24523/issue24523', 'issue24543/issue24543', 'issue24544/issue24544', 'issue24597/issue24597', 'issue24853/issue24853'], [], {})
 
     def _run(self, boards, err, counts):
         for b in boards:

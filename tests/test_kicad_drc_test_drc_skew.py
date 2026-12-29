@@ -9,13 +9,11 @@ class TestTestdrcskew(unittest.TestCase):
     def test_DRCSkew(self):
         self._run(['skew_group_matched_drc', 'skew_within_diff_pairs_drc'], ['DRCE_SKEW_OUT_OF_RANGE'], {'skew_within_diff_pairs_drc': '2', 'skew_group_matched_drc': '5'})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_SkewMinimumNotTestedAgainstReferenceNet(self):
-        pass
+        self._run(['diff_pair_uncoupled_tuning_drc', 'test.first'], [], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_SkewMinimumStillCatchesUnderSkewedPair(self):
-        pass
+        self._run(['diff_pair_uncoupled_tuning_drc', 'test.first'], [], {})
 
     def _run(self, boards, err, counts):
         for b in boards:

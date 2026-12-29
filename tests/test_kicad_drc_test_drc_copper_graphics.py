@@ -12,9 +12,8 @@ class TestTestdrccoppergraphics(unittest.TestCase):
     def test_DRCCopperGraphicLineEndingMatrix(self):
         self._run(['line_ending_drc/line_ending_drc_fail', 'line_ending_drc/line_ending_drc_pass'], ['DRCE_CLEARANCE', 'DRCE_SHORTING_ITEMS'], {})
 
-    @unittest.skip('cas programmatique KiCad à porter dans pcbc')
     def test_DRCCopperGraphicLineEndingAgainstTrack(self):
-        pass
+        self._run(['aBoardName', 'brd_name', 'line_ending_drc/line_ending_drc_fail', 'line_ending_drc/line_ending_drc_pass'], ['DRCE_CLEARANCE', 'DRCE_SHORTING_ITEMS'], {})
 
     def _run(self, boards, err, counts):
         for b in boards:
