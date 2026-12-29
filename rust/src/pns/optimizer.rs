@@ -231,9 +231,9 @@ mod dbg2 {
 // Port fidèle de pns_optimizer.cpp : mergeObtuse, mergeColinear, Optimize.
 // ---------------------------------------------------------------------------
 
-/// DIRECTION_45::IsObtuse entre deux segments (fidèle : angle > 90° et < 180°).
+/// DIRECTION_45::IsObtuse entre deux segments — version stricte (direction45).
 pub fn is_obtuse(a: Seg, b: Seg) -> bool {
-    matches!(angle_between(a, b), Angle::Obtuse)
+    super::direction45::is_obtuse(super::direction45::dir_of_seg(a), super::direction45::dir_of_seg(b))
 }
 
 /// intersection des droites portant s1 et s2 (comme SEG::IntersectLines).
