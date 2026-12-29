@@ -47,7 +47,8 @@ impl<'a> LinePlacer<'a> {
 
     /// Construit la ligne initiale mitrée 45° (buildInitialLine, RM_Walkaround).
     fn build_initial_line(&self, p: V2, round0: bool) -> Line {
-        let mut l = build_initial_trace(self.current_start, p, true, CornerMode::Mitered45);
+        // sans tail, KiCad utilise guessedDir.BuildInitialTrace(p_start, p, false, MITERED_45)
+        let mut l = build_initial_trace(self.current_start, p, false, CornerMode::Mitered45);
         if !round0 {
             // idem KiCad : pas de via en mode walkaround
         }
