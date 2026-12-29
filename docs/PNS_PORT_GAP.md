@@ -84,3 +84,19 @@ walkaround près du but (projection inLast / clip cursorDistMinimum) quand des s
 accumulés d'autres nets sont présents, ex. LED5 job B : notre ligne CCW finit en
 (-0.5,55.5) vs vendor (-0.4,55). Piste : fidélité du walk vertex-graph autour du hull
 octogonal de segment accumulé (dernier step avant le but).
+
+
+## Mise à jour (session courante, branche vibe/pns-bitexact-ring-1604bd)
+
+Portés et testés unitairement des DEUX côtés (oracle C++ `vendor/kicad-pns/build/pns_selftest` vs Rust `cargo test selftest_print`, comparés par `tests/compare_selftest.sh` — SELFTEST OK) :
+- geom.rs (V2/Seg/LineChain, rescale arrondi, intersect_strict borné, obstacle_collide, **EuclideanNorm = llround(hypot) kimath**, path_length)
+- hull.rs (SegmentHull/OctagonalHull), direction45.rs (BuildInitialTrace mitered45, construct_, Angle), mouse_trail_tracer.rs (GetPosture complet), utils.rs (LongestCoveringSegment), via.rs/hole.rs/sizes.rs
+- walkaround.rs (LINE::Walkaround graphe de sommets + WALKAROUND::Route CW/CCW), topology.rs (AssembleCluster fidèle : clusterOrderKey/tie, items_collide, trackOnTrack, max 2048), node.rs (NearestObstacle par index + QueryColliding), line_placer.rs (routeStep/rhWalkBase/rhWalkOnly/cursorDistMinimum/clipAndCheckCollisions/splitHeadTail/mergeHead/reduceTail/handleSelfIntersections/handlePullback/optimizeTailHeadTransition/Start/Move/buildInitialLine avec mouse-trail)
+- shove.rs : squelette fidèle shoveMainLoop/shoveIteration (ordre SOLID/VIA/SEGMENT, pile, reconstructHeads)
+- processCluster : timeout wallclock 0 ms porté tel quel (shim inchangé, check_intact INTACT)
+
+Tests : cargo pns:: 20/20 ; selftest oracle==rust ; bitexact T01-T03 OK, T04 ring 10/20 ; parité pns/kicad 8/8.
+
+Bloqueur T04 restant : la trace oracle montre 2 « processCluster timeout » (shim m_PNSProcessClusterTimeout=0) — le walk vendor est tronqué après ~2 items/cluster, donc dépendant du wallclock ; notre port Rust (plus rapide) tronque ailleurs. Tant que le shim reste à 0, l'oracle n'est pas déterministe bit-exact sur les gros clusters.
+
+Restant à porter (hors chemin actif walkaround) : shove complet (2682 ln, squelette seul), node Branch/Commit/joints/rtree, optimizer restant (fanoutCleanup, dragFixCorners, contraintes), topology restant, line arcs, diff_pair/meander/dragger (placers séparés, non utilisés par engine=pns).
