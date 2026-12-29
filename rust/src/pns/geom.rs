@@ -1143,3 +1143,38 @@ pub fn insert_pt(chain: &mut LineChain, vertex: usize, p: V2) {
         chain.pts.insert(vertex, p);
     }
 }
+
+/// SHAPE_LINE_CHAIN::Area (shape_line_chain.cpp:2910) — chaîne fermée, aire signée * -0.5.
+pub fn polygon_area(chain: &LineChain) -> f64 {
+    if !chain.closed {
+        return 0.0;
+    }
+    let n = chain.pts.len();
+    let mut area = 0.0f64;
+    let mut j = n - 1;
+    for i in 0..n {
+        area += (chain.pts[j].x as f64 + chain.pts[i].x as f64)
+            * (chain.pts[j].y as f64 - chain.pts[i].y as f64);
+        j = i;
+    }
+    -area * 0.5
+}
+
+/// SEG::IntersectLines = Intersect(aSeg, false, true) : intersection de droites (non bornée),
+/// avec rescale arrondi comme kimath.
+pub fn seg_intersect_lines(a: Seg, b: Seg) -> Option<V2> {
+    let r = a.b - a.a;
+    let s = b.b - b.a;
+    let den = r.cross(s);
+    if den == 0 {
+        return None;
+    }
+    let qp = b.a - a.a;
+    let t = qp.cross(s);
+    let u = qp.cross(r);
+    // intersection des droites : t/den, u/den sans test de plage
+    let _ = u;
+    let x = a.a.x as i128 + rescale128(t, r.x as i128, den);
+    let y = a.a.y as i128 + rescale128(t, r.y as i128, den);
+    Some(V2::new(x as i64, y as i64))
+}

@@ -174,6 +174,25 @@ int main() {
         printf("shove_obs=%d ", ok ? 1 : 0);
         pline("shove_obs_out", result.CLine());
     }
+    // --- OPTIMIZER::mergeObtuse (chemin avec un coin obtus) ---
+    {
+        MOCK_IFACE iface5;
+        ROUTER router5;
+        router5.SetInterface(&iface5);
+        PNS::g_oracleInstance = &router5;
+        NODE& w5 = *router5.GetWorld();
+        w5.SetMaxClearance(100000000);
+        w5.SetRuleResolver(&iface5.m_resolver);
+        LINE l;
+        l.SetWidth(200000);
+        l.SetLayer(0);
+        l.SetNet((NET_HANDLE)(intptr_t)1);
+        // coin obtus : (0,0)->(10M,0)->(12M,5M)->(20M,5M)
+        l.SetShape(SHAPE_LINE_CHAIN({VECTOR2I(0,0), VECTOR2I(10000000,0), VECTOR2I(12000000,5000000), VECTOR2I(20000000,5000000)}));
+        bool ch = PNS::OPTIMIZER::Optimize(&l, PNS::OPTIMIZER::MERGE_OBTUSE, &w5);
+        printf("merge_obtuse=%d ", ch ? 1 : 0);
+        pline("merge_obtuse_out", l.CLine());
+    }
     // --- LongestCoveringSegment ---
     {
         SEG a(VECTOR2I(0,0), VECTOR2I(10000000,0));

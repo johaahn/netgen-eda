@@ -163,6 +163,20 @@ fn selftest_print() {
     }
 
 
+    // --- OPTIMIZER::mergeObtuse ---
+    {
+        use super::optimizer::{optimize, Obstacles, MERGE_OBTUSE};
+        let mut l = LineChain::from_pts(vec![
+            V2::new(0, 0), V2::new(10_000_000, 0), V2::new(12_000_000, 5_000_000), V2::new(20_000_000, 5_000_000),
+        ]);
+        let obs: Obstacles = Vec::new();
+        let ch = optimize(&mut l, 200_000, &obs, 200_000, MERGE_OBTUSE);
+        print!("merge_obtuse={} ", if ch { 1 } else { 0 });
+        print!("merge_obtuse_out=");
+        for (i, q) in l.pts.iter().enumerate() { print!("{}({},{})", if i > 0 { " " } else { "" }, q.x, q.y); }
+        println!();
+    }
+
         let l = super::utils::longest_covering_segment(a, b);
         println!("longest=({},{})->({},{})", l.a.x, l.a.y, l.b.x, l.b.y);
     }
