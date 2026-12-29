@@ -59,7 +59,7 @@ def main():
         progress = 0
         for i, net in enumerate(todo):
             t0 = time.perf_counter()
-            ok = connect_net(st, net, grid_mm=0.1, time_budget_ms=20000, max_attempts=3)
+            ok = connect_net(st, net, grid_mm=0.1, time_budget_ms=60000, max_attempts=5)
             dt = time.perf_counter() - t0
             if ok:
                 progress += 1
