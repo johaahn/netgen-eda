@@ -392,7 +392,7 @@ via-via / via-pad, trou de pad (hole_clearance), largeur min, hors-board,
 court-circuit, connectivité, NC. **Nouveau règle ajoutée côté Rust** :
 clearance via↔cuivre (seg/pad/via) et hole-to-hole dans `drc_routing`
 (rust/src/drc.rs) — absent avant, couvert par les tests ci-dessus.
-Reste : P1 (~100) puis P2 (~150).
+P2 (~150) : couvert par la suite des 396 cas §B1 ci-dessous ; `tests/test_kicad_drc_p2.py` (sélection artisanale 23/38) est remplacé et n'est plus exécuté.
 
 ### B1. Suite complète des 396 cas KiCad — en place (R15a)
 `tests/test_kicad_drc_*.py` (76 fichiers, générés par `tools/gen_kicad_drc_tests.py`)

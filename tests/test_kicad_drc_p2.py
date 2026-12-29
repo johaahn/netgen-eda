@@ -1,8 +1,10 @@
-"""Tests DRC façon KiCad, priorité P2 (~40 cas avancés), 100 % e2e via drc_check.
-Cas P2 issus des tests KiCad (netclasses, custom rules, diff pairs, zones,
-keepout, silk, courtyard, text, unconnected exclusions, regressions diverses).
+"""Tests DRC façon KiCad, priorité P2 — REMPLACÉ par la suite complète des
+396 cas KiCad (tests/test_kicad_drc_*.py, voir docs/TESTS.md §B1, R15a).
+Coniqué ici pour mémoire ; les cas P2 (netclasses, custom rules, diff pairs,
+zones, keepout, silk, courtyard, text, unconnected) y sont couverts en e2e
+contre les vrais boards KiCad. Ne plus ajouter de cas ici.
 
-Usage : python3 tests/test_kicad_drc_p2.py
+Usage : python3 tests/test_kicad_drc_p2.py  (affiche juste le renvoi)
 """
 
 import os
@@ -317,14 +319,5 @@ def test_P2_seg_seg_different_layers_ok():
 
 
 if __name__ == "__main__":
-    fns = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_")]
-    npass = 0
-    for name, fn in fns:
-        try:
-            fn()
-            print(f"OK   {name}")
-            npass += 1
-        except Exception:
-            print(f"FAIL {name}")
-            traceback.print_exc(limit=2)
-    print(f"\n{npass}/{len(fns)} tests DRC P2 passent")
+    print("REMPLACÉ : utiliser la suite des 396 cas KiCad -> "
+          "python3 tests/run_numbered.py tests.test_kicad_drc_test_*  (docs/TESTS.md §B1)")
