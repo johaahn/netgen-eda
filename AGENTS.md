@@ -4,6 +4,23 @@ Working rules for any schematic design with this library (spec: `SPECIFICATION.m
 
 
 ╔══════════════════════════════════════════════════════════════╗
+║  NEVER TOUCH THE VENDORED KICAD CODE                        ║
+║                                                              ║
+║  vendor/kicad-pns/ (router/, include/, src/, qa/) is a     ║
+║  BIT-EXACT VENDOR COPY of KiCad's PNS — DO NOT MODIFY       ║
+║  ANY FILE IN IT. Integrity: SHA256SUMS.kicad +             ║
+║  check_intact.sh (run it after any change).                  ║
+║                                                              ║
+║  All adaptation lives OUTSIDE the vendor tree:              ║
+║  - shim/   : headers replacing wxWidgets/board deps         ║
+║  - oracle/ : driver + stubs (ROUTER, logger...)             ║
+║  The Rust port (rust/src/pns.rs) must be a STRICT same       ║
+║  implementation (integer nm, i64, bit-exact vs the oracle,    ║
+║  epsilon 0 — R17), never a re-interpretation.               ║
+╚══════════════════════════════════════════════════════════════╝
+
+
+╔══════════════════════════════════════════════════════════════╗
 ║  GOLDEN RULE — THE GRID ALIGNS WITH THE MIN PAD PITCH        ║
 ║                                                              ║
 ║  routing_grid = divisor of the pad grid                      ║

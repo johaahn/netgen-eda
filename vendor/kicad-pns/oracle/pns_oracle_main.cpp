@@ -122,6 +122,7 @@ public:
 
 class DBG : public DEBUG_DECORATOR {
 public:
+    DBG() { SetDebugEnabled(getenv("PNS_VERBOSE") != nullptr); }
     void Message(const wxString& msg, const SRC_LOCATION_INFO& = SRC_LOCATION_INFO()) override {
         fprintf(stderr, "PNS: %s\n", msg.c_str());
     }
@@ -185,8 +186,18 @@ extern "C" const char* pns_route_json(const char* jsonIn) {
     return outBuf.c_str();
 }
 
+static std::map<std::string, int> g_netIds;
+static int net_id(const std::string& name) {
+    auto it = g_netIds.find(name);
+    if (it != g_netIds.end()) return it->second;
+    int id = (int)g_netIds.size() + 1;
+    g_netIds[name] = id;
+    return id;
+}
+
 static std::string run_jobs(JV& in) {
 
+    g_netIds.clear();
     g_clearance = (int)in["clearance_nm"].num;
     int nLayers = (int)in["board"]["layers"].num;
     if (nLayers < 1) nLayers = 2;
@@ -199,7 +210,8 @@ static std::string run_jobs(JV& in) {
     std::string out = "{\"jobs\":[";
     bool firstJob = true;
     for (const JV& job : in["jobs"].arr) {
-        NET_HANDLE net = (NET_HANDLE)(intptr_t)(job["net"].num + 1);
+        std::string netName = job["net"].str.empty() ? std::to_string((int)job["net"].num) : job["net"].str;
+        NET_HANDLE net = (NET_HANDLE)(intptr_t)net_id(netName);
         int width = (int)job["width_nm"].num;
         int viaD = (int)job["via_diam_nm"].num;
         int viaDrill = (int)job["via_drill_nm"].num;
@@ -214,15 +226,16 @@ static std::string run_jobs(JV& in) {
         world.BeginBulkAdd();
         std::vector<ITEM*> keep;  // leak volontaire : l'oracle est éphémère
         for (const JV& ob : in["obstacles"].arr) {
-            int onet = (int)ob["net"].num;
-            if (onet == (int)job["net"].num)
+            std::string oname = ob["net"].str.empty() ? std::to_string((int)ob["net"].num) : ob["net"].str;
+            if (oname == netName)
                 continue;
-            NET_HANDLE onh = (NET_HANDLE)(intptr_t)(onet + 1);
+            NET_HANDLE onh = (NET_HANDLE)(intptr_t)net_id(oname);
             std::string kind = ob["kind"].str;
             ITEM* it = nullptr;
             if (kind == "seg") {
                 SEG s(jv2(ob["a"]), jv2(ob["b"]), (int)ob["w"].num);
                 it = new SEGMENT(s, onh);
+                static_cast<SEGMENT*>(it)->SetWidth((int)ob["w"].num);
                 it->SetLayers(PNS_LAYER_RANGE((int)ob["layer"].num));
             } else if (kind == "via") {
                 int lo = (int)ob["lo"].num, hi = (int)ob["hi"].num;
@@ -270,21 +283,25 @@ static std::string run_jobs(JV& in) {
 
         world.FinalizeBulkAdd();
 
+
         // pads d'ancrage start/goal (SOLID du net routé)
         SOLID* startPad = new SOLID();
         startPad->SetShape(new SHAPE_CIRCLE(start, 500000));
         startPad->SetNet(net);
-        startPad->SetLayers(PNS_LAYER_RANGE(layer));
+        startPad->SetLayers(PNS_LAYER_RANGE(0, nLayers - 1)); // ancrage full-stack
         SOLID* goalPad = new SOLID();
         goalPad->SetShape(new SHAPE_CIRCLE(goal, 500000));
         goalPad->SetNet(net);
-        goalPad->SetLayers(PNS_LAYER_RANGE(layer));
+        goalPad->SetLayers(PNS_LAYER_RANGE(0, nLayers - 1));
         keep.push_back(startPad);
         keep.push_back(goalPad);
         world.AddRaw(startPad);
         world.AddRaw(goalPad);
 
         LINE_PLACER placer(&router);
+        placer.SetDebugDecorator(&iface.m_dbg);
+        std::string mode = job["mode"].str.empty() ? "walk" : job["mode"].str;
+        placer.Settings().SetMode(mode == "shove" ? PNS::RM_Shove : PNS::RM_Walkaround);
         placer.setWorld(&world);
         SIZES_SETTINGS sizes;
         sizes.SetTrackWidth(width);
@@ -292,21 +309,24 @@ static std::string run_jobs(JV& in) {
         sizes.SetViaDrill(viaDrill);
         placer.UpdateSizes(sizes);
         placer.SetLayer(layer);
-        bool stOk = placer.Start(start, nullptr);
-        if (stOk) stOk = placer.Move(goal, nullptr);
+        bool stOk = placer.Start(start, startPad);
+        int viaLayer = (int)job["via_layer"].num;
+        if (stOk && viaLayer >= 0 && viaLayer != layer)
+            stOk = placer.SetLayer(viaLayer);  // pose un via au point courant
+        if (stOk) stOk = placer.Move(goal, goalPad);
         LINE outLine = placer.Trace();
         world.KillChildren();
 
         if (!firstJob) out += ",";
         firstJob = false;
-        out += "{\"net\":" + std::to_string((int)job["net"].num)
+        out += "{\"net\":\"" + netName + "\""
              + ",\"status\":" + std::to_string(stOk ? 0 : 1)
              + ",\"segments\":[";
         bool fs = true;
-        for (LINKED_ITEM* lk : outLine.Links()) {
-            SEGMENT* sg = dyn_cast<SEGMENT*>(lk);
-            if (!sg) continue;
-            const SEG& s = sg->Seg();
+        const SHAPE_LINE_CHAIN& cl = outLine.CLine();
+        for (int si = 0; si < cl.SegmentCount(); si++) {
+            const SEG s = cl.CSegment(si);
+            if (s.A == s.B) continue;  // segment nul = echec de route, pas un trace
             if (!fs) out += ",";
             fs = false;
             char buf[160];
@@ -315,7 +335,13 @@ static std::string run_jobs(JV& in) {
             out += buf;
         }
         out += "],\"vias\":[";
-        bool fv = true;
+        bool viaSynth = (int)outLine.Layers().Start() != layer;
+        if (viaSynth) {
+            char buf[120];
+            snprintf(buf, sizeof buf, "[%d,%d,%d,%d]", start.x, start.y, layer, (int)outLine.Layers().Start());
+            out += buf;
+        }
+        bool fv = !viaSynth;
         std::vector<JOINT*> joints;
         world.QueryJoints(BOX2I(VECTOR2I(-100000000, -100000000), VECTOR2I(200000000, 200000000)), joints);
         for (JOINT* j : joints) {
@@ -323,6 +349,7 @@ static std::string run_jobs(JV& in) {
             VIA* v = j->Via();
             if (!v) continue;
             if (!fv) out += ",";
+            fv = false;
             fv = false;
             char buf[120];
             snprintf(buf, sizeof buf, "[%d,%d,%d,%d]", v->Pos().x, v->Pos().y,

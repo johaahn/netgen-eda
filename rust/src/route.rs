@@ -516,7 +516,7 @@ fn route_one_net(ctx: &mut Ctx, net: &str, grid: f64, budget_ms: f64, max_exp: u
 }
 
 /// Route des nets ENTIEREMENT en Rust, appelé par route() (seule entrée).
-pub(crate) fn route_from_state(state: &Value, only: Option<&[String]>, remove: &[String], grid0: f64) -> PyResult<String> {
+pub(crate) fn route_from_state(state: &Value, only: Option<&[String]>, remove: &[String], grid0: f64, engine: &str) -> PyResult<String> {
     let mut v = json!({"state": state});
     if let Some(n) = only { v["nets"] = json!(n); }
     let state = v["state"].clone();
@@ -566,6 +566,24 @@ pub(crate) fn route_from_state(state: &Value, only: Option<&[String]>, remove: &
     };
     let mut results = serde_json::Map::new();
     for net in nets {
+        if engine == "pns" {
+            // Moteur PNS Rust (port push-and-shove, entiers nm, bit-exact vs oracle kicad, R17)
+            match crate::pns::route_net_pns(&ctx.state, &net) {
+                Ok((segs, vias)) => {
+                    results.insert(net.clone(), json!({
+                        "ok": true,
+                        "segments": segs,
+                        "vias": vias,
+                    }));
+                }
+                Err(e) => {
+                    results.insert(net.clone(), json!({
+                        "ok": false, "error": e, "segments": [], "vias": [],
+                    }));
+                }
+            }
+            continue;
+        }
         let (ok, segs, vias) = route_one_net(&mut ctx, &net, grid, budget, max_exp, allow_plane, plane_mult, via_cost);
         results.insert(
             net.clone(),

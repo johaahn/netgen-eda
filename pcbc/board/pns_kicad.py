@@ -72,6 +72,16 @@ def build_oracle_payload(state, nets):
                 "drill": round(float(v.get("drill_mm", 0.3)) * _NM),
                 "lo": 0, "hi": nl - 1,
             })
+    # contour du board : murs sur toutes les couches pour rester dans le board
+    W = float(board.get("width_mm", 100.0))
+    H = float(board.get("height_mm", 100.0))
+    for l in range(nl):
+        for (a, b) in ([[0.0, 0.0], [W, 0.0]], [[W, 0.0], [W, H]],
+                       [[W, H], [0.0, H]], [[0.0, H], [0.0, 0.0]]):
+            obstacles.append({"kind": "seg", "net": "__BOARD__",
+                            "a": [round(a[0] * _NM), round(a[1] * _NM)],
+                            "b": [round(b[0] * _NM), round(b[1] * _NM)],
+                            "w": round(0.2 * _NM), "layer": l})
     jobs = []
     for net in nets:
         pads = [p for ref, e in d["placement"].items() for p in _pad_positions(ref, e)
@@ -89,6 +99,7 @@ def build_oracle_payload(state, nets):
                 "start": [round(p0["x"] * _NM), round(p0["y"] * _NM)],
                 "goal": [round(p1["x"] * _NM), round(p1["y"] * _NM)],
                 "layer": lidx.get(p0.get("layer", "top"), 0),
+                "via_layer": -1,
             })
     return {
         "board": {"layers": nl},
@@ -100,9 +111,33 @@ def build_oracle_payload(state, nets):
 
 def route_kicad(state, nets, grid_mm=0.05):
     """Route via la lib PNS KiCad (vendor). Retourne {net: {"ok", "segments", "vias"}}
-    avec coordonnées en mm (float), comme le moteur A*."""
+    avec coordonnées en mm (float), comme le moteur A*. Accepte BoardState ou dict."""
+    if isinstance(state, dict):
+        from pcbc.board.state import BoardState
+        st = BoardState()
+        st.data = state
+        state = st
+    order = layer_order(state if hasattr(state, "data") else state)
+    nl = len(order)
     payload = build_oracle_payload(state, nets)
     out = json.loads(_load().pns_route_json(json.dumps(payload).encode()).decode())
+    # retry avec saut de couche explicite par job (index == ordre de payload["jobs"])
+    out_jobs = out.get("jobs", [])
+    for idx, j in enumerate(payload["jobs"]):
+        res = out_jobs[idx] if idx < len(out_jobs) else {}
+        if res.get("segments"):
+            continue
+        for vl in range(nl):
+            if vl == j["layer"]:
+                continue
+            j2 = dict(j)
+            j2["via_layer"] = vl
+            payload2 = dict(payload)
+            payload2["jobs"] = [j2]
+            out2 = json.loads(_load().pns_route_json(json.dumps(payload2).encode()).decode())
+            if out2.get("jobs") and out2["jobs"][0].get("segments"):
+                out_jobs[idx] = out2["jobs"][0]
+                break
     results = {}
     segs_by_net = {}
     for job in out.get("jobs", []):
@@ -111,7 +146,7 @@ def route_kicad(state, nets, grid_mm=0.05):
         for s in job.get("segments", []):
             e["segments"].append({
                 "from": [s[0] / _NM, s[1] / _NM], "to": [s[2] / _NM, s[3] / _NM],
-                "layer": layer_order(state.data)[s[4]] if s[4] < len(layer_order(state.data)) else "top",
+                "layer": order[s[4]] if s[4] < len(order) else "top",
                 "width_mm": s[5] / _NM,
             })
         for v in job.get("vias", []):

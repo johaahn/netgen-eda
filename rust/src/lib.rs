@@ -577,7 +577,9 @@ struct AllPayload {
     #[serde(default)] route_nets: Option<Vec<String>>,
     #[serde(default)] remove: Vec<String>,
     #[serde(default)] grid: f64,
+    #[serde(default = "default_engine")] engine: String, // "astar" | "pns"
 }
+fn default_engine() -> String { "astar".into() }
 
 #[pyfunction]
 fn route(payload: &str, progress: PyObject) -> PyResult<String> {
@@ -586,7 +588,7 @@ fn route(payload: &str, progress: PyObject) -> PyResult<String> {
     // mode state brut : tout le routage (plusieurs nets / un seul) se fait ici,
     // via le même A* interne — aucune logique de routage côté Python
     if let Some(st) = ap.state.take() {
-        return router::route_from_state(&st, ap.route_nets.as_deref(), &ap.remove, ap.grid);
+        return router::route_from_state(&st, ap.route_nets.as_deref(), &ap.remove, ap.grid, &ap.engine);
     }
     let base_payload: Payload = serde_json::from_value(ap.base.clone())
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;

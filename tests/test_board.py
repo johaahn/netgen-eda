@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
 
 from pcbc.board import BoardState, Violation, ipc_rules, run_drc
-from _rust_api import route_rust, unroute_rust, drc_errors
+from _rust_api import route, unroute, drc_errors
 
 
 def _o(p, name):
@@ -623,7 +623,7 @@ class TestRoutingScenarios(unittest.TestCase):
         state = self._two_pads()
         # mur vertical in the middle on top : SIG doit contourner
         state.route_net("BLK", segments=[{"from": [20, 2], "to": [20, 12], "layer": "top", "width_mm": 0.2}])
-        res = route_rust(state, ["SIG"])
+        res = route(state, ["SIG"])
         self.assertTrue(res["SIG"]["ok"], res["SIG"])
         errs = [v for v in run_drc(state) if v.severity == "error" and v.rule != "same_net_clearance"]
         self.assertFalse(errs, [str(v) for v in errs])
@@ -668,7 +668,7 @@ class TestRoutingScenarios(unittest.TestCase):
         state.place("R1", 6, 5, footprint=fp)    # 2 pads in haut to gauche
         state.place("R2", 34, 17, footprint=fp)   # 2 pads in bas to droite
         state.diff_pair("DIFF", "SP", "SM", tolerance_mm=1.0, width_mm=0.3)
-        res = route_rust(state, ["SP", "SM"])
+        res = route(state, ["SP", "SM"])
         self.assertTrue(res["SP"]["ok"] and res["SM"]["ok"], res)
         errs = [v for v in run_drc(state) if v.severity == "error" and v.rule != "same_net_clearance"]
         self.assertFalse(errs, [str(v) for v in errs])
@@ -710,7 +710,7 @@ class TestRouterComplexity(unittest.TestCase):
         return state
 
     def _assert_clean(self, state, net="SIG"):
-        res = route_rust(state, [net])
+        res = route(state, [net])
         self.assertTrue(res[net]["ok"], res[net])
         errs = [v for v in run_drc(state) if v.severity == "error" and v.rule != "same_net_clearance"]
         self.assertFalse(errs, [str(v) for v in errs])
@@ -738,7 +738,7 @@ class TestRouterComplexity(unittest.TestCase):
         for i in (1, 3, 5, 7):
             state.data["placement"]["R%d" % (i + 1)]["footprint"]["pads"][0]["net"] = "SIG"
         state.data["placement"]["R5"]["footprint"]["pads"][0]["net"] = "SIG"
-        res = route_rust(state, ["SIG"])
+        res = route(state, ["SIG"])
         self.assertTrue(res["SIG"]["ok"], res["SIG"])
 
     def test_crossing_nets_no_short(self):
@@ -751,19 +751,19 @@ class TestRouterComplexity(unittest.TestCase):
         state.place("R2", 35, 10, footprint=fp1)
         state.place("R3", 20, 4, footprint=fp2)
         state.place("R4", 20, 16, footprint=fp2)
-        res = route_rust(state, ["A", "B"])
+        res = route(state, ["A", "B"])
         self.assertTrue(res["A"]["ok"] and res["B"]["ok"], res)
         errs = [v for v in run_drc(state) if v.severity == "error"]
         self.assertFalse(errs, [str(v) for v in errs])
 
     def test_ripup_and_reroute(self):
         state = self._two_pads()
-        res = route_rust(state, ["SIG"])
+        res = route(state, ["SIG"])
         self.assertTrue(res["SIG"]["ok"], res["SIG"])
         # rip-up via l'API unique (R14) : on efface SIG et on re-route au-dessus d'un mur BLK
-        unroute_rust(state, ["SIG"])
+        unroute(state, ["SIG"])
         state.route_net("BLK", segments=[{"from": [20, 2], "to": [20, 18], "layer": "top", "width_mm": 0.2}])
-        res = route_rust(state, ["SIG"])
+        res = route(state, ["SIG"])
         self.assertTrue(res["SIG"]["ok"], res["SIG"])
         errs = [v for v in run_drc(state) if v.severity == "error" and v.rule != "same_net_clearance"]
         self.assertFalse(errs, [str(v) for v in errs])
@@ -785,7 +785,7 @@ class TestRouterComplexity(unittest.TestCase):
         # mur haut : oblige a detour by the bas
         state.route_net("BLK", segments=[{"from": [10, 0], "to": [10, 20], "layer": "top", "width_mm": 0.2},
                                         {"from": [50, 10], "to": [50, 30], "layer": "top", "width_mm": 0.2}])
-        res = route_rust(state, ["SIG"])
+        res = route(state, ["SIG"])
         self.assertTrue(res["SIG"]["ok"], res["SIG"])
         pads = [p for ref, e in state.data["placement"].items() for p in __import__("pcbc.board.drc", fromlist=["_pad_positions"])._pad_positions(ref, e) if p["net"] == "SIG"]
         straight = math.hypot(pads[0]["x"] - pads[1]["x"], pads[0]["y"] - pads[1]["y"])
@@ -1691,7 +1691,7 @@ class TestHaloRefcount(unittest.TestCase):
 
         # temoin : sans halo, B passe
         st0 = fresh_state()
-        res0 = route_rust(st0, ["B"])
+        res0 = route(st0, ["B"])
         self.assertTrue(res0["B"]["ok"], res0["B"])
 
         import json as _json
@@ -1723,7 +1723,7 @@ class TestHaloRefcount(unittest.TestCase):
         state.remove_segment("A", 0)
         self.assertEqual(halo_sum(), sum0)
         # et B repasse
-        res = route_rust(state, ["B"])
+        res = route(state, ["B"])
         self.assertTrue(res["B"]["ok"], res["B"])
 
     def test_halo_croisement_change_de_couche(self):

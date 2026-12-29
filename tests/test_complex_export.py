@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from pcbc.board import (BoardState, run_drc, write_gerber, write_kicad_pcb,  # noqa: E402
                         load_kicad_pcb)
-from _rust_api import route_rust  # noqa: E402
+from _rust_api import route  # noqa: E402
 
 
 def build_complex_state():
@@ -36,7 +36,7 @@ def build_complex_state():
         {"net": "SIG_OUT", "x": -1, "y": 0, "size_mm": 0.8},
         {"net": "GND", "x": 1, "y": 0, "size_mm": 0.8}]})
     for net in ("SIG_IN", "SIG_OUT", "GND"):
-        res = route_rust(state, [net])
+        res = route(state, [net])
         assert res[net]["ok"], f"routage {net} impossible"
     return state
 
@@ -139,7 +139,7 @@ class TestComplexExport(unittest.TestCase):
             # --- étape 2 : modif puis re-export ---
             state2.add_keep_out(20, 19, 40, 21)  # mur au milieu du chemin de SIG_OUT
             state2.remove_net("SIG_OUT")
-            res = route_rust(state2, ["SIG_OUT"])
+            res = route(state2, ["SIG_OUT"])
             self.assertTrue(res["SIG_OUT"]["ok"], res["SIG_OUT"])
             g3 = os.path.join(d, "g3")
             write_gerber(state2, g3, check=False)
@@ -185,7 +185,7 @@ def build_8l_state():
     state.place("U1", 20, 25, footprint=ic)
     state.place("U2", 40, 25, footprint=ic)
     for net in ("N0", "N1", "VCC", "GND"):
-        res = route_rust(state, [net])
+        res = route(state, [net])
         assert res[net]["ok"], f"routage {net} impossible"
     # vias supplémentaires : blind L1->L2 et buried L2->L3 sur des nets de masse
     state.route_net("GND", vias=[{"x": 30, "y": 10, "drill_mm": 0.2, "pad_mm": 0.5,
@@ -336,7 +336,7 @@ class TestStm32Ring(unittest.TestCase):
             maillon = next(n for n in nets if n.endswith("DOUT"))
             state2.add_keep_out(C - 10, C - 10, C + 10, C + 10)  # mur au centre
             state2.remove_net(maillon)
-            res = route_rust(state2, [maillon])
+            res = route(state2, [maillon])
             self.assertTrue(res[maillon]["ok"], res[maillon])
             g3 = os.path.join(d, "g3")
             write_gerber(state2, g3, check=False)

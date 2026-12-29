@@ -133,3 +133,9 @@ mod tests {
         assert!((seg_seg_dist(a, b) - 500.0).abs() < 1e-6);
     }
 }
+
+/// Entrée du moteur "pns" (R17) : port Rust du push-and-shove KiCad en entiers nm.
+/// Non encore implémenté — retournera une erreur explicite par net.
+pub fn route_net_pns(_state: &serde_json::Value, net: &str) -> Result<(serde_json::Value, serde_json::Value), String> {
+    Err(format!("pns engine: port Rust en cours (rust/src/pns.rs), net {} non routé", net))
+}
