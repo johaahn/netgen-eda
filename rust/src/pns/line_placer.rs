@@ -57,63 +57,71 @@ impl<'a> LinePlacer<'a> {
 
     /// rhWalkBase : boucle walkaround CW/CCW (port simplifié fidèle au flux).
     fn rh_walk_base(&mut self, p: V2) -> Option<Line> {
-        let mut best: Option<Line> = None;
-        for cw in [true, false] {
-            let l1 = self.build_initial_line(p, false); // KiCad sans tail: startDiagonal=false
-            let mut init = self.tail.line.clone();
-            init.append_chain(&l1.line);
-            init.simplify2();
-            // walkaround sur chaque obstacle en collision, comme WALKAROUND::Route
-            // WALKAROUND::Route complet (port fidèle pns_walkaround.cpp)
-            let wr = super::walkaround::Walkaround::new(self.node, &init, self.width, self.layer, self.net).route(&init);
-            // sélection comme rhWalkBase : on ne garde que les policies ST_DONE
-            let pol = if cw { super::walkaround::WP_CW } else { super::walkaround::WP_CCW };
-            let mut path = if wr.status[pol] == super::walkaround::WalkStatus::Done {
-                wr.lines[pol].clone()
+        // buildInitialLine + initTrack = tail + l1 (pns_line_placer.cpp rhWalkBase)
+        let l1 = self.build_initial_line(p, false); // KiCad sans tail: startDiagonal=false
+        let mut init = self.tail.line.clone();
+        init.append_chain(&l1.line);
+        init.simplify2();
+        // WALKAROUND::Route UNE SEULE FOIS (2 policies en lockstep, comme le vendor)
+        let wr = super::walkaround::Walkaround::new(self.node, &init, self.width, self.layer, self.net).route(&init);
+        // sélection rhWalkBase : distCw/distCcw = distance euclidienne du dernier
+        // point au but ; CW si distCw < distCcw et non STUCK, sinon CCW
+        let dist = |l: &LineChain| -> i64 {
+            if l.point_count() > 0 {
+                let last = l.last();
+                let dx = (p.x - last.x) as i128;
+                let dy = (p.y - last.y) as i128;
+                ((dx * dx + dy * dy) as f64).sqrt().round() as i64
             } else {
-                init.clone()
-            };
-            // optimize merge
-            let mut cand = Line::new(path.clone(), self.width, self.layer, self.net);
-            let obs = self.node_obstacles_on_layer(self.layer);
-            optimizer::optimize(&mut cand.line, self.width, &obs, self.clearance,
-                                 optimizer::MERGE_SEGMENTS);
-            if self.path_blocked(&cand.line) {
-                // repli SHOVE (pns_shove.cpp) : pousse les obstacles bloquants
-                let mut sh = super::shove::Shove::new(self.node, self.width, self.layer, self.net);
-                sh.add_head(cand.clone(), super::shove::SHP_SHOVE);
-                if sh.run() == super::shove::ShoveStatus::Ok && !sh.heads.is_empty() {
-                    cand.line = sh.heads[0].orig_head.line.clone();
-                }
+                i64::MAX
             }
-            // splitHeadTail : tronque au point le plus proche du but (le walkaround
-            // peut dépasser sans atteindre exactement le but), puis on raccorde
-            // au but exact par le dernier segment.
-            if cand.line.pts.len() >= 2 {
-                let (pos, _d) = cand.line.pts.iter().enumerate()
-                    .map(|(i, q)| (i, q.squared_distance(p)))
-                    .min_by_key(|(_, d)| *d)
-                    .unwrap();
-                if pos + 1 < cand.line.pts.len() {
-                    cand.line.pts.truncate(pos + 1);
-                }
-                if let Some(last) = cand.line.pts.last_mut() {
-                    if *last != p {
-                        *last = p;
-                    }
-                }
+        };
+        let st_cw = wr.status[super::walkaround::WP_CW];
+        let st_ccw = wr.status[super::walkaround::WP_CCW];
+        let mut path = if st_cw != super::walkaround::WalkStatus::Stuck
+            && (st_ccw == super::walkaround::WalkStatus::Stuck
+                || dist(&wr.lines[super::walkaround::WP_CW]) <= dist(&wr.lines[super::walkaround::WP_CCW]))
+        {
+            wr.lines[super::walkaround::WP_CW].clone()
+        } else if st_ccw != super::walkaround::WalkStatus::Stuck {
+            wr.lines[super::walkaround::WP_CCW].clone()
+        } else {
+            init.clone()
+        };
+        // optimize merge (MERGE_SEGMENTS, comme rhWalkOnly OE_MEDIUM)
+        let obs = self.node_obstacles_on_layer(self.layer);
+        optimizer::optimize(&mut path, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS);
+        // repli SHOVE si encore bloqué
+        let mut cand = Line::new(path, self.width, self.layer, self.net);
+        if self.path_blocked(&cand.line) {
+            let mut sh = super::shove::Shove::new(self.node, self.width, self.layer, self.net);
+            sh.add_head(cand.clone(), super::shove::SHP_SHOVE);
+            if sh.run() == super::shove::ShoveStatus::Ok && !sh.heads.is_empty() {
+                cand.line = sh.heads[0].orig_head.line.clone();
             }
-            if !self.path_blocked(&cand.line) {
-                let better = match &best {
-                    None => true,
-                    Some(b) => cand.line.length() < b.line.length(),
-                };
-                if better {
-                    best = Some(cand);
+        }
+        // splitHeadTail (tail vide ici -> garde le chemin), puis tronque au point
+        // le plus proche du but et raccorde au but exact
+        split_head_tail(&mut cand.line, &self.tail.line);
+        if cand.line.pts.len() >= 2 {
+            let (pos, _d) = cand.line.pts.iter().enumerate()
+                .map(|(i, q)| (i, q.squared_distance(p)))
+                .min_by_key(|(_, d)| *d)
+                .unwrap();
+            if pos + 1 < cand.line.pts.len() {
+                cand.line.pts.truncate(pos + 1);
+            }
+            if let Some(last) = cand.line.pts.last_mut() {
+                if *last != p {
+                    *last = p;
                 }
             }
         }
-        best
+        if !self.path_blocked(&cand.line) {
+            Some(cand)
+        } else {
+            None
+        }
     }
 
     fn node_obstacle_for(&self, ps: Seg, hits: &[super::node::ObstacleHit]) -> Option<LineChain> {
