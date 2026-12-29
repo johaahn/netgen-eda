@@ -76,7 +76,7 @@ pub fn corner_cost_line(line: &LineChain) -> i64 {
 }
 
 /// obstacles pour le check de collision du bypass (segments autres nets)
-pub type Obstacles = Vec<Seg>;
+pub type Obstacles = Vec<super::geom::Obstacle>;
 
 fn collides(path: &LineChain, width: i64, obstacles: &Obstacles, clearance: i64) -> bool {
     // distance segment-segment < clearance + demi-largeurs - epsilon (contact OK)
@@ -84,8 +84,7 @@ fn collides(path: &LineChain, width: i64, obstacles: &Obstacles, clearance: i64)
     for i in 0..path.segment_count() {
         let s = Seg { a: path.pts[i], b: path.pts[i + 1], width };
         for ob in obstacles {
-            let need = (clearance + s.width / 2 + ob.width / 2 - EPS).max(1);
-            if super::geom::seg_seg_dist(s, *ob) < need as f64 {
+            if super::geom::obstacle_collide(s, *ob, clearance - EPS) {
                 return true;
             }
         }

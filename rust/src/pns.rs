@@ -77,7 +77,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
 
     // obstacles des autres nets : pads + segments, avec leur couche
     let lidx = |ln: &str| -> usize { order.iter().position(|o| o == ln).unwrap_or(0) };
-    let mut obstacles: Vec<(geom::Seg, usize)> = Vec::new();
+    let mut obstacles: Vec<(geom::Obstacle, usize)> = Vec::new();
     if let Some(pl) = state["placement"].as_object() {
         for (_ref, e) in pl {
             let ex = e["x"].as_f64().unwrap_or(0.0);
@@ -103,7 +103,10 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                         let w = mm_to_nm(p.get("w_mm").and_then(|v| v.as_f64())
                             .or_else(|| p.get("size_mm").and_then(|v| v.as_f64()))
                             .unwrap_or(1.0));
-                        obstacles.push((geom::Seg { a: pa, b: pa, width: w }, lidx(&pl_layer)));
+                        let h = mm_to_nm(p.get("h_mm").and_then(|v| v.as_f64())
+                            .or_else(|| p.get("size_mm").and_then(|v| v.as_f64()))
+                            .unwrap_or(1.0));
+                        obstacles.push((geom::Obstacle::Rect { c: pa, hx: w / 2, hy: h / 2 }, lidx(&pl_layer)));
                     }
                 }
             }
@@ -119,7 +122,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
             (V2::new(bw, bh), V2::new(0, bh)),
             (V2::new(0, bh), V2::new(0, 0)),
         ] {
-            obstacles.push((geom::Seg { a: pa, b: pb, width: mm_to_nm(0.2) }, li));
+            obstacles.push((geom::Obstacle::Seg(geom::Seg { a: pa, b: pb, width: mm_to_nm(0.2) }), li));
         }
     }
     if let Some(nets) = state["routing"]["nets"].as_object() {
@@ -132,22 +135,22 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                     // les résultats pns internes sont des tableaux [x1,y1,x2,y2,layer,width]
                     if s.is_array() {
                         let li = lidx(s[4].as_str().unwrap_or("top"));
-                        obstacles.push((geom::Seg {
+                        obstacles.push((geom::Obstacle::Seg(geom::Seg {
                             a: V2::new(mm_to_nm(s[0].as_f64().unwrap_or(0.0)),
                                        mm_to_nm(s[1].as_f64().unwrap_or(0.0))),
                             b: V2::new(mm_to_nm(s[2].as_f64().unwrap_or(0.0)),
                                        mm_to_nm(s[3].as_f64().unwrap_or(0.0))),
                             width: mm_to_nm(s[5].as_f64().unwrap_or(0.2)),
-                        }, li));
+                        }), li));
                     } else {
                         let li = lidx(s["layer"].as_str().unwrap_or("top"));
-                        obstacles.push((geom::Seg {
+                        obstacles.push((geom::Obstacle::Seg(geom::Seg {
                             a: V2::new(mm_to_nm(s["from"][0].as_f64().unwrap_or(0.0)),
                                        mm_to_nm(s["from"][1].as_f64().unwrap_or(0.0))),
                             b: V2::new(mm_to_nm(s["to"][0].as_f64().unwrap_or(0.0)),
                                        mm_to_nm(s["to"][1].as_f64().unwrap_or(0.0))),
                             width: mm_to_nm(s["width_mm"].as_f64().unwrap_or(0.2)),
-                        }, li));
+                        }), li));
                     }
                 }
             }
@@ -164,7 +167,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                     let p = V2::new(mm_to_nm(x), mm_to_nm(y));
                     let w = mm_to_nm(pad);
                     for li in 0..nl {
-                        obstacles.push((geom::Seg { a: p, b: p, width: w }, li));
+                        obstacles.push((geom::Obstacle::Rect { c: p, hx: w / 2, hy: w / 2 }, li));
                     }
                 }
             }
@@ -174,7 +177,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
     let path_blocked = |path: &geom::LineChain, layer: usize| -> bool {
         (0..path.segment_count()).any(|i| {
             let ps = geom::Seg { a: path.pts[i], b: path.pts[i + 1], width: width_nm };
-            obstacles.iter().any(|(ob, ol)| *ol == layer && geom::seg_seg_collide(ps, *ob, clearance))
+            obstacles.iter().any(|(ob, ol)| *ol == layer && geom::obstacle_collide(ps, *ob, clearance))
         })
     };
     let walk_layer = |a: V2, b: V2, layer: usize| -> geom::LineChain {
@@ -187,8 +190,13 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                     if *ol != layer {
                         continue;
                     }
-                    if geom::seg_seg_collide(ps, *ob, clearance) {
-                        let hull = hull::segment_hull(*ob, clearance, width_nm);
+                    if geom::obstacle_collide(ps, *ob, clearance) {
+                        let hull = match ob {
+                            geom::Obstacle::Seg(s) => hull::segment_hull(*s, clearance, width_nm),
+                            geom::Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
+                                V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy),
+                                clearance + width_nm / 2, (hull::kiround_pub((clearance + width_nm / 2) as f64 / 2.0))),
+                        };
                         if let Some(np) = walkaround::walkaround(&path, &hull, true) {
                             path = np;
                             collided = true;
@@ -202,7 +210,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                 break;
             }
         }
-        let obs_l: Vec<geom::Seg> = obstacles.iter().filter(|(_, ol)| *ol == layer).map(|(s, _)| *s).collect();
+        let obs_l: Vec<geom::Obstacle> = obstacles.iter().filter(|(_, ol)| *ol == layer).map(|(s, _)| *s).collect();
         optimizer::merge_full(&mut path, width_nm, &obs_l, clearance);
         path
     };

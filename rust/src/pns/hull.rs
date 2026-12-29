@@ -2,6 +2,10 @@
 
 use super::geom::{LineChain, Seg, V2};
 
+pub fn kiround_pub(x: f64) -> i64 {
+    kiround(x)
+}
+
 fn kiround(x: f64) -> i64 {
     x.round() as i64
 }

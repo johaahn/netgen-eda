@@ -152,6 +152,67 @@ pub fn point_seg_dist_sq(p: V2, s: Seg) -> i128 {
     dx * dx + dy * dy
 }
 
+/// Obstacle : segment (piste/mur) ou rectangle plein (pad/via), comme les
+/// SHAPE_SEGMENT / SHAPE_RECT de KiCad PNS.
+#[derive(Clone, Copy)]
+pub enum Obstacle {
+    Seg(Seg),
+    Rect { c: V2, hx: i64, hy: i64 }, // centre + demi-tailles
+}
+
+/// distance au carré segment-rectangle (0 si intersection).
+pub fn seg_rect_dist_sq(s: Seg, c: V2, hx: i64, hy: i64) -> i128 {
+    // clamp du segment sur le rect, distance min point-seg / point-rect
+    let x0 = c.x - hx;
+    let x1 = c.x + hx;
+    let y0 = c.y - hy;
+    let y1 = c.y + hy;
+    let inside = |p: V2| p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
+    if inside(s.a) || inside(s.b) {
+        return 0;
+    }
+    // distance segment [a,b] au contour du rect : min des distances
+    // point-seg entre les extrémités du segment et chaque bord du rect
+    let borders = [
+        Seg { a: V2::new(x0, y0), b: V2::new(x1, y0), width: 0 },
+        Seg { a: V2::new(x1, y0), b: V2::new(x1, y1), width: 0 },
+        Seg { a: V2::new(x1, y1), b: V2::new(x0, y1), width: 0 },
+        Seg { a: V2::new(x0, y1), b: V2::new(x0, y0), width: 0 },
+    ];
+    let mut best = i128::MAX;
+    for bd in borders {
+        best = best
+            .min(point_seg_dist_sq(bd.a, s))
+            .min(point_seg_dist_sq(bd.b, s))
+            .min(point_seg_dist_sq(s.a, bd))
+            .min(point_seg_dist_sq(s.b, bd));
+    }
+    // cas segment traversant le rect sans toucher les bords (seg vertical au milieu)
+    if best > 0 {
+        // test d'intersection seg-rect via les milieux projetés
+        let mid = V2::new((s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2);
+        if inside(mid) {
+            return 0;
+        }
+        // balayage : si le segment coupe deux bords opposés
+        let hits = borders.iter().filter(|bd| seg_seg_intersect_exact(s, **bd).is_some()).count();
+        if hits >= 2 {
+            return 0;
+        }
+    }
+    best
+}
+
+pub fn obstacle_collide(ps: Seg, ob: Obstacle, clearance: i64) -> bool {
+    match ob {
+        Obstacle::Seg(b) => seg_seg_collide(ps, b, clearance),
+        Obstacle::Rect { c, hx, hy } => {
+            let need = clearance + ps.width / 2;
+            seg_rect_dist_sq(ps, c, hx, hy) < (need as i128) * (need as i128)
+        }
+    }
+}
+
 /// true si les deux segments (avec leurs demi-largeurs) sont à moins de `clearance`.
 pub fn seg_seg_collide(a: Seg, b: Seg, clearance: i64) -> bool {
     let need = clearance + a.width / 2 + b.width / 2;
