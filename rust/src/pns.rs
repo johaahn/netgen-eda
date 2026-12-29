@@ -7,6 +7,7 @@
 pub mod geom;
 pub mod item;
 pub mod line;
+pub mod line_placer;
 pub mod node;
 pub mod walkaround;
 pub mod direction45;

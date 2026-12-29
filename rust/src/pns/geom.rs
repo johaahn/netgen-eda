@@ -275,6 +275,7 @@ impl LineChain {
     pub fn point(&self, i: usize) -> V2 { self.pts[i % self.pts.len()] }
     pub fn last(&self) -> V2 { *self.pts.last().unwrap() }
     pub fn append(&mut self, p: V2) { self.pts.push(p); }
+    pub fn append_chain(&mut self, o: &LineChain) { for p in &o.pts { self.pts.push(*p); } }
     pub fn segment(&self, i: usize) -> Seg {
         let n = self.segment_count();
         let j = if self.closed { (i + 1) % self.pts.len() } else { i + 1 };
