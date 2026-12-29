@@ -73,7 +73,8 @@ impl<'a> LinePlacer<'a> {
             // optimize merge
             let mut cand = Line::new(path.clone(), self.width, self.layer, self.net);
             let obs = self.node_obstacles_on_layer(self.layer);
-            optimizer::merge_full(&mut cand.line, self.width, &obs, self.clearance);
+            optimizer::optimize(&mut cand.line, self.width, &obs, self.clearance,
+                                 optimizer::MERGE_SEGMENTS);
             if !self.path_blocked(&cand.line) {
                 let better = match &best {
                     None => true,

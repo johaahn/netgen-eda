@@ -226,3 +226,124 @@ mod dbg2 {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Port fidèle de pns_optimizer.cpp : mergeObtuse, mergeColinear, Optimize.
+// ---------------------------------------------------------------------------
+
+/// DIRECTION_45::IsObtuse entre deux segments (fidèle : angle > 90° et < 180°).
+pub fn is_obtuse(a: Seg, b: Seg) -> bool {
+    matches!(angle_between(a, b), Angle::Obtuse)
+}
+
+/// intersection des droites portant s1 et s2 (comme SEG::IntersectLines).
+pub fn intersect_lines(s1: Seg, s2: Seg) -> Option<V2> {
+    super::geom::seg_intersect_point(s1, s2)
+}
+
+/// OPTIMIZER::mergeObtuse (pns_optimizer.cpp)
+pub fn merge_obtuse(path: &mut LineChain, width: i64, obstacles: &Obstacles, clearance: i64) -> bool {
+    let segs_pre = path.segment_count();
+    let mut step = path.point_count() as i64 - 3;
+    if step < 0 {
+        return false;
+    }
+    let mut current = path.clone();
+    loop {
+        let n_segs = current.segment_count() as i64;
+        let max_step = n_segs - 2;
+        if step > max_step {
+            step = max_step;
+        }
+        if step < 2 {
+            *path = current;
+            return path.segment_count() < segs_pre;
+        }
+        let mut found = false;
+        let mut n = 0i64;
+        while n < n_segs - step {
+            let s1 = current.segment(n as usize);
+            let s2 = current.segment((n + step) as usize);
+            if is_obtuse(s1, s2) {
+                if let Some(ip) = intersect_lines(s1, s2) {
+                    let s1opt = Seg { a: s1.a, b: ip, width: s1.width };
+                    let s2opt = Seg { a: ip, b: s2.b, width: s2.width };
+                    if is_obtuse(s1opt, s2opt) {
+                        let mut opt = LineChain::from_pts(vec![s1opt.a, s1opt.b, s2opt.b]);
+                        let opt_segs: Vec<Seg> = (0..opt.segment_count())
+                            .map(|i| Seg { width, ..opt.segment(i) })
+                            .collect();
+                        let collides = opt_segs.iter().any(|ps| {
+                            obstacles.iter().any(|ob| super::geom::obstacle_collide(*ps, *ob, clearance - 2000))
+                        });
+                        if !collides {
+                            // Replace(s1.Index()+1, s2.Index(), ip)
+                            let mut pts = current.pts.clone();
+                            pts.truncate((n + 1) as usize);
+                            pts.push(ip);
+                            pts.extend_from_slice(&current.pts[((n + step) as usize + 1)..]);
+                            current.pts = pts;
+                            current.simplify2();
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            n += 1;
+        }
+        if !found {
+            if step <= 2 {
+                *path = current;
+                return path.segment_count() < segs_pre;
+            }
+            step -= 1;
+        }
+    }
+}
+
+/// OPTIMIZER::mergeColinear (pns_optimizer.cpp)
+pub fn merge_colinear(path: &mut LineChain) -> bool {
+    let n_segs = path.segment_count();
+    let mut i = 0;
+    while i + 1 < path.segment_count() {
+        let s1 = path.segment(i);
+        let s2 = path.segment(i + 1);
+        let len1 = (s1.b.x - s1.a.x) as i128 * (s1.b.x - s1.a.x) as i128
+            + (s1.b.y - s1.a.y) as i128 * (s1.b.y - s1.a.y) as i128;
+        let len2 = (s2.b.x - s2.a.x) as i128 * (s2.b.x - s2.a.x) as i128
+            + (s2.b.y - s2.a.y) as i128 * (s2.b.y - s2.a.y) as i128;
+        if len1 == 0 || len2 == 0 {
+            i += 1;
+            continue;
+        }
+        // colinéaire : cross == 0 et dot > 0
+        let cross = (s1.b.x - s1.a.x) as i128 * (s2.b.y - s2.a.y) as i128
+            - (s1.b.y - s1.a.y) as i128 * (s2.b.x - s2.a.x) as i128;
+        let dot = (s1.b.x - s1.a.x) as i128 * (s2.b.x - s2.a.x) as i128
+            + (s1.b.y - s1.a.y) as i128 * (s2.b.y - s2.a.y) as i128;
+        if cross == 0 && dot > 0 {
+            path.pts.remove(i + 1);
+        } else {
+            i += 1;
+        }
+    }
+    path.segment_count() < n_segs
+}
+
+pub const MERGE_SEGMENTS: u32 = 1;
+pub const MERGE_OBTUSE: u32 = 2;
+pub const FANOUT_CLEANUP: u32 = 4;
+
+/// OPTIMIZER::Optimize (dispatch fidèle, sans fanout/smartPads pour l'instant).
+pub fn optimize(path: &mut LineChain, width: i64, obstacles: &Obstacles, clearance: i64, effort: u32) -> bool {
+    let mut changed = false;
+    if effort & MERGE_OBTUSE != 0 {
+        changed |= merge_obtuse(path, width, obstacles, clearance);
+    }
+    if effort & MERGE_SEGMENTS != 0 {
+        changed |= merge_full(path, width, obstacles, clearance);
+    }
+    merge_colinear(path);
+    changed
+}
