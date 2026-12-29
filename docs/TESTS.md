@@ -400,8 +400,8 @@ Reste : P1 (~100) puis P2 (~150).
 (boards `qa/data/pcbnew` fetchés à la demande par `tests/fetch_kicad_drc_data.sh`,
 non commités — manifeste `tests/data/kicad-drc.manifest` seul) ; 225 cas
 programmatiques/internes en skip/xfail avec raison.
-État : **396 total, 80 OK, 10 FAIL, 18 xpass** (2026-12-29, branche
-`vibe/pns-port-1604bd`). Écarts en triage : skew (compte par paire vs par
+État : **396 total, 85 OK, 1 FAIL, 310 skip/xfail** (2026-12-29)
+`vibe/pns-port-1604bd`). Écart restant : `via_off_center` (comptabilisation de longueur KiCad). Ajouts : parseur `.kicad_dru` (skew/length/track_width/clearance, conditions NetName/NetClass), netclasses depuis `.kicad_pro`, skew diff-pairs auto-détectées, length_range par net. `connection_width` non couvert → xfail.
 segment), lengths, multi-netclasses, connection_width, unconnected exclusions.
 
 ## C. Tests de scénarios (e2e, mêmes fonctions `route`/`unroute`/`drc_check`)
