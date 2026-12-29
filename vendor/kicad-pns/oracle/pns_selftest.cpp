@@ -124,6 +124,33 @@ int main() {
         SHAPE_LINE_CHAIN h({VECTOR2I(0,0), VECTOR2I(10000000,0)});
         printf("shv_cmpgeom=%d\n", g.CompareGeometry(h, false, 0) ? 1 : 0);
     }
+    // --- SHOVE : ShoveObstacleLine / checkShoveDirection (mini-cas croix) ---
+    {
+        MOCK_IFACE iface3;
+        ROUTER router3;
+        router3.SetInterface(&iface3);
+        PNS::g_oracleInstance = &router3;
+        NODE& world3 = *router3.GetWorld();
+        world3.SetMaxClearance(100000000);
+        world3.SetRuleResolver(&iface3.m_resolver);
+        PNS::SHOVE shove(&world3, &router3);
+        // cur : segment vertical (10,5)->(10,15) w=0.2 net 1
+        LINE cur;
+        cur.SetWidth(200000);
+        cur.SetLayer(0);
+        cur.SetNet((NET_HANDLE)(intptr_t)1);
+        cur.SetShape(SHAPE_LINE_CHAIN({VECTOR2I(10000000, 5000000), VECTOR2I(10000000, 15000000)}));
+        // obstacle : segment horizontal (5,10)->(15,10) w=0.2 net 2
+        LINE obstacle;
+        obstacle.SetWidth(200000);
+        obstacle.SetLayer(0);
+        obstacle.SetNet((NET_HANDLE)(intptr_t)2);
+        obstacle.SetShape(SHAPE_LINE_CHAIN({VECTOR2I(5000000, 10000000), VECTOR2I(15000000, 10000000)}));
+        LINE result(obstacle);
+        bool ok = shove.ShoveObstacleLine(cur, obstacle, result);
+        printf("shove_obs=%d ", ok ? 1 : 0);
+        pline("shove_obs_out", result.CLine());
+    }
     // --- LongestCoveringSegment ---
     {
         SEG a(VECTOR2I(0,0), VECTOR2I(10000000,0));

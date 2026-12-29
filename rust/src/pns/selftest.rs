@@ -4,6 +4,7 @@
 
 use super::direction45::{build_initial_trace, dir_of_seg, CornerMode, Dir45};
 use super::geom::{seg_intersect_point, LineChain, Seg, V2};
+use super::line::Line;
 use super::hull::{octagonal_hull, segment_hull};
 use super::mouse_trail_tracer::MouseTrailTracer;
 
@@ -120,6 +121,22 @@ fn selftest_print() {
         let h = LineChain::from_pts(vec![V2::new(0,0), V2::new(10_000_000,0)]);
         println!("shv_cmpgeom={}", if compare_geometry(&g, &h, 0) { 1 } else { 0 });
     }
+    // --- SHOVE mini-cas croix ---
+    {
+        use super::shove::Shove;
+        use super::node::Node;
+        let mut world = Node::new(200_000);
+        let cur = Line::new(LineChain::from_pts(vec![V2::new(10_000_000, 5_000_000), V2::new(10_000_000, 15_000_000)]), 200_000, 0, 1);
+        let obstacle = Line::new(LineChain::from_pts(vec![V2::new(5_000_000, 10_000_000), V2::new(15_000_000, 10_000_000)]), 200_000, 0, 2);
+        let sh = Shove::new(&mut world, 200_000, 0, 1);
+        let res = sh.shove_obstacle_line(&cur, &obstacle);
+        print!("shove_obs={} ", if res.is_some() { 1 } else { 0 });
+        let out = res.unwrap_or_else(|| obstacle.line.clone());
+        print!("shove_obs_out=");
+        for (i, q) in out.pts.iter().enumerate() { print!("{}({},{})", if i > 0 { " " } else { "" }, q.x, q.y); }
+        println!();
+    }
+
 
         let l = super::utils::longest_covering_segment(a, b);
         println!("longest=({},{})->({},{})", l.a.x, l.a.y, l.b.x, l.b.y);

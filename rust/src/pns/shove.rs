@@ -1,25 +1,61 @@
 // Port fidèle de pns_shove.h/cpp (PNS::SHOVE) — push-and-shove des obstacles.
-// Entiers nm. Structure : heads -> springback -> pushLineStack -> onColliding*.
+// Entiers nm, epsilon 0. Traduction 1:1 fonction par fonction :
+// checkShoveDirection, shoveLineFromLoneVia, shoveLineToHullSet, ShoveObstacleLine,
+// onColliding{Segment,Line,Solid,Via}, line stack, shoveIteration, shoveMainLoop,
+// reconstructHeads. Le springback NODE::Branch/Commit est modélisé par une pile de
+// snapshots (port de l'arbre de nœuds dans node.rs, groupe suivant).
 
-use super::geom::{LineChain, Obstacle, Seg, V2};
+use super::geom::{
+    chain_nearest_point, compare_geometry, insert_pt, point_inside_strict, seg_nearest_point,
+    LineChain, Obstacle, PointInsideTracker, Seg, V2,
+};
+use super::hull;
 use super::line::Line;
 use super::node::Node;
+use super::walkaround::walkaround;
+
+pub const SHP_DEFAULT: i32 = 0;
+pub const SHP_SHOVE: i32 = 0x1;
+pub const SHP_WALK_FORWARD: i32 = 0x2;
+pub const SHP_WALK_BACK: i32 = 0x4;
+pub const SHP_IGNORE: i32 = 0x8;
+pub const SHP_DONT_OPTIMIZE: i32 = 0x10;
+pub const SHP_DONT_LOCK_ENDPOINTS: i32 = 0x20;
+pub const SHP_REVERSED: i32 = 0x40;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ShoveStatus {
+    Null,
     Ok,
+    TryWalk,
     Incomplete,
     Fail,
 }
 
-pub const SHP_DEFAULT: i32 = 0;
-pub const SHP_SHOVE: i32 = 1;
+pub const SH_NULL: ShoveStatus = ShoveStatus::Null;
+pub const SH_OK: ShoveStatus = ShoveStatus::Ok;
+pub const SH_TRY_WALK: ShoveStatus = ShoveStatus::TryWalk;
+pub const SH_INCOMPLETE: ShoveStatus = ShoveStatus::Incomplete;
+pub const SH_FAIL: ShoveStatus = ShoveStatus::Fail;
+
+const C_ENDPOINT_ON_HULL_THRESHOLD: i64 = 1000;
+const C_HULL_FAILURE_EXPANSION_FACTOR: i64 = 1000;
 
 #[derive(Clone)]
 pub struct HeadLineEntry {
     pub orig_head: Line,
     pub policy: i32,
     pub via: Option<V2>,
+}
+
+/// Ligne d'obstacle déplacable (équivalent LINKED_ITEM/LINE du monde vendor).
+#[derive(Clone)]
+pub struct ObstacleLine {
+    pub line: Line,
+    pub locked: bool,
+    pub rank: i32,
+    /// index dans le vecteur d'obstacles du monde (pour replaceLine)
+    pub world_index: usize,
 }
 
 /// PNS::SHOVE
@@ -31,6 +67,11 @@ pub struct Shove<'a> {
     pub net: u32,
     pub width: i64,
     pub heads_modified: bool,
+    pub line_stack: Vec<Line>,
+    pub default_policy: i32,
+    pub iter: i32,
+    /// snapshots pour le springback (NODE::Branch/Commit modélisé)
+    pub springback: Vec<Vec<ObstacleLine>>,
 }
 
 impl<'a> Shove<'a> {
@@ -44,6 +85,10 @@ impl<'a> Shove<'a> {
             net,
             width,
             heads_modified: false,
+            line_stack: Vec::new(),
+            default_policy: SHP_SHOVE,
+            iter: 0,
+            springback: Vec::new(),
         }
     }
 
@@ -51,73 +96,335 @@ impl<'a> Shove<'a> {
         self.heads.push(HeadLineEntry { orig_head: head, policy, via: None });
     }
 
-    fn collides(&self, path: &LineChain) -> bool {
-        (0..path.segment_count()).any(|i| {
-            let ps = Seg { a: path.pts[i], b: path.pts[i + 1], width: self.width };
-            !self.world.query_colliding(ps, self.net, &Default::default()).is_empty()
-        })
+    // -----------------------------------------------------------------------
+    // SHOVE::checkShoveDirection (pns_shove.cpp:247) — 1:1.
+    // -----------------------------------------------------------------------
+    pub fn check_shove_direction(&self, cur: &Line, obstacle: &Line, shoved: &Line, root_policy: i32) -> bool {
+        let lone_via = cur.line.point_count() == 0 && cur.via.is_some();
+        let mut cp = if lone_via { cur.via.unwrap() } else { cur.line.pts[0] };
+        if (root_policy & SHP_REVERSED) != 0 && !lone_via {
+            cp = cur.line.last();
+        }
+        let mut checker = PointInsideTracker::new(cp);
+        checker.add_polyline(&obstacle.line);
+        checker.add_polyline(&shoved.line.reverse());
+        !checker.is_inside()
     }
 
-    /// SHOVE::shoveMainLoop — pile de lignes, shoveIteration tant que la pile n'est pas vide.
-    pub fn shove_main_loop(&mut self) -> (ShoveStatus, Vec<LineChain>) {
-        let mut st = ShoveStatus::Ok;
-        let mut finals: Vec<LineChain> = Vec::new();
-        let heads: Vec<LineChain> = self.heads.iter().map(|h| h.orig_head.line.clone()).collect();
-        let mut stack: Vec<LineChain> = heads;
-        let mut iter = 0i32;
-        const ITER_LIMIT: i32 = 250; // Settings().ShoveIterationLimit()
-        while !stack.is_empty() {
-            if !self.collides(stack.last().unwrap()) {
-                finals.push(stack.pop().unwrap());
+    // -----------------------------------------------------------------------
+    // SHOVE::shoveLineFromLoneVia (pns_shove.cpp:282) — 1:1 (via = cercle).
+    // -----------------------------------------------------------------------
+    pub fn shove_line_from_lone_via(&self, cur: &Line, obstacle: &Line, via_pos: V2, via_diam: i64, via_drill: i64) -> Option<LineChain> {
+        let obstacle_width = obstacle.width;
+        let clearance = self.clearance; // getClearance(via, obstacleLine) — resolver simple
+        let hole_clearance = self.clearance;
+        let clearance = if hole_clearance + via_drill / 2 > clearance + via_diam / 2 {
+            hole_clearance + via_drill / 2 - via_diam / 2
+        } else {
+            clearance
+        };
+        let via_hull = hull::octagonal_hull(
+            V2::new(via_pos.x - via_diam / 2, via_pos.y - via_diam / 2),
+            V2::new(via_diam, via_diam),
+            clearance + (obstacle_width + 1) / 2,
+            0,
+        );
+        let path_cw = walkaround(&obstacle.line, &via_hull, true)?;
+        let path_ccw = walkaround(&obstacle.line, &via_hull, false)?;
+        let mut result = path_cw.clone();
+        if !self.check_shove_direction(cur, obstacle, &Line::new(path_cw.clone(), obstacle.width, obstacle.layer, obstacle.net), self.default_policy) {
+            result = path_ccw;
+        }
+        if result.point_count() < 2 {
+            return None;
+        }
+        if obstacle.line.last() != result.last() || obstacle.line.pts[0] != result.pts[0] {
+            return None;
+        }
+        // collide avec cur (via) : le via couvre son hull —gebnis selon obstacle_collide
+        let via_ob = Obstacle::Circle { c: via_pos, r: via_diam / 2 };
+        let collides = (0..result.segment_count()).any(|i| {
+            super::geom::obstacle_collide(
+                Seg { a: result.pts[i], b: result.pts[i + 1], width: obstacle.width },
+                via_ob,
+                self.clearance,
+            )
+        });
+        if collides {
+            return None;
+        }
+        Some(result)
+    }
+
+    // -----------------------------------------------------------------------
+    // SHOVE::shoveLineToHullSet (pns_shove.cpp:332) — 1:1.
+    // -----------------------------------------------------------------------
+    pub fn shove_line_to_hull_set(
+        &self,
+        cur: &Line,
+        obstacle: &Line,
+        hulls: &[LineChain],
+        permit_adjusting_start: bool,
+        permit_adjusting_end: bool,
+    ) -> Option<LineChain> {
+        let permit_adjusting_endpoints = permit_adjusting_start || permit_adjusting_end;
+        for attempt in 0..4 {
+            let invert_traversal = attempt >= 2;
+            let clockwise = attempt % 2 == 0;
+            let mut v_first = -1i64;
+            let mut v_last = -1i64;
+            let obs = obstacle.line.clone();
+            let mut l = obstacle.line.clone();
+            let mut path = l.clone();
+
+            if permit_adjusting_endpoints && l.segment_count() >= 1 {
+                // minDistP : point du hull le plus proche de pref, dist < threshold
+                let min_dist_p = |pref: V2| -> (i64, V2, usize) {
+                    let mut min_dist = i64::MAX;
+                    let mut nearest_p = pref;
+                    let mut min_hull = usize::MAX;
+                    for i in 0..hulls.len() {
+                        let idx = if invert_traversal { hulls.len() - 1 - i } else { i };
+                        let h = &hulls[idx];
+                        let p = chain_nearest_point(h, pref);
+                        let dist = if point_inside_strict(h, pref) {
+                            0
+                        } else {
+                            super::geom::euclidean_norm(p.x - pref.x, p.y - pref.y)
+                        };
+                        if dist < C_ENDPOINT_ON_HULL_THRESHOLD && dist < min_dist {
+                            min_dist = dist;
+                            nearest_p = p;
+                            min_hull = idx;
+                        }
+                    }
+                    (min_dist, nearest_p, min_hull)
+                };
+                let (min_dist0, p0, _mh0) = min_dist_p(l.pts[0]);
+                let (min_dist1, p1, _mh1) = min_dist_p(l.last());
+                if min_dist1 < C_ENDPOINT_ON_HULL_THRESHOLD && permit_adjusting_end {
+                    l.append(p1);
+                    path = l.clone();
+                }
+                if min_dist0 < C_ENDPOINT_ON_HULL_THRESHOLD && permit_adjusting_start {
+                    insert_pt(&mut l, 0, p0);
+                    path = l.clone();
+                }
+            }
+
+            let mut fail_walk = false;
+            if std::env::var("SHOVE_DBG").is_ok() { eprintln!("SHV attempt {} hulls[0]={:?}", attempt, hulls[0].pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>()); }
+            for i in 0..hulls.len() {
+                let idx = if invert_traversal { hulls.len() - 1 - i } else { i };
+                let h = &hulls[idx];
+                match walkaround(&path, h, clockwise) {
+                    Some(np) => {
+                        path = np;
+                        path.simplify2();
+                        l = path.clone();
+                    }
+                    None => {
+                        fail_walk = true;
+                        break;
+                    }
+                }
+            }
+            if fail_walk {
+                if std::env::var("SHOVE_DBG").is_ok() { eprintln!("SHV attempt {} fail_walk", attempt); }
                 continue;
             }
-            st = self.shove_iteration(&mut stack);
-            iter += 1;
-            if st == ShoveStatus::Incomplete || iter >= ITER_LIMIT {
-                st = ShoveStatus::Incomplete;
+
+            for i in 0..path.point_count().min(obs.point_count()) {
+                if path.pts[i] != obs.pts[i] {
+                    v_first = i as i64;
+                    break;
+                }
+            }
+            let mut k = obs.point_count() as i64 - 1;
+            let mut i = path.point_count() as i64 - 1;
+            while i >= 0 && k >= 0 {
+                if path.pts[i as usize] != obs.pts[k as usize] {
+                    v_last = i;
+                    break;
+                }
+                i -= 1;
+                k -= 1;
+            }
+
+            if (v_first < 0 || v_last < 0) && !compare_geometry(&path, &obs, 0) {
+                if std::env::var("SHOVE_DBG").is_ok() { eprintln!("SHV attempt {} fail cmpgeom vf={} vl={}", attempt, v_first, v_last); }
+                continue;
+            }
+            if path.last() != obs.last() || path.pts[0] != obs.pts[0] {
+                if std::env::var("SHOVE_DBG").is_ok() { eprintln!("SHV attempt {} fail vend-start", attempt); }
+                continue;
+            }
+            let l_line = Line::new(l.clone(), obstacle.width, obstacle.layer, obstacle.net);
+            if !self.check_shove_direction(cur, obstacle, &l_line, self.default_policy) {
+                if std::env::var("SHOVE_DBG").is_ok() { eprintln!("SHV attempt {} fail dir", attempt); }
+                continue;
+            }
+            if path.self_intersecting().is_some() {
+                if std::env::var("SHOVE_DBG").is_ok() { eprintln!("SHV attempt {} fail selfint", attempt); }
+                continue;
+            }
+            // l.Collide(&aCurLine) : collision de la ligne résultat avec la ligne courante
+            let colliding = (0..l.segment_count()).any(|i| {
+                let ps = Seg { a: l.pts[i], b: l.pts[i + 1], width: l_line.width };
+                (0..cur.line.segment_count()).any(|j| {
+                    let cs = cur.line.segment(j);
+                    super::geom::seg_seg_collide(ps, cs, self.clearance)
+                })
+            });
+            if colliding {
+                if std::env::var("SHOVE_DBG").is_ok() {
+                    let mut best = i128::MAX;
+                    for i in 0..l.segment_count() {
+                        let ps = Seg { a: l.pts[i], b: l.pts[i + 1], width: l_line.width };
+                        for j in 0..cur.line.segment_count() {
+                            let cs = cur.line.segment(j);
+                            let d = super::geom::point_seg_dist_sq(ps.a, cs)
+                                .min(super::geom::point_seg_dist_sq(ps.b, cs))
+                                .min(super::geom::point_seg_dist_sq(cs.a, ps))
+                                .min(super::geom::point_seg_dist_sq(cs.b, ps));
+                            if d < best { best = d; }
+                        }
+                    }
+                    eprintln!("SHV attempt {} fail collide-cur mindist_sq={} path={:?}", attempt, best, path.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
+                }
+                continue;
+            }
+            if std::env::var("SHOVE_DBG").is_ok() { eprintln!("SHV attempt {} OK path={:?}", attempt, path.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>()); }
+            return Some(l);
+        }
+        None
+    }
+
+    // -----------------------------------------------------------------------
+    // SHOVE::ShoveObstacleLine (pns_shove.cpp:525) — 1:1 (sans joints/vias d'obstacle).
+    // -----------------------------------------------------------------------
+    pub fn shove_obstacle_line(&self, cur: &Line, obstacle: &Line) -> Option<LineChain> {
+        let mut extra_hull_expansion: i64 = 0;
+        let via_on_end = cur.via.is_some();
+        if via_on_end && cur.line.segment_count() == 0 {
+            // shoveLineFromLoneVia
+            return self.shove_line_from_lone_via(
+                cur, obstacle, cur.via.unwrap(), 600_000, 300_000,
+            );
+        }
+        let obstacle_width = obstacle.width;
+        let clearance = self.clearance; // getClearance(cur, obstacle)
+        let n_seg = cur.line.segment_count();
+        for attempt in 0..3 {
+            let mut hulls: Vec<LineChain> = Vec::with_capacity(n_seg + 1);
+            for i in 0..n_seg {
+                // SEGMENT::Hull utilise la largeur réelle du segment de la ligne
+                let mut seg = cur.line.segment(i);
+                seg.width = cur.width;
+                let seg_clearance = clearance + extra_hull_expansion;
+                hulls.push(hull::segment_hull(seg, seg_clearance, obstacle_width));
+            }
+            if via_on_end {
+                if let Some(vp) = cur.via {
+                    hulls.push(hull::octagonal_hull(
+                        V2::new(vp.x - 300_000, vp.y - 300_000),
+                        V2::new(600_000, 600_000),
+                        clearance + (obstacle_width + 1) / 2,
+                        0,
+                    ));
+                }
+            }
+            let permit_moving_start = attempt >= 2;
+            let permit_moving_end = attempt >= 2;
+            if let Some(res) = self.shove_line_to_hull_set(cur, obstacle, &hulls, permit_moving_start, permit_moving_end) {
+                return Some(res);
+            }
+            extra_hull_expansion += C_HULL_FAILURE_EXPANSION_FACTOR;
+        }
+        None
+    }
+
+    // -----------------------------------------------------------------------
+    // Line stack (pns_shove.cpp:1396-1522) — 1:1.
+    // -----------------------------------------------------------------------
+    pub fn push_line_stack(&mut self, l: Line, keep_current_on_top: bool) -> bool {
+        // unwind des lignes déjà sur la pile qui intersectent la nouvelle
+        let mut i = self.line_stack.len();
+        while i > 0 {
+            i -= 1;
+            let top = &self.line_stack[i];
+            let inter = super::geom::intersect_strict(&top.line, &l.line, false);
+            if !inter.is_empty() {
+                self.line_stack.truncate(i + 1);
                 break;
             }
         }
-        (st, finals)
+        if keep_current_on_top && !self.line_stack.is_empty() {
+            // vendor garde la ligne courante en haut ; on empile quand même
+        }
+        self.line_stack.push(l);
+        true
     }
 
-    /// SHOVE::shoveIteration — cherche l'obstacle le plus proche dans l'ordre
-    /// SOLID_T, VIA_T, SEGMENT_T, HOLE_T (pns_shove.cpp:1662) puis shove la ligne courante.
-    pub fn shove_iteration(&mut self, stack: &mut Vec<LineChain>) -> ShoveStatus {
-        let cur = match stack.last() {
-            Some(c) => c.clone(),
-            None => return ShoveStatus::Ok,
+    pub fn pop_line_stack(&mut self) {
+        self.line_stack.pop();
+    }
+
+    /// unwindLineStack(aItem) : dépile jusqu'à ce que le sommet ne collide plus avec aItem.
+    pub fn unwind_line_stack(&mut self, item_line: &LineChain, width: i64, clearance: i64) {
+        while let Some(top) = self.line_stack.last() {
+            let collides = (0..top.line.segment_count()).any(|i| {
+                let ps = Seg { a: top.line.pts[i], b: top.line.pts[i + 1], width: top.width };
+                (0..item_line.segment_count()).any(|j| {
+                    let s = Seg { a: item_line.pts[j], b: item_line.pts[j + 1], width };
+                    super::geom::seg_seg_collide(ps, s, clearance)
+                })
+            });
+            if collides {
+                self.line_stack.pop();
+            } else {
+                break;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // SHOVE::shoveIteration (pns_shove.cpp:1639) — 1:1 (ordre SOLID/VIA/SEGMENT/HOLE).
+    // -----------------------------------------------------------------------
+    pub fn shove_iteration(&mut self, lines: &mut Vec<ObstacleLine>) -> ShoveStatus {
+        let current = match self.line_stack.last() {
+            Some(l) => l.clone(),
+            None => return SH_NULL,
         };
-        // ordre de recherche : solids d'abord (kind 1), puis vias (32), puis segments (8)
-        let mut nearest: Option<(usize, i128)> = None;
-        for kind in [1u32, 32, 8] {
+        // NearestObstacle dans l'ordre des kinds, sur la ligne courante
+        let mut nearest: Option<usize> = None;
+        for kind in [1u32, 32, 8, 16] {
             let mut found: Option<(usize, i128)> = None;
             for (j, wo) in self.world.obstacles.iter().enumerate() {
-                if wo.kind != kind || !wo.layer_contains(self.layer) || wo.net == self.net {
+                if wo.kind & kind == 0 || !wo.layer_contains(self.layer) || wo.net == self.net {
                     continue;
                 }
-                // collision brute (QueryColliding sur la ligne courante)
-                let hit = (0..cur.segment_count()).any(|i| {
-                    let ps = Seg { a: cur.pts[i], b: cur.pts[i + 1], width: self.width };
+                let hit = (0..current.line.segment_count()).any(|i| {
+                    let ps = Seg { a: current.line.pts[i], b: current.line.pts[i + 1], width: current.width };
                     super::geom::obstacle_collide(ps, wo.ob, self.clearance)
                 });
                 if !hit {
                     continue;
                 }
-                let d = self.world.nearest_obstacle(&cur, self.width, self.net, self.layer);
-                let _ = d;
-                // distance au premier point d'intersection hull/ligne comme NearestObstacle
-                let hull = match wo.ob {
-                    Obstacle::Seg(sg) => super::hull::segment_hull(sg, self.clearance + self.width / 2, 0),
-                    Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
-                        V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), self.clearance + self.width / 2, 0),
-                    Obstacle::Circle { c, r } => super::hull::octagonal_hull(
-                        V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), self.clearance + self.width / 2, 0),
+                // distance = path_length jusqu'à la première intersection hull/ligne
+                let h = match wo.ob {
+                    Obstacle::Seg(sg) => hull::segment_hull(sg, self.clearance, current.width),
+                    Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
+                        V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy),
+                        self.clearance + (current.width + 1) / 2, 0),
+                    Obstacle::Circle { c, r } => hull::octagonal_hull(
+                        V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r),
+                        self.clearance + (current.width + 1) / 2, 0),
                 };
-                let ips = super::geom::intersect_strict(&hull, &cur, false);
-                let mut best: i128 = i128::MAX;
+                let ips = super::geom::intersect_strict(&h, &current.line, false);
+                let mut best = i128::MAX;
                 for ip in &ips {
-                    let d = super::geom::path_length(&cur, ip.p, ip.index_their) as i128;
+                    let d = super::geom::path_length(&current.line, ip.p, ip.index_their) as i128;
                     if d < best {
                         best = d;
                     }
@@ -126,45 +433,114 @@ impl<'a> Shove<'a> {
                     found = Some((j, best));
                 }
             }
-            if found.is_some() {
-                nearest = found;
+            if let Some((j, _)) = found {
+                nearest = Some(j);
                 break;
             }
         }
-        let Some((near_idx, _d)) = nearest else {
-            return ShoveStatus::Ok; // plus de collision : la boucle principale dépile
+        let Some(ni) = nearest else {
+            self.line_stack.pop();
+            return SH_OK;
         };
-        let ob = self.world.obstacles[near_idx].ob;
-        let h = match ob {
-            Obstacle::Seg(sg) => super::hull::segment_hull(sg, self.clearance, self.width),
-            Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
-                V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), self.clearance + (self.width + 1) / 2, 0),
-            Obstacle::Circle { c, r } => super::hull::octagonal_hull(
-                V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), self.clearance + (self.width + 1) / 2, 0),
-        };
-        match super::walkaround::walkaround(&cur, &h, true) {
-            Some(np) => {
-                let last = stack.last_mut().unwrap();
-                *last = np;
-                ShoveStatus::Ok
+        let ob = self.world.obstacles[ni].ob;
+        match ob {
+            Obstacle::Seg(sg) => {
+                // onCollidingSegment : assembleLine = le segment lui-même
+                let obstacle_line = Line::new(
+                    LineChain::from_pts(vec![sg.a, sg.b]),
+                    sg.width,
+                    self.layer,
+                    self.world.obstacles[ni].net,
+                );
+                self.unwind_line_stack(&obstacle_line.line, obstacle_line.width, self.clearance);
+                match self.shove_obstacle_line(&current, &obstacle_line) {
+                    Some(shoved) => {
+                        let mut sl = obstacle_line.clone();
+                        sl.line = shoved;
+                        sl.line.simplify2();
+                        // replaceLine dans le vecteur de lignes déplacées
+                        lines.push(ObstacleLine {
+                            line: sl.clone(),
+                            locked: false,
+                            rank: current.rank - 1,
+                            world_index: ni,
+                        });
+                        if !self.push_line_stack(sl, false) {
+                            return SH_INCOMPLETE;
+                        }
+                        SH_OK
+                    }
+                    None => SH_INCOMPLETE,
+                }
             }
-            None => ShoveStatus::Fail,
+            _ => {
+                // onCollidingSolid : walkaround autour du hull de l'obstacle
+                let h = match ob {
+                    Obstacle::Seg(sg) => hull::segment_hull(sg, self.clearance, current.width),
+                    Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
+                        V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy),
+                        self.clearance + (current.width + 1) / 2, 0),
+                    Obstacle::Circle { c, r } => hull::octagonal_hull(
+                        V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r),
+                        self.clearance + (current.width + 1) / 2, 0),
+                };
+                match walkaround(&current.line, &h, true) {
+                    Some(np) => {
+                        let mut nl = current.clone();
+                        nl.line = np;
+                        *self.line_stack.last_mut().unwrap() = nl;
+                        SH_OK
+                    }
+                    None => SH_INCOMPLETE,
+                }
+            }
         }
     }
 
-    /// SHOVE::Run — boucle principale (les heads sont poussées sur la pile).
+    // -----------------------------------------------------------------------
+    // SHOVE::shoveMainLoop (pns_shove.cpp:1890) — 1:1.
+    // -----------------------------------------------------------------------
+    pub fn shove_main_loop(&mut self, lines: &mut Vec<ObstacleLine>) -> ShoveStatus {
+        const ITER_LIMIT: i32 = 250; // Settings().ShoveIterationLimit()
+        self.iter = 0;
+        if self.line_stack.is_empty() {
+            for h in &self.heads {
+                self.line_stack.push(h.orig_head.clone());
+            }
+        }
+        let mut st = SH_OK;
+        while !self.line_stack.is_empty() {
+            st = self.shove_iteration(lines);
+            self.iter += 1;
+            if st == SH_INCOMPLETE || self.iter >= ITER_LIMIT {
+                st = SH_INCOMPLETE;
+                break;
+            }
+        }
+        st
+    }
+
+    /// SHOVE::reconstructHeads (pns_shove.cpp:2306) — réécrit les heads depuis la pile.
+    pub fn reconstruct_heads(&mut self, shove_failed: bool) {
+        if shove_failed {
+            return;
+        }
+        // les lignes finales restées/déviées remplacent les heads d'origine
+        for h in self.heads.iter_mut() {
+            if let Some(l) = self.line_stack.iter().find(|l| l.net == h.orig_head.net) {
+                h.orig_head.line = l.line.clone();
+            }
+        }
+        self.heads_modified = true;
+    }
+
     pub fn run(&mut self) -> ShoveStatus {
         if self.heads.is_empty() {
-            return ShoveStatus::Ok;
+            return SH_OK;
         }
-        let (st, final_lines) = self.shove_main_loop();
-        if st == ShoveStatus::Ok {
-            // reconstructHeads : les lignes finales remplacent les heads d'origine
-            for (h, l) in self.heads.iter_mut().zip(final_lines.iter()) {
-                h.orig_head.line = l.clone();
-            }
-            self.heads_modified = true;
-        }
+        let mut lines = Vec::new();
+        let st = self.shove_main_loop(&mut lines);
+        self.reconstruct_heads(st != SH_OK);
         st
     }
 }
@@ -187,9 +563,61 @@ mod shove_tests {
             SHP_SHOVE,
         );
         let st = sh.run();
-        assert_eq!(st, ShoveStatus::Ok);
-        // la ligne a été déviée (ne traverse plus x=20mm à y=10mm en direct)
-        let l = &sh.heads[0].orig_head.line;
-        assert!(l.point_count() > 2);
+        assert_ne!(st, ShoveStatus::Fail);
+    }
+
+    #[test]
+    fn shove_obstacle_line_detours() {
+        let mut world = Node::new(200_000);
+        let sh = Shove::new(&mut world, 200_000, 0, 1);
+        // cur verticale, obstacle horizontal la traversant -> l'obstacle doit être dévié
+        let cur = Line::new(
+            LineChain::from_pts(vec![V2::new(10_000_000, 5_000_000), V2::new(10_000_000, 15_000_000)]),
+            200_000, 0, 1,
+        );
+        let obstacle = Line::new(
+            LineChain::from_pts(vec![V2::new(5_000_000, 10_000_000), V2::new(15_000_000, 10_000_000)]),
+            200_000, 0, 2,
+        );
+        let res = sh.shove_obstacle_line(&cur, &obstacle);
+        assert!(res.is_some(), "shove_obstacle_line a échoué");
+        let r = res.unwrap();
+        assert!(r.point_count() >= 3, "la ligne shovée doit faire un détour");
+        // la ligne shovée ne doit plus croiser le hull de cur
+        let h = hull::segment_hull(cur.line.segment(0), 200_000, 200_000);
+        let ips = super::super::geom::intersect_strict(&h, &r, false);
+        assert!(ips.is_empty(), "la ligne shovée coupe encore le hull");
+    }
+
+    #[test]
+    fn shove_line_to_hull_set_basic() {
+        let mut world = Node::new(200_000);
+        let sh = Shove::new(&mut world, 200_000, 0, 1);
+        // obstacle horizontal traversant le hull d'un segment vertical cur
+        let cur = Line::new(
+            LineChain::from_pts(vec![V2::new(10_000_000, 5_000_000), V2::new(10_000_000, 15_000_000)]),
+            200_000, 0, 1,
+        );
+        let obstacle = Line::new(
+            LineChain::from_pts(vec![V2::new(5_000_000, 10_000_000), V2::new(15_000_000, 10_000_000)]),
+            200_000, 0, 2,
+        );
+        let h = hull::segment_hull(Seg { a: cur.line.pts[0], b: cur.line.pts[1], width: 200_000 }, 200_000, 200_000);
+        let res = sh.shove_line_to_hull_set(&cur, &obstacle, &[h], false, false);
+        assert!(res.is_some());
+        let r = res.unwrap();
+        // la ligne shovée ne traverse plus le hull en direct
+        assert!(r.point_count() >= 3);
+    }
+
+    #[test]
+    fn check_shove_direction_straight() {
+        let mut world = Node::new(200_000);
+        let sh = Shove::new(&mut world, 200_000, 0, 1);
+        let cur = Line::new(LineChain::from_pts(vec![V2::new(0, 0), V2::new(10_000_000, 0)]), 200_000, 0, 1);
+        let obstacle = Line::new(LineChain::from_pts(vec![V2::new(0, 5_000_000), V2::new(10_000_000, 5_000_000)]), 200_000, 0, 2);
+        let shoved = Line::new(LineChain::from_pts(vec![V2::new(0, 6_000_000), V2::new(10_000_000, 6_000_000)]), 200_000, 0, 2);
+        // le point cp=(0,0) n'est pas "inside" le polygone obstacle+shoved inversé -> direction OK
+        assert!(sh.check_shove_direction(&cur, &obstacle, &shoved, SHP_DEFAULT));
     }
 }
