@@ -681,7 +681,7 @@ class BoardState:
             g = occupancy_grid_mm(board)
         a, b = segment["from"], segment["to"]
         net_ids = self.data.setdefault("_net_ids", {})
-        nid = net_ids.setdefault(net, len(net_ids) + 2)
+        nid = net_ids.setdefault(net, len(net_ids) + 100)
         from .drc import layer_index, layer_order
         li = layer_index(self, segment.get("layer", "top"))
         pcbc_rust.halo_mark(json.dumps({

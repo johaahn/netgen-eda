@@ -53,7 +53,7 @@ impl Ctx {
         if let Some(v) = self.net_ids.get(n) {
             return *v;
         }
-        let v = self.net_ids.len() as u32 + 2;
+        let v = self.net_ids.len() as u32 + 100; // >=100 : 1=outline, 2=plan, 1M+=pads
         self.net_ids.insert(n.to_string(), v);
         v
     }
@@ -191,7 +191,7 @@ fn build_payload(ctx: &mut Ctx, net: &str, grid: f64, budget_ms: f64, max_exp: u
             if pn == net {
                 continue;
             }
-            let pts = poly_points(&pl["region"]["polygon"]);
+            let pts = poly_points(&pl["polygon"]);
             if pts.is_empty() {
                 continue;
             }
@@ -428,7 +428,7 @@ fn route_one_net(ctx: &mut Ctx, net: &str, grid: f64, budget_ms: f64, max_exp: u
                 .pads
                 .iter()
                 .filter(|q| q.5 == net && (q.0 - bx).hypot(q.1 - by) < 1.5)
-                .map(|q| q.2.hypot(q.3) / 2.0)
+                .map(|q| q.2.min(q.3) / 2.0 * 0.9)
                 .fold(0.0, f64::max);
             p.segs_own = all_segs
                 .iter()

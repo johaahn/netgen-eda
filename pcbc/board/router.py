@@ -907,7 +907,7 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None, total_budget
         for p in pads[1:]:
             px, py = _escape_pt(net, p)
             pairs.append((ax, ay, px, py, a["layer"]))
-        nid = net_ids.setdefault(net, len(net_ids) + 2)
+        nid = net_ids.setdefault(net, len(net_ids) + 100)
         jobs.append((net, nid, pairs))
     if not jobs:
         return {n: True for n in nets}

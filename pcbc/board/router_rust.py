@@ -232,7 +232,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
     for ref, entry in state.data["placement"].items():
         pl = L(entry.get("layer", "top"))
         for pad in _pad_positions(ref, entry):
-            nid = _nid_all.setdefault(pad["net"], len(_nid_all) + 2)
+            nid = _nid_all.setdefault(pad["net"], len(_nid_all) + 100)
             mask = (1 << nl) - 1 if pad.get("drill_mm") else (1 << pl)
             pad_layers.append([pad["x"], pad["y"], pad.get("w_mm", pad["size_mm"]), pad.get("h_mm", pad["size_mm"]), float(pad.get("rot", 0.0)), nid, mask])
     layer_boxes = []
@@ -313,7 +313,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
     }
     # id digital of net routed (for the grid owner : owner==net_id is unblockable)
     net_ids = state.data.setdefault("_net_ids", {})
-    payload["net_id"] = net_ids.setdefault(net, len(net_ids) + 2) if net is not None else 0
+    payload["net_id"] = net_ids.setdefault(net, len(net_ids) + 100) if net is not None else 0
     # NOT of window of search : the A* Rust couvre the board whole (grille fixe,
     # buffers statiques reused, no allocation to the execution)
     return payload, L, nl

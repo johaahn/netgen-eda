@@ -967,6 +967,15 @@ fn segs_intersect(x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64, x4: f64,
 }
 
 #[pyfunction]
+fn routed_debug() -> PyResult<String> {
+    let r = ROUTED.lock().unwrap();
+    match r.as_ref() {
+        Some((u, v)) => Ok(format!("{{\"uid\":\"{}\",\"cells\":{}}}", u, v.iter().filter(|&&x| x != 0).count())),
+        None => Ok("{\"uid\":null}".to_string()),
+    }
+}
+
+#[pyfunction]
 fn routed_reset(payload: &str) -> PyResult<String> {
     #[derive(Deserialize)]
     struct P { #[serde(default)] board_uid: String }
@@ -1097,6 +1106,7 @@ fn pcbc_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(halo_info, m)?)?;
     m.add_function(wrap_pyfunction!(halo_clear, m)?)?;
     m.add_function(wrap_pyfunction!(routed_reset, m)?)?;
+    m.add_function(wrap_pyfunction!(routed_debug, m)?)?;
     m.add_function(wrap_pyfunction!(verify_path, m)?)?;
     m.add_function(wrap_pyfunction!(route::route_nets, m)?)?;
     m.add_function(wrap_pyfunction!(route::remove_nets, m)?)?;

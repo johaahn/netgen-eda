@@ -473,7 +473,7 @@ def prefill_grid(state, grid_mm=None):
     pad_rects = []
     for r in refs:
         for pd in _pad_positions(r, state.data["placement"][r]):
-            nid = net_ids.setdefault(pd["net"], len(net_ids) + 2)
+            nid = net_ids.setdefault(pd["net"], len(net_ids) + 100)
             all_pads.append([pd["x"], pd["y"], pd["size_mm"] / 2, nid])
             pad_rects.append([pd["x"], pd["y"], pd.get("w_mm", pd["size_mm"]), pd.get("h_mm", pd["size_mm"]), nid])
     from .drc import board_rules, class_rules, ipc_rules
