@@ -207,15 +207,12 @@ fn build_payload(ctx: &mut Ctx, net: &str, grid: f64, budget_ms: f64, max_exp: u
             ));
         }
     }
-    // segments/vias des autres nets : resend COMPLET si premier appel du processus
+    // segments/vias des autres nets : resend COMPLET à chaque appel (idempotent :
+    // wr_routed ne marque que les cellules encore libres) — corrige et rapide en Rust
     let full = {
         let mut g = LAST_UID.lock().unwrap();
-        if g.as_deref() != Some(ctx.uid.as_str()) {
-            *g = Some(ctx.uid.clone());
-            true
-        } else {
-            false
-        }
+        *g = Some(ctx.uid.clone());
+        true
     };
     let sent = if full {
         0
