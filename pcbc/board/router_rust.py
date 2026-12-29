@@ -447,5 +447,5 @@ def rust_route_all(state, jobs, grid_mm=0.1, progress_cb=None, total_budget_ms=N
     if total_budget_ms:
         payload["budget_ms"] = float(total_budget_ms)
     cb = progress_cb if progress_cb is not None else (lambda *a: None)
-    out = pcbc_rust.route_all(json.dumps(payload), cb)
+    out = pcbc_rust.route(json.dumps(payload), cb)
     return json.loads(out)

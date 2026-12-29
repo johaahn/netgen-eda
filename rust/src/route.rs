@@ -515,23 +515,33 @@ fn route_one_net(ctx: &mut Ctx, net: &str, grid: f64, budget_ms: f64, max_exp: u
     (uniq.len() <= 1, all_segs, all_vias)
 }
 
-/// Route des nets ENTIEREMENT en Rust.
-/// arg = {"state": <state.data>, "nets": ["a","b"] ou null(tous les routables),
-///        "grid": 0.05, "time_budget_ms": 15000, "max_expansions": 20000000,
-///        "allow_plane_passage": true, "plane_mult": 50.0, "via_cost": 5.0}
-/// retour = {"results": {net: {"ok": bool, "segments": [[x1,y1,x2,y2,layer,w]],
-///                             "vias": [[x,y,from_layer,to_layer]]}}}
-#[pyfunction]
-pub fn route_nets(arg: &str) -> PyResult<String> {
-    let v: Value = serde_json::from_str(arg)
-        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+/// Route des nets ENTIEREMENT en Rust, appelé par route() (seule entrée).
+pub(crate) fn route_from_state(state: &Value, only: Option<&[String]>, remove: &[String], grid0: f64) -> PyResult<String> {
+    let mut v = json!({"state": state});
+    if let Some(n) = only { v["nets"] = json!(n); }
     let state = v["state"].clone();
-    let grid = v["grid"].as_f64().unwrap_or(0.05);
+    let grid = if grid0 > 0.0 { grid0 } else { v["grid"].as_f64().unwrap_or(0.05) };
     let budget = v["time_budget_ms"].as_f64().unwrap_or(15000.0);
     let max_exp = v["max_expansions"].as_u64().unwrap_or(20_000_000) as usize;
     let allow_plane = v["allow_plane_passage"].as_bool().unwrap_or(true);
     let plane_mult = v["plane_mult"].as_f64().unwrap_or(50.0);
     let via_cost = v["via_cost"].as_f64().unwrap_or(5.0);
+    let mut state = state.clone();
+    if !remove.is_empty() {
+        let uid = state["_board_uid"].as_str().unwrap_or("default").to_string();
+        if let Some(rn) = state["routing"]["nets"].as_object_mut() {
+            for n in remove {
+                if let Some(e) = rn.get_mut(n) {
+                    if let Some(o) = e.as_object_mut() {
+                        o.insert("segments".into(), json!([]));
+                        o.insert("vias".into(), json!([]));
+                    }
+                }
+            }
+        }
+        *LAST_UID.lock().unwrap() = None;
+        crate::routed_reset_uid(&uid);
+    }
     let mut ctx = build_ctx(&state);
     let nets: Vec<String> = match v["nets"].as_array() {
         Some(a) => a
@@ -566,13 +576,15 @@ pub fn route_nets(arg: &str) -> PyResult<String> {
             }),
         );
     }
-    Ok(json!({ "results": results }).to_string())
+    let mut out = json!({ "results": results });
+    out["state"] = state;
+    Ok(out.to_string())
 }
 
 /// Rip-up : vide le routage des nets demandés dans le state et reset ROUTED
 /// (le prochain route_nets resend la grille complète sans ces nets).
 #[pyfunction]
-pub fn remove_nets(arg: &str) -> PyResult<String> {
+pub fn unroute(arg: &str) -> PyResult<String> {
     let mut v: Value = serde_json::from_str(arg)
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
     let nets: Vec<String> = v["nets"]

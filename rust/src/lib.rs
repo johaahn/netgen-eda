@@ -568,15 +568,29 @@ struct NetJob {
 #[derive(Deserialize)]
 struct AllPayload {
     #[serde(flatten)]
-    base: Payload,
-    nets: Vec<NetJob>,
+    base: serde_json::Value,
+    #[serde(default)] nets: Vec<NetJob>,
     #[serde(default)] budget_ms: f64, // budget total of la batch (0 = illimité)
+    // mode "state" : route() recoit le state brut + nets à router (vide = tous
+    // les routables) + remove = nets à enlever avant (rip-up)
+    #[serde(default)] state: Option<serde_json::Value>,
+    #[serde(default)] route_nets: Option<Vec<String>>,
+    #[serde(default)] remove: Vec<String>,
+    #[serde(default)] grid: f64,
 }
 
 #[pyfunction]
-fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
+fn route(payload: &str, progress: PyObject) -> PyResult<String> {
     let mut ap: AllPayload = serde_json::from_str(payload)
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    // mode state brut : tout le routage (plusieurs nets / un seul) se fait ici,
+    // via le même A* interne — aucune logique de routage côté Python
+    if let Some(st) = ap.state.take() {
+        return router::route_from_state(&st, ap.route_nets.as_deref(), &ap.remove, ap.grid);
+    }
+    let base_payload: Payload = serde_json::from_value(ap.base.clone())
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let mut ap_base = base_payload;
     let total = ap.nets.len();
     let mut results: Vec<serde_json::Value> = Vec::new();
     let t_batch = std::time::Instant::now();
@@ -587,7 +601,7 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
     // width propre by net : corridor of segments already routed = w/2 + w_self/2 + clearance
     let net_widths: std::collections::HashMap<u32, f64> = ap.nets.iter()
         .map(|j| (j.net_id, j.width.unwrap_or(0.2))).collect();
-    ap.base.net_widths = net_widths.iter().map(|(k, v)| (*k, *v)).collect();
+    ap_base.net_widths = net_widths.iter().map(|(k, v)| (*k, *v)).collect();
     for (i, job) in ap.nets.iter().enumerate() {
         let t0 = std::time::Instant::now();
         // budget total épuisé : the nets restants sont marqués en échec sans A*
@@ -610,7 +624,7 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
                 ok = false;
                 break;
             }
-            let mut p = ap.base.clone();
+            let mut p = ap_base.clone();
             p.start = (sx, sy);
             p.goal = (gx, gy);
             p.start_layer = sl;
@@ -622,7 +636,7 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
                     expansions += out.expansions;
                     for mut seg in out.segments {
                         seg.width_mm = w_job; // width real of net (not the default 0.2)
-                        let l = ap.base.layer_names.iter().position(|n| *n == seg.layer).unwrap_or(0) as u8;
+                        let l = ap_base.layer_names.iter().position(|n| *n == seg.layer).unwrap_or(0) as u8;
                         acc_segs.push((seg.from[0], seg.from[1], seg.to[0], seg.to[1], l, seg.width_mm, job.net_id));
                         segments.push(seg);
                     }
@@ -1028,7 +1042,8 @@ fn grid_candidates() -> PyResult<String> {
 }
 
 pub mod drc;
-pub mod route;
+#[path = "route.rs"]
+pub mod router;
 
 pub fn point_seg_dist_pub(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
     let dx = bx - ax; let dy = by - ay;
@@ -1099,7 +1114,7 @@ fn pcbc_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(drc::drc_extensions, m)?)?;
     m.add_function(wrap_pyfunction!(drc::drc_placement, m)?)?;
     m.add_function(wrap_pyfunction!(astar_route, m)?)?;
-    m.add_function(wrap_pyfunction!(route_all, m)?)?;
+    m.add_function(wrap_pyfunction!(route, m)?)?;
     m.add_function(wrap_pyfunction!(auto_place, m)?)?;
     m.add_function(wrap_pyfunction!(prefill_grid, m)?)?;
     m.add_function(wrap_pyfunction!(halo_mark, m)?)?;
@@ -1108,8 +1123,7 @@ fn pcbc_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(routed_reset, m)?)?;
     m.add_function(wrap_pyfunction!(routed_debug, m)?)?;
     m.add_function(wrap_pyfunction!(verify_path, m)?)?;
-    m.add_function(wrap_pyfunction!(route::route_nets, m)?)?;
-    m.add_function(wrap_pyfunction!(route::remove_nets, m)?)?;
+    m.add_function(wrap_pyfunction!(router::unroute, m)?)?;
     m.add_function(wrap_pyfunction!(grid_candidates, m)?)?;
     Ok(())
 }

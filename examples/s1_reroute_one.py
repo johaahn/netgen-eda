@@ -70,12 +70,10 @@ def main():
     for i, net in enumerate(todo):
         t0 = time.perf_counter()
         # 1) rip du net (Rust)  2) re-route (Rust)  3) recopie dans le state (Python)
-        st_data = json.loads(pcbc_rust.remove_nets(json.dumps({"state": st_data, "nets": [net]})))
-        out = json.loads(pcbc_rust.route_nets(json.dumps({
-            "state": st_data, "nets": [net], "grid": GRID,
-            "time_budget_ms": 20000, "max_expansions": 20000000,
-            "allow_plane_passage": True, "plane_mult": 50.0,
-        })))
+        st_data = json.loads(pcbc_rust.unroute(json.dumps({"state": st_data, "nets": [net]})))
+        out = json.loads(pcbc_rust.route(json.dumps({
+            "state": st_data, "route_nets": [net], "grid": GRID,
+        }), None))
         r = out["results"][net]
         ok = bool(r["ok"])
         entry = st_data["routing"]["nets"].setdefault(net, {"segments": [], "vias": []})

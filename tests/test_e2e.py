@@ -56,14 +56,13 @@ def comp(ref, x, y, pads):
 
 
 def route(state, nets=None, **kw):
-    arg = {"state": state, "nets": nets, "grid": 0.05, "time_budget_ms": 10000,
-           "max_expansions": 5000000, "allow_plane_passage": True}
+    arg = {"state": state, "route_nets": nets, "grid": 0.05}
     arg.update(kw)
-    return json.loads(pcbc_rust.route_nets(json.dumps(arg)))["results"]
+    return json.loads(pcbc_rust.route(json.dumps(arg), None))["results"]
 
 
 def remove(state, nets):
-    return json.loads(pcbc_rust.remove_nets(json.dumps({"state": state, "nets": nets})))
+    return json.loads(pcbc_rust.unroute(json.dumps({"state": state, "nets": nets})))
 
 
 def apply_results(state, results):
