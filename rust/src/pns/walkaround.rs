@@ -473,7 +473,9 @@ impl<'a> Walkaround<'a> {
             return;
         }
         let cluster_margin = 2 * self.clearance + self.width;
-        let cluster = self.world.assemble_cluster(&ob, self.layer, cluster_margin, 64);
+        let topo = super::topology::Topology::new(self.world);
+        let cluster_obj = topo.assemble_cluster(&ob, self.layer, true, cluster_margin, 64);
+        let cluster = cluster_obj.items;
         let mut path = line.clone();
         path.simplify2();
         for cl_item in cluster {

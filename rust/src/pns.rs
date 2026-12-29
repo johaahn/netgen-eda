@@ -9,6 +9,7 @@ pub mod item;
 pub mod line;
 pub mod line_placer;
 pub mod shove;
+pub mod topology;
 pub mod node;
 pub mod walkaround;
 pub mod direction45;

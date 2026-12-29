@@ -54,7 +54,7 @@ impl std::ops::Add for V2 {
 }
 
 /// Segment vectoriel, largeur en nm entiers (comme SHAPE_SEGMENT de KiCad).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Seg {
     pub a: V2,
     pub b: V2,
@@ -154,7 +154,7 @@ pub fn point_seg_dist_sq(p: V2, s: Seg) -> i128 {
 
 /// Obstacle : segment (piste/mur) ou rectangle plein (pad/via), comme les
 /// SHAPE_SEGMENT / SHAPE_RECT de KiCad PNS.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Obstacle {
     Seg(Seg),
     Rect { c: V2, hx: i64, hy: i64 }, // centre + demi-tailles
