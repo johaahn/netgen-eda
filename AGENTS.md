@@ -133,7 +133,7 @@ Before ALL evolution/feature of code, suivre imperatively :
    routing, escape manquant), not the budget. The runs longs vont in back-plan
    with output towards a file, and on not done that of lectures instantaneous then.
 
-## 5. Stratégie de routage apprise des cartes de référence (objectif : S3 à 100 %)
+## 5. Stratégie de routage apprise des cartes de référence (objectif : S3 à 100 %) — voir R11/R12/R13 dans docs/REQUIREMENTS.md
 
 S1 (référence routée à la main) et S2 (placement référence + routage auto)
 existent pour extraire la stratégie humaine ; à la fin seule S3 compte
