@@ -85,7 +85,8 @@ From the routed state (segments, vias, planes, nets), compute:
 
 | Symptom | Generic cause | Fix |
 |---|---|---|
-| "no path" on a net near a connector | dense pad field blocks all directions on the pad layer | escape fanout / via-in-pad for PTH, or route the net first while open |
+| "no path" on a net near a connector | dense pad field blocks all directions on the pad layer | escape fanout COMPLET (every fine-pitch pad gets an escape via, incl. other nets' pads) BEFORE the batch / via-in-pad for PTH; a partial fanout leaves corridors closed |
+| net fails in auto but routes in the human reference | compare the reference route (layers/vias/length): usually the reference freed the corridors first (escape vias) or kept the net on an outer layer — fix the strategy/order, not the A* budget |
 | clearance errors on plane nets after stitching | stitching via too close to another net's copper | stitch earlier (before batch), smaller via, respect clearance |
 | clearance errors at board edge | stitch/escape via placed outside the outline | clamp all auto-placed vias inside the outline with margin |
 | nets counted differently between runs | single-pad nets and the `NC` net are not routable | exclude them from the routable-net count (never route them) |

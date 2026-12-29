@@ -163,4 +163,10 @@ génériques (aucun nom de carte/net/composant) :
 7. **A* sans erreur DRC** : le blocage des obstacles est élargi d'une
    demi-diagonale de cellule (marge de rastérisation) pour qu'aucun segment
    tracé par l'A* ne puisse violer la clearance, quelle que soit la diagonale.
+7. **Champ de pads dense = vias d'échappement OBLIGATOIRES et COMPLETS** :
+   quand un net est bloqué par un champ de pads (couloir < clearance), la
+   solution n'est pas plus de budget A* mais un via d'échappement sur CHAQUE
+   pad fine-pitch voisin (y compris ceux d'autres nets), posé AVANT le batch.
+   Un escape fanout partiel laisse les couloirs fermés : le rendre bloquant,
+   pas best-effort.
 8. **Mesure** : DRC = 0 erreur en sortie de routage.
