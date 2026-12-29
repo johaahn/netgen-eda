@@ -78,7 +78,14 @@ impl<'a> LinePlacer<'a> {
         };
         let st_cw = wr.status[super::walkaround::WP_CW];
         let st_ccw = wr.status[super::walkaround::WP_CCW];
-        let mut path = if st_cw != super::walkaround::WalkStatus::Stuck
+        let env_ccw = std::env::var("PNS_FORCE_CCW").is_ok();
+        let mut path = if env_ccw {
+            if st_ccw != super::walkaround::WalkStatus::Stuck {
+                wr.lines[super::walkaround::WP_CCW].clone()
+            } else {
+                wr.lines[super::walkaround::WP_CW].clone()
+            }
+        } else if st_cw != super::walkaround::WalkStatus::Stuck
             && (st_ccw == super::walkaround::WalkStatus::Stuck
                 || dist(&wr.lines[super::walkaround::WP_CW]) <= dist(&wr.lines[super::walkaround::WP_CCW]))
         {

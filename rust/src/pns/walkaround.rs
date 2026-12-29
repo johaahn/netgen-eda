@@ -243,6 +243,7 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
     for i in 1..pnew.point_count() {
         vts[i].neighbours.push(i - 1);
     }
+    // (les liens hull sont ajoutés après, comme dans le vendor)
     for i in 0..hnew.point_count() {
         let hp = hnew.point(i);
         if let Some(vi) = find_vertex(&vts, hp) {
