@@ -124,6 +124,29 @@ int main() {
         SHAPE_LINE_CHAIN h({VECTOR2I(0,0), VECTOR2I(10000000,0)});
         printf("shv_cmpgeom=%d\n", g.CompareGeometry(h, false, 0) ? 1 : 0);
     }
+    // --- NODE::AssembleLine (deux segments chaînés par joint) ---
+    {
+        MOCK_IFACE iface4;
+        ROUTER router4;
+        router4.SetInterface(&iface4);
+        PNS::g_oracleInstance = &router4;
+        NODE& w4 = *router4.GetWorld();
+        w4.SetMaxClearance(100000000);
+        w4.SetRuleResolver(&iface4.m_resolver);
+        SEGMENT* s1 = new SEGMENT(SEG(VECTOR2I(0,0), VECTOR2I(10000000,0)), (NET_HANDLE)(intptr_t)5);
+        s1->SetWidth(200000);
+        s1->SetLayers(PNS_LAYER_RANGE(0));
+        SEGMENT* s2 = new SEGMENT(SEG(VECTOR2I(10000000,0), VECTOR2I(10000000,10000000)), (NET_HANDLE)(intptr_t)5);
+        s2->SetWidth(200000);
+        s2->SetLayers(PNS_LAYER_RANGE(0));
+        w4.AddRaw(s1);
+        w4.AddRaw(s2);
+        w4.FinalizeBulkAdd();
+        int idx = -1;
+        LINE al = w4.AssembleLine(s1, &idx, true);
+        printf("assemble_idx=%d ", idx);
+        pline("assemble_line", al.CLine());
+    }
     // --- SHOVE : ShoveObstacleLine / checkShoveDirection (mini-cas croix) ---
     {
         MOCK_IFACE iface3;

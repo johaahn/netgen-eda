@@ -121,6 +121,31 @@ fn selftest_print() {
         let h = LineChain::from_pts(vec![V2::new(0,0), V2::new(10_000_000,0)]);
         println!("shv_cmpgeom={}", if compare_geometry(&g, &h, 0) { 1 } else { 0 });
     }
+    // --- NODE::AssembleLine (deux segments chaînés) ---
+    {
+        use super::node::Node;
+        use super::item::Item;
+        let mut w = Node::new(200_000);
+        let mut i1 = Item::new(8);
+        i1.seg = Some(Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 200_000 });
+        i1.set_layer(0);
+        i1.net = 5;
+        let mut i2 = Item::new(8);
+        i2.seg = Some(Seg { a: V2::new(10_000_000, 0), b: V2::new(10_000_000, 10_000_000), width: 200_000 });
+        i2.set_layer(0);
+        i2.net = 5;
+        let i1x = w.add_item(i1);
+        let _i2x = w.add_item(i2);
+        w.link_joint(V2::new(0, 0), 0, 0, 5, i1x);
+        w.link_joint(V2::new(10_000_000, 0), 0, 0, 5, i1x);
+        w.link_joint(V2::new(10_000_000, 0), 0, 0, 5, _i2x);
+        w.link_joint(V2::new(10_000_000, 10_000_000), 0, 0, 5, _i2x);
+        let (l, idx) = w.assemble_line(i1x);
+        print!("assemble_idx={} ", idx);
+        print!("assemble_line=");
+        for (i, q) in l.pts.iter().enumerate() { print!("{}({},{})", if i > 0 { " " } else { "" }, q.x, q.y); }
+        println!();
+    }
     // --- SHOVE mini-cas croix ---
     {
         use super::shove::Shove;

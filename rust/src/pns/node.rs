@@ -52,13 +52,29 @@ impl WorldObstacle {
     }
 }
 
-/// PNS::NODE — monde des obstacles + items routés.
+/// PNS::JOINT — joint à une position, avec liens vers les items et via éventuel.
+#[derive(Clone, Debug)]
+pub struct Joint {
+    pub pos: V2,
+    pub layers: (usize, usize),
+    pub net: u32,
+    pub links: Vec<usize>, // indices dans Node.items
+    pub via: Option<usize>,
+    pub locked: bool,
+}
+
+/// PNS::NODE — monde des obstacles + items routés + arbre de branches (springback).
+#[derive(Clone)]
 pub struct Node {
     pub items: Vec<Item>,
     pub obstacles: Vec<WorldObstacle>, // obstacles purs (pads/vias/murs), ordre payload
     pub pads: Vec<(Obstacle, usize, u32)>, // (forme, layer, net) — pads du net routé (smart pads)
     pub clearance: i64,
     pub visitor_clearance: i64,
+    pub joints: std::collections::HashMap<(i64, i64, i32, u32), Joint>,
+    pub children: Vec<Box<Node>>,
+    pub parent: Option<usize>,
+    pub depth: i32,
 }
 
 impl Node {
@@ -69,8 +85,237 @@ impl Node {
             pads: Vec::new(),
             clearance,
             visitor_clearance: clearance,
+            joints: std::collections::HashMap::new(),
+            children: Vec::new(),
+            parent: None,
+            depth: 0,
         }
     }
+
+    // NODE::Branch / Commit / KillChildren (pns_node.cpp:174,1641,1666)
+    /// NODE::Branch : fils (clone si pas racine, vide si fils direct de la racine).
+    pub fn branch(&mut self) -> &mut Node {
+        let mut child = Box::new(self.clone());
+        child.children.clear();
+        child.parent = Some(0);
+        if self.depth == 0 {
+            child.items.clear();
+            child.obstacles.clear();
+            child.pads.clear();
+            child.joints.clear();
+        }
+        child.depth = self.depth + 1;
+        self.children.push(child);
+        self.children.last_mut().unwrap()
+    }
+
+    /// NODE::Commit : adopte les items/joints du fils, retire les segments remplacés.
+    pub fn commit(&mut self, child_idx: usize) {
+        let child = self.children.remove(child_idx);
+        for it in &child.items {
+            if let Some(seg) = it.seg {
+                self.items.retain(|e| e.seg.map(|s| s.a != seg.a || s.b != seg.b).unwrap_or(true));
+            }
+            self.items.push(it.clone());
+        }
+        self.joints = child.joints;
+        self.children.clear();
+    }
+
+    pub fn kill_children(&mut self) {
+        self.children.clear();
+    }
+
+    // Joints (pns_node.cpp:1372-1486)
+    fn joint_key(pos: V2, layer: i32, net: u32) -> (i64, i64, i32, u32) {
+        (pos.x, pos.y, layer, net)
+    }
+
+    /// NODE::FindJoint.
+    pub fn find_joint(&self, pos: V2, layer: i32, net: u32) -> Option<&Joint> {
+        self.joints.get(&Self::joint_key(pos, layer, net))
+    }
+
+    /// NODE::touchJoint.
+    pub fn touch_joint(&mut self, pos: V2, l0: usize, l1: usize, net: u32) -> &mut Joint {
+        let key = Self::joint_key(pos, l0 as i32, net);
+        self.joints.entry(key).or_insert_with(|| Joint {
+            pos, layers: (l0, l1), net, links: Vec::new(), via: None, locked: false,
+        })
+    }
+
+    /// NODE::linkJoint.
+    pub fn link_joint(&mut self, pos: V2, l0: usize, l1: usize, net: u32, item: usize) {
+        let j = self.touch_joint(pos, l0, l1, net);
+        if !j.links.contains(&item) {
+            j.links.push(item);
+        }
+    }
+
+    /// NODE::unlinkJoint.
+    pub fn unlink_joint(&mut self, pos: V2, l0: usize, l1: usize, net: u32, item: usize) {
+        let key = Self::joint_key(pos, l0 as i32, net);
+        if let Some(j) = self.joints.get_mut(&key) {
+            j.links.retain(|&l| l != item);
+        }
+    }
+
+    /// NODE::QueryJoints.
+    pub fn query_joints(&self, x0: i64, y0: i64, x1: i64, y1: i64) -> Vec<(V2, u32)> {
+        self.joints.values()
+            .filter(|j| j.pos.x >= x0 && j.pos.x <= x1 && j.pos.y >= y0 && j.pos.y <= y1)
+            .map(|j| (j.pos, j.net))
+            .collect()
+    }
+
+    // NODE::Replace / Remove (pns_node.cpp:957-1060)
+    pub fn replace_item(&mut self, old: usize, new: Item) {
+        self.remove_item_full(old);
+        let idx = self.items.len();
+        self.items.push(new);
+        if let Some(seg) = self.items[idx].seg {
+            let (l0, l1) = (self.items[idx].layers.start as usize, self.items[idx].layers.end as usize);
+            let net = self.items[idx].net;
+            self.link_joint(seg.a, l0, l1, net, idx);
+            self.link_joint(seg.b, l0, l1, net, idx);
+        }
+    }
+
+    pub fn remove_item_full(&mut self, idx: usize) {
+        if idx >= self.items.len() {
+            return;
+        }
+        let it = self.items[idx].clone();
+        if let Some(seg) = it.seg {
+            let (l0, l1) = (it.layers.start as usize, it.layers.end as usize);
+            self.unlink_joint(seg.a, l0, l1, it.net, idx);
+            self.unlink_joint(seg.b, l0, l1, it.net, idx);
+        }
+        self.items.remove(idx);
+    }
+
+    // NODE::followLine + AssembleLine (pns_node.cpp:1080-1221), segments uniquement.
+    /// NODE::followLine (pns_node.cpp:1080) — 1:1. a_pos est modifié comme int& aPos vendor.
+    fn follow_line(&self, seg_idx: usize, scan_direction: bool, mut a_pos: i64, limit: i64,
+                   corners: &mut Vec<Option<V2>>, segs: &mut Vec<Option<usize>>) -> (bool, i64) {
+        let mut prev_reversed = false;
+        let guard = {
+            let sg = self.items[seg_idx].seg.unwrap();
+            if scan_direction { sg.b } else { sg.a } // Anchor(scan): 1=B, 0=A
+        };
+        let start_width = self.items[seg_idx].seg.map(|x| x.width).unwrap_or(0);
+        let mut current = seg_idx;
+        let mut count = 0i64;
+        let mut guard_hit = false;
+        loop {
+            let sg = self.items[current].seg.unwrap();
+            let p = if scan_direction ^ prev_reversed { sg.b } else { sg.a }; // Anchor(scan^prev)
+            let layer = self.items[current].layers.start;
+            let net = self.items[current].net;
+            let jt = match self.find_joint(p, layer, net) {
+                Some(j) => j,
+                None => break,
+            };
+            if a_pos >= 0 && a_pos < limit {
+                corners[a_pos as usize] = Some(p);
+                segs[a_pos as usize] = Some(current);
+            }
+            a_pos += if scan_direction { 1 } else { -1 };
+            count += 1;
+            if count > 1 && guard == p {
+                if a_pos >= 0 && a_pos < limit {
+                    segs[a_pos as usize] = None;
+                }
+                guard_hit = true;
+                break;
+            }
+            if jt.locked || a_pos < 0 || a_pos == limit {
+                break;
+            }
+            let next = jt.links.iter().copied().find(|&l| {
+                l != current && l < self.items.len() && self.items[l].seg.is_some()
+                    && self.items[l].seg.map(|x| x.width).unwrap_or(0) == start_width
+            });
+            let Some(n) = next else { break };
+            let ns = self.items[n].seg.unwrap();
+            prev_reversed = jt.pos == if scan_direction { ns.b } else { ns.a };
+            current = n;
+        }
+        (guard_hit, a_pos)
+    }
+
+    /// NODE::AssembleLine (pns_node.cpp:1138) — ligne chaînée par les joints.
+    pub fn assemble_line(&self, seg_idx: usize) -> (LineChain, i64) {
+        const MAX_VERTS: i64 = 1024 * 16;
+        let mut corners: Vec<Option<V2>> = vec![None; (MAX_VERTS + 1) as usize];
+        let mut segs: Vec<Option<usize>> = vec![None; (MAX_VERTS + 1) as usize];
+        let i_start = MAX_VERTS / 2;
+        let mut i_end = i_start + 1;
+        let (guard_hit, new_start) = self.follow_line(seg_idx, false, i_start, MAX_VERTS, &mut corners, &mut segs);
+        let i_start = new_start;
+        if !guard_hit {
+            let (_, new_end) = self.follow_line(seg_idx, true, i_end, MAX_VERTS, &mut corners, &mut segs);
+            i_end = new_end;
+        }
+        let mut pts: Vec<V2> = Vec::new();
+        let mut origin = -1i64;
+        let mut origin_set = false;
+        let mut n = 0i64;
+        for i in i_start + 1..i_end {
+            if let Some(p) = corners[i as usize] {
+                pts.push(p);
+                if !origin_set && segs[i as usize] == Some(seg_idx) {
+                    origin = n;
+                    origin_set = true;
+                }
+                n += 1;
+            }
+        }
+        if origin < 0 {
+            origin = 0;
+        }
+        (LineChain::from_pts(pts), origin)
+    }
+
+    /// NODE::findRedundantSegment.
+    pub fn find_redundant_segment(&self, a: V2, b: V2, l0: usize, l1: usize) -> Option<usize> {
+        self.items.iter().position(|it| {
+            it.kind == 8 && it.layers.start == l0 as i32 && it.layers.end == l1 as i32
+                && it.seg.map(|s| (s.a == a && s.b == b) || (s.a == b && s.b == a)).unwrap_or(false)
+        })
+    }
+
+    /// NODE::ClearRanks / RemoveByMarker.
+    pub fn clear_ranks(&mut self) {
+        for it in self.items.iter_mut() {
+            it.rank = -1;
+        }
+    }
+
+    pub fn remove_by_marker(&mut self, marker: u32) {
+        let to_remove: Vec<usize> = self.items.iter().enumerate()
+            .filter(|(_, it)| it.marker & marker != 0)
+            .map(|(i, _)| i).collect();
+        for i in to_remove.into_iter().rev() {
+            self.remove_item_full(i);
+        }
+    }
+
+    /// NODE::GetUpdatedItems (pns_node.cpp:1573) : diff fils vs parent.
+    pub fn get_updated_items(&self, child: &Node) -> (Vec<usize>, Vec<usize>) {
+        let parent_segs: std::collections::HashSet<(V2, V2, u32)> = self.items.iter()
+            .filter_map(|it| it.seg.map(|s| (s.a, s.b, it.net))).collect();
+        let child_segs: std::collections::HashSet<(V2, V2, u32)> = child.items.iter()
+            .filter_map(|it| it.seg.map(|s| (s.a, s.b, it.net))).collect();
+        let removed: Vec<usize> = self.items.iter().enumerate()
+            .filter(|(_, it)| it.seg.map(|s| !child_segs.contains(&(s.a, s.b, it.net))).unwrap_or(false))
+            .map(|(i, _)| i).collect();
+        let added: Vec<usize> = child.items.iter().enumerate()
+            .filter(|(_, it)| it.seg.map(|s| !parent_segs.contains(&(s.a, s.b, it.net))).unwrap_or(false))
+            .map(|(i, _)| i).collect();
+        (removed, added)
+    }
+
 
     pub fn add_pad(&mut self, ob: Obstacle, layer: usize, net: u32) {
         self.pads.push((ob, layer, net));
