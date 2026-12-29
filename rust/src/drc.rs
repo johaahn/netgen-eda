@@ -118,6 +118,9 @@ fn seg_seg_dist(ax1: f64, ay1: f64, ax2: f64, ay2: f64,
         let t = t.clamp(0.0, 1.0);
         ((px - (x1 + t * dx)).hypot(py - (y1 + t * dy)))
     }
+    if segs_intersect(ax1, ay1, ax2, ay2, bx1, by1, bx2, by2) {
+        return 0.0;
+    }
     let d1 = pt_seg(ax1, ay1, bx1, by1, bx2, by2);
     let d2 = pt_seg(ax2, ay2, bx1, by1, bx2, by2);
     let d3 = pt_seg(bx1, by1, ax1, ay1, ax2, ay2);

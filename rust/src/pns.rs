@@ -1,141 +1,180 @@
-// PNS (push-and-shove) vectoriel, portage de l'architecture KiCad (GPL).
-// Cœur en coordonnées ENTIÈRES nanomètres (i64), comme VECTOR2I de KiCad :
-// bit-exact avec l'oracle C++ visé. Conversion f64 mm <-> i64 nm UNIQUEMENT
-// à la frontière (entrées/sorties pyfunction).
+// PNS (push-and-shove) — port Rust STRICT de l'implémentation KiCad (GPL).
+// Même structure que vendor/kicad-pns/router : geom / item / line / node /
+// line_placer / shove / walkaround / optimizer. Coordonnées entières nm (i64),
+// bit-exact vs l'oracle C++ (R17, epsilon 0). Conversion mm<->nm uniquement
+// à la frontière (oracle_api).
 
-pub const NM_PER_MM: f64 = 1_000_000.0;
+pub mod geom;
+pub mod item;
+pub mod line;
+pub mod node;
+pub mod walkaround;
+pub mod direction45;
+pub mod hull;
+pub mod optimizer;
+pub mod oracle_api;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
-pub struct V2 {
-    pub x: i64,
-    pub y: i64,
-} // nanomètres
+pub use geom::{Seg, V2};
 
-impl V2 {
-    pub const fn new(x: i64, y: i64) -> Self {
-        V2 { x, y }
-    }
-    pub fn from_mm(x: f64, y: f64) -> Self {
-        V2 {
-            x: (x * NM_PER_MM).round() as i64,
-            y: (y * NM_PER_MM).round() as i64,
-        }
-    }
-    pub fn to_mm(self) -> (f64, f64) {
-        (self.x as f64 / NM_PER_MM, self.y as f64 / NM_PER_MM)
-    }
-    pub fn dot(self, o: V2) -> i128 {
-        self.x as i128 * o.x as i128 + self.y as i128 * o.y as i128
-    }
-    pub fn cross(self, o: V2) -> i128 {
-        self.x as i128 * o.y as i128 - self.y as i128 * o.x as i128
-    }
-    pub fn squared_distance(self, o: V2) -> i128 {
-        let dx = self.x as i128 - o.x as i128;
-        let dy = self.y as i128 - o.y as i128;
-        dx * dx + dy * dy
-    }
-    pub fn distance(self, o: V2) -> f64 {
-        (self.squared_distance(o) as f64).sqrt()
-    }
-}
+use serde_json::{json, Value};
+use oracle_api::{mm_to_nm, nm_to_mm};
 
-impl std::ops::Sub for V2 {
-    type Output = V2;
-    fn sub(self, o: V2) -> V2 {
-        V2::new(self.x - o.x, self.y - o.y)
-    }
-}
-impl std::ops::Add for V2 {
-    type Output = V2;
-    fn add(self, o: V2) -> V2 {
-        V2::new(self.x + o.x, self.y + o.y)
-    }
-}
-
-/// Segment vectoriel, largeur en nm entiers (comme SHAPE_SEGMENT de KiCad).
-#[derive(Clone, Copy, Debug)]
-pub struct Seg {
-    pub a: V2,
-    pub b: V2,
-    pub width: i64, // nm
-}
-
-/// Intersection exacte de deux segments (arithmétique entière, comme KiCad).
-/// Retourne Some((t_num, t_den, u_num, u_den)) si intersection propre.
-pub fn seg_seg_intersect_exact(a: Seg, b: Seg) -> Option<(i128, i128, i128, i128)> {
-    let r = a.b - a.a;
-    let s = b.b - b.a;
-    let den = r.cross(s);
-    let qp = b.a - a.a;
-    if den == 0 {
-        // parallèles : colinéaires ?
-        if qp.cross(r) != 0 {
-            return None;
-        }
-        return Some((0, 1, 0, 1)); // colinéaires (chevauchement géré par l'appelant)
-    }
-    let t = qp.cross(s);
-    let u = qp.cross(r);
-    if (0..=den).contains(&t) && (0..=den).contains(&u) || (den..=0).contains(&t) && (den..=0).contains(&u) {
-        return Some((t, den, u, den));
-    }
-    None
-}
-
-/// Distance point -> segment en nm (double, comme les helpers de KiCad).
-pub fn point_seg_dist(p: V2, s: Seg) -> f64 {
-    let d = s.b - s.a;
-    let l2 = d.squared_distance(V2::new(0, 0));
-    let t = if l2 <= 0 {
-        0.0
+fn layer_names(n: usize) -> Vec<String> {
+    if n <= 2 {
+        vec!["top".into(), "bottom".into()]
     } else {
-        ((p - s.a).dot(d) as f64 / l2 as f64).clamp(0.0, 1.0)
+        (1..=n).map(|i| format!("L{}", i)).collect()
+    }
+}
+
+/// Entrée du moteur "pns" (R17) : port Rust du push-and-shove KiCad.
+/// Même décomposition en jobs que le payload oracle (pads triés, p0 -> chaque
+/// autre pad) pour rester bit-exact. Implémentation en cours : segment direct
+/// tant qu'aucun obstacle ne bloque (le walkaround/shuve suivront).
+pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String> {
+    let board = &state["board"];
+    let nl = board["layers"].as_u64().unwrap_or(2) as usize;
+    let order = layer_names(nl);
+    let dr = &board["design_rules"];
+    let width_mm = state["routing"]["nets"][net]["width_mm"].as_f64()
+        .unwrap_or(dr["trace_width_mm"].as_f64().unwrap_or(0.2));
+    let clearance = mm_to_nm(dr["clearance_mm"].as_f64().unwrap_or(0.2));
+    let width_nm = mm_to_nm(width_mm);
+
+    // pads du net, triés (x, y) comme build_oracle_payload
+    let mut pads: Vec<(f64, f64, String)> = Vec::new();
+    if let Some(pl) = state["placement"].as_object() {
+        for (_ref, e) in pl {
+            let ex = e["x"].as_f64().unwrap_or(0.0);
+            let ey = e["y"].as_f64().unwrap_or(0.0);
+            let rot = e["rot"].as_f64().unwrap_or(0.0);
+            let pl_layer = e["layer"].as_str().unwrap_or("top").to_string();
+            if let Some(fp) = e["footprint"].as_object() {
+                if let Some(ps) = fp["pads"].as_array() {
+                    for p in ps {
+                        if p["net"].as_str() != Some(net) {
+                            continue;
+                        }
+                        let lx = p["x"].as_f64().unwrap_or(0.0);
+                        let ly = p["y"].as_f64().unwrap_or(0.0);
+                        let (dx, dy) = if rot == 0.0 {
+                            (lx, ly)
+                        } else {
+                            let r = rot.to_radians();
+                            (lx * r.cos() - ly * r.sin(), lx * r.sin() + ly * r.cos())
+                        };
+                        pads.push((ex + dx, ey + dy, pl_layer.clone()));
+                    }
+                }
+            }
+        }
+    }
+    pads.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap().then(a.1.partial_cmp(&b.1).unwrap()));
+    if pads.len() < 2 {
+        return Ok((json!([]), json!([])));
+    }
+    let p0 = pads[0].clone();
+    let lname = order[0].clone();
+
+    // obstacles des autres nets (segments), avec leur couche
+    let lidx = |ln: &str| -> usize { order.iter().position(|o| o == ln).unwrap_or(0) };
+    let mut obstacles: Vec<(geom::Seg, usize)> = Vec::new();
+    // contour du board : murs sur toutes les couches (comme build_oracle_payload)
+    let bw = mm_to_nm(board["width_mm"].as_f64().unwrap_or(100.0));
+    let bh = mm_to_nm(board["height_mm"].as_f64().unwrap_or(100.0));
+    for li in 0..nl {
+        for (pa, pb) in [
+            (V2::new(0, 0), V2::new(bw, 0)),
+            (V2::new(bw, 0), V2::new(bw, bh)),
+            (V2::new(bw, bh), V2::new(0, bh)),
+            (V2::new(0, bh), V2::new(0, 0)),
+        ] {
+            obstacles.push((geom::Seg { a: pa, b: pb, width: mm_to_nm(0.2) }, li));
+        }
+    }
+    if let Some(nets) = state["routing"]["nets"].as_object() {
+        for (name, e) in nets {
+            if name == net {
+                continue;
+            }
+            if let Some(segs) = e["segments"].as_array() {
+                for s in segs {
+                    let li = lidx(s["layer"].as_str().unwrap_or("top"));
+                    obstacles.push((geom::Seg {
+                        a: V2::new(mm_to_nm(s["from"][0].as_f64().unwrap_or(0.0)),
+                                   mm_to_nm(s["from"][1].as_f64().unwrap_or(0.0))),
+                        b: V2::new(mm_to_nm(s["to"][0].as_f64().unwrap_or(0.0)),
+                                   mm_to_nm(s["to"][1].as_f64().unwrap_or(0.0))),
+                        width: mm_to_nm(s["width_mm"].as_f64().unwrap_or(0.2)),
+                    }, li));
+                }
+            }
+        }
+    }
+
+    let path_blocked = |path: &geom::LineChain, layer: usize| -> bool {
+        (0..path.segment_count()).any(|i| {
+            let ps = geom::Seg { a: path.pts[i], b: path.pts[i + 1], width: width_nm };
+            obstacles.iter().any(|(ob, ol)| *ol == layer && geom::seg_seg_collide(ps, *ob, clearance))
+        })
     };
-    let proj = (s.a.x as f64 + t * d.x as f64, s.a.y as f64 + t * d.y as f64);
-    ((p.x as f64 - proj.0).hypot(p.y as f64 - proj.1))
-}
+    let walk_layer = |a: V2, b: V2, layer: usize| -> geom::LineChain {
+        let mut path = direction45::build_initial_trace(a, b, true, direction45::CornerMode::Mitered45);
+        for _ in 0..8 {
+            let mut collided = false;
+            for i in 0..path.segment_count() {
+                let ps = geom::Seg { a: path.pts[i], b: path.pts[i + 1], width: width_nm };
+                for (ob, ol) in &obstacles {
+                    if *ol != layer {
+                        continue;
+                    }
+                    if geom::seg_seg_collide(ps, *ob, clearance) {
+                        let hull = hull::segment_hull(*ob, clearance, width_nm);
+                        if let Some(np) = walkaround::walkaround(&path, &hull, true) {
+                            path = np;
+                            collided = true;
+                            break;
+                        }
+                    }
+                }
+                if collided { break; }
+            }
+            if !collided {
+                break;
+            }
+        }
+        let obs_l: Vec<geom::Seg> = obstacles.iter().filter(|(_, ol)| *ol == layer).map(|(s, _)| *s).collect();
+        optimizer::merge_full(&mut path, width_nm, &obs_l, clearance);
+        path
+    };
 
-/// Distance segment -> segment en nm.
-pub fn seg_seg_dist(a: Seg, b: Seg) -> f64 {
-    if seg_seg_intersect_exact(a, b).is_some() {
-        return 0.0;
+    let mut segments = Vec::new();
+    let mut vias = Vec::new();
+    for p in &pads[1..] {
+        let a = V2::new(mm_to_nm(p0.0), mm_to_nm(p0.1));
+        let b = V2::new(mm_to_nm(p.0), mm_to_nm(p.1));
+        let mut path = walk_layer(a, b, 0);
+        let mut used_layer = 0usize;
+        if path_blocked(&path, 0) && nl > 1 {
+            // saut de couche avec via au départ (comme via_layer de l'oracle)
+            for li in 1..nl {
+                let cand = walk_layer(a, b, li);
+                if !path_blocked(&cand, li) {
+                    path = cand;
+                    used_layer = li;
+                    vias.push(json!([a.x, a.y, 0, li]));
+                    break;
+                }
+            }
+        }
+        let _ = used_layer;
+        for i in 0..path.segment_count() {
+            segments.push(json!([
+                nm_to_mm(path.pts[i].x), nm_to_mm(path.pts[i].y),
+                nm_to_mm(path.pts[i + 1].x), nm_to_mm(path.pts[i + 1].y),
+                lname, width_mm
+            ]));
+        }
     }
-    point_seg_dist(a.a, b)
-        .min(point_seg_dist(a.b, b))
-        .min(point_seg_dist(b.a, a))
-        .min(point_seg_dist(b.b, a))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn v2_mm_roundtrip() {
-        let v = V2::from_mm(0.127, 2.5);
-        assert_eq!(v, V2::new(127000, 2_500_000));
-        assert_eq!(v.to_mm(), (0.127, 2.5));
-    }
-
-    #[test]
-    fn seg_intersect_cross() {
-        let a = Seg { a: V2::new(0, 0), b: V2::new(1000, 1000), width: 200 };
-        let b = Seg { a: V2::new(0, 1000), b: V2::new(1000, 0), width: 200 };
-        assert!(seg_seg_intersect_exact(a, b).is_some());
-        assert_eq!(seg_seg_dist(a, b), 0.0);
-    }
-
-    #[test]
-    fn seg_dist_parallel() {
-        let a = Seg { a: V2::new(0, 0), b: V2::new(1000, 0), width: 200 };
-        let b = Seg { a: V2::new(0, 500), b: V2::new(1000, 500), width: 200 };
-        assert!((seg_seg_dist(a, b) - 500.0).abs() < 1e-6);
-    }
-}
-
-/// Entrée du moteur "pns" (R17) : port Rust du push-and-shove KiCad en entiers nm.
-/// Non encore implémenté — retournera une erreur explicite par net.
-pub fn route_net_pns(_state: &serde_json::Value, net: &str) -> Result<(serde_json::Value, serde_json::Value), String> {
-    Err(format!("pns engine: port Rust en cours (rust/src/pns.rs), net {} non routé", net))
+    Ok((json!(segments), json!(vias)))
 }

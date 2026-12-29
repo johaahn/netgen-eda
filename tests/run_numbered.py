@@ -61,10 +61,12 @@ class NumberedResult(unittest.TextTestResult):
 
     def addFailure(self, test, err):
         super().addFailure(test, err)
+        self._num(test)
         self._line(test, "FAIL")
 
     def addError(self, test, err):
         super().addError(test, err)
+        self._num(test)
         self._line(test, "ERROR")
 
     def addSkip(self, test, reason):
@@ -82,7 +84,7 @@ def main(argv):
     ordered = unittest.TestSuite(tests)
     runner = unittest.TextTestRunner(resultclass=NumberedResult, verbosity=0)
     result = runner.run(ordered)
-    bad = sorted(result.numbers[t.id()] for t, _ in result.failures + result.errors)
+    bad = sorted(result.numbers.get(t.id(), 0) for t, _ in result.failures + result.errors)
     print("\n=== RESUME ===")
     print("total=%d  OK=%d  FAIL=%d  ERROR=%d  SKIP=%d" % (
         result.testsRun, len(result.successes) if hasattr(result, "successes") else result.testsRun - len(result.failures) - len(result.errors) - len(result.skipped),

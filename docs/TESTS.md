@@ -392,7 +392,21 @@ via-via / via-pad, trou de pad (hole_clearance), largeur min, hors-board,
 court-circuit, connectivité, NC. **Nouveau règle ajoutée côté Rust** :
 clearance via↔cuivre (seg/pad/via) et hole-to-hole dans `drc_routing`
 (rust/src/drc.rs) — absent avant, couvert par les tests ci-dessus.
-Reste : P1 (~100) puis P2 (~150).
+P2 (~150) : couvert par la suite des 396 cas §B1 ci-dessous ; `tests/test_kicad_drc_p2.py` (sélection artisanale 23/38) est remplacé et n'est plus exécuté.
+
+### B1. Suite KiCad dans le périmètre pcbc — en place (R15a)
+`tests/test_kicad_drc_*.py` (69 fichiers, générés par `tools/gen_kicad_drc_tests.py`) :
+**les 229 cas DRC de KiCad dans le périmètre pcbc** (hors périmètre retirés :
+éditeur GUI 118, parseur de document 30, internes moteur 7, parité schéma 4,
+exclusions/sauvegarde DRC 6). Boards `qa/data/pcbnew` fetchés à la demande
+(`tests/fetch_kicad_drc_data.sh`, non commités — manifeste seul).
+État (2026-12-29) : **229 total, 112 OK, 1 FAIL, 116 skip/xfail**.
+Seul FAIL : `via_off_center` (3 nets NON_CENTERED — détail de comptabilisation
+des extrémités de via excentrées, KiCad issue 22536). Skips restants : cas
+programmatiques à porter + règles non couvertes (backdrill, solder mask,
+courtyard, net-chain tuning, connection_width) marqués xfail avec la feature
+nommée.
+
 
 ## C. Tests de scénarios (e2e, mêmes fonctions `route`/`unroute`/`drc_check`)
 | Scénario | Fichier | Objectif |

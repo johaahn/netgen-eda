@@ -10,6 +10,9 @@ Working rules for any schematic design with this library (spec: `SPECIFICATION.m
 ║  BIT-EXACT VENDOR COPY of KiCad's PNS — DO NOT MODIFY       ║
 ║  ANY FILE IN IT. Integrity: SHA256SUMS.kicad +             ║
 ║  check_intact.sh (run it after any change).                  ║
+- `vendor/kicad-pns/check_upstream.py` vérifie la dérive vs upstream KiCad :
+  1 appel API sur le SHA de `master` ; comparaison blob-à-blob seulement si le
+  commit a changé (référence : `vendor/kicad-pns/UPSTREAM_COMMIT.txt`).
 ║                                                              ║
 ║  All adaptation lives OUTSIDE the vendor tree:              ║
 ║  - shim/   : headers replacing wxWidgets/board deps         ║

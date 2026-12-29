@@ -155,8 +155,27 @@ def vias_needed_for_current(current_a, drill_mm, t_mm=0.035, delta_t_c=10.0):
     return max(1, int(math.ceil(float(current_a) / cap - 1e-12)))
 
 
+def via_span_mm(state, via):
+    """Portée électrique d'un via (mm) : épaisseur du stackup entre ses couches
+    (via traversant = épaisseur totale du board), comme le calcul de longueur KiCad."""
+    stk = state.data["board"].get("stackup") or {}
+    layers = stk.get("layers") or []
+    if not layers:
+        return 0.0
+    span = via.get("span_layers") or via.get("layers")
+    if span and len(span) == 2:
+        names = [l["name"] for l in layers]
+        try:
+            i, j = names.index(span[0]), names.index(span[1])
+        except ValueError:
+            return stk.get("total_mm", 0.0)
+        lo, hi = min(i, j), max(i, j)
+        return sum(l["thickness_mm"] for l in layers[lo:hi + 1])
+    return stk.get("total_mm", 0.0)
+
+
 def net_length_mm(state, net):
-    """Length routed of a net (mm) : somme of segments (vias no counted)."""
+    """Length routed of a net (mm) : somme of segments + portée électrique des vias."""
     entry = state.data["routing"]["nets"].get(net)
     if entry is None:
         return 0.0
@@ -164,6 +183,8 @@ def net_length_mm(state, net):
     for seg in entry.get("segments", []):
         a, b = _seg_of(seg)
         total += math.hypot(b[0] - a[0], b[1] - a[1])
+    for via in entry.get("vias", []):
+        total += via_span_mm(state, via)
     return total
 
 # Rules geometric by class IPC (inspired of IPC-2221, values by default
@@ -2054,6 +2075,114 @@ def run_drc(state, expected_nets=None):
     _check_net_clearance(state, segs_by_net, board, violations)
     _check_planes(state, violations)
     violations.extend(_check_connectivity(state, expected_nets))
+    # skew de paires différentielles (règle .kicad_dru "skew" ou custom diff_pair_skew)
+    import re as _re
+    for rule in state.data["rules"].get("custom_rules", []):
+        if rule.get("kind") != "diff_pair_skew":
+            continue
+        tol = float(rule.get("tolerance_mm", 0.25))
+        nc = rule.get("netclass")
+        net_class_of = state.data["rules"].get("net_class_of", {})
+        candidates = [n for n in nets
+                      if n and (nc is None or not net_class_of
+                                or net_class_of.get(n) == nc)]
+        if rule.get("within_diff_pairs"):
+            by_base = {}
+            for n in candidates:
+                m = _re.match(r"^(.*?)[_.]?([+-PN])$", n)
+                if not m:
+                    continue
+                base = m.group(1)
+                sfx = m.group(2) or m.group(3)
+                by_base.setdefault(base, {})[sfx] = n
+            pairs = []
+            for base, d in by_base.items():
+                if "+" in d and "-" in d:
+                    pairs.append((d["+"], d["-"]))
+                elif "P" in d and "N" in d:
+                    pairs.append((d["P"], d["N"]))
+        else:
+            # skew de groupe : chaque net comparé au plus long du groupe
+            lens = {n: net_length_mm(state, n) for n in candidates if net_length_mm(state, n) > 0}
+            if len(lens) >= 2:
+                ref = max(lens, key=lens.get)
+                for n, ln in lens.items():
+                    if n != ref and abs(ln - lens[ref]) > tol + _EPS:
+                        violations.append(
+                            Violation(
+                                type="diff_pair_skew",
+                                message=f"skew {abs(ln - lens[ref]):.3f} mm > {tol} mm between {n} ({ln:.3f}) and {ref} ({lens[ref]:.3f})",
+                                rule="diff_pair_skew",
+                                net=n,
+                            )
+                        )
+                continue
+            pairs = []
+        for p, m in pairs:
+            lp, lm = net_length_mm(state, p), net_length_mm(state, m)
+            if lp > 0 and lm > 0 and abs(lp - lm) > tol + _EPS:
+                violations.append(
+                    Violation(
+                        type="diff_pair_skew",
+                        message=f"skew {abs(lp - lm):.3f} mm > {tol} mm between {p} ({lp:.3f}) and {m} ({lm:.3f})",
+                        rule="diff_pair_skew",
+                        net=p,
+                    )
+                )
+
+    # largeur de piste min/max par net (règle .kicad_dru "track_width")
+    for name, opt in state.data["rules"].get("net_options", {}).items():
+        if name not in nets:
+            continue
+        wmin = opt.get("trace_width_min_mm")
+        wmax = opt.get("trace_width_max_mm")
+        if wmin is None and wmax is None:
+            continue
+        entry = nets[name]
+        net_w = float(entry.get("width_mm", class_rules(state, name)["trace_width_mm"]))
+        for seg in entry.get("segments", []):
+            w = float(seg.get("width_mm", net_w))
+            if wmin is not None and w < float(wmin) - _EPS:
+                violations.append(
+                    Violation(
+                        type="min_trace_width",
+                        message=f"trace of {name} : {w:.3f} mm < min {float(wmin):.3f} mm",
+                        rule="min_trace_width",
+                        net=name,
+                    )
+                )
+            if wmax is not None and w > float(wmax) + _EPS:
+                violations.append(
+                    Violation(
+                        type="trace_width",
+                        message=f"trace of {name} : {w:.3f} mm > max {float(wmax):.3f} mm",
+                        rule="trace_width",
+                        net=name,
+                    )
+                )
+
+    # longueur cible par net (règle .kicad_dru "length" -> net_options)
+    for name, opt in state.data["rules"].get("net_options", {}).items():
+        if name not in nets:
+            continue
+        lo = opt.get("length_min_mm")
+        hi = opt.get("length_max_mm")
+        if lo is None and hi is None:
+            continue
+        ln = net_length_mm(state, name)
+        if ln <= 0:
+            continue
+        if (lo is not None and ln < float(lo) - _EPS) or (hi is not None and ln > float(hi) + _EPS):
+            violations.append(
+                Violation(
+                    type="length_range",
+                    message=f"net {name} : length {ln:.4f} mm hors [{lo}, {hi}] mm",
+                    rule="length_range",
+                    net=name,
+                )
+            )
+
+
     if _grid_drc is not None:
         # rules of placement proviennent of the grid of occupation pre-remplie
         violations = [v for v in violations
