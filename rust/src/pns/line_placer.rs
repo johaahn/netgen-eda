@@ -75,6 +75,14 @@ impl<'a> LinePlacer<'a> {
             let obs = self.node_obstacles_on_layer(self.layer);
             optimizer::optimize(&mut cand.line, self.width, &obs, self.clearance,
                                  optimizer::MERGE_SEGMENTS);
+            if self.path_blocked(&cand.line) {
+                // repli SHOVE (pns_shove.cpp) : pousse les obstacles bloquants
+                let mut sh = super::shove::Shove::new(self.node, self.width, self.layer, self.net);
+                sh.add_head(cand.clone(), super::shove::SHP_SHOVE);
+                if sh.run() == super::shove::ShoveStatus::Ok && !sh.heads.is_empty() {
+                    cand.line = sh.heads[0].orig_head.line.clone();
+                }
+            }
             if !self.path_blocked(&cand.line) {
                 let better = match &best {
                     None => true,
