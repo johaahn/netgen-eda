@@ -493,13 +493,15 @@ impl<'a> Walkaround<'a> {
             return;
         }
         let line = self.current.lines[pol].clone();
-        let Some((ob, _l, _d)) = self.world.nearest_obstacle(&line, self.width, self.net, self.layer) else {
+        // HULL_ROUNDING_TOLERANCE_IU = 5 (pns_walkaround.h) : marge d'arrondi du hull
+        let near = self.world.nearest_obstacle(&line, self.width, self.net, self.layer);
+        let Some((ob, _l, _d)) = near else {
             self.current.status[pol] = WalkStatus::Done;
             return;
         };
         let collides = (0..line.segment_count()).any(|i| {
             let ps = Seg { a: line.pts[i], b: line.pts[i + 1], width: self.width };
-            super::geom::obstacle_collide(ps, ob, self.clearance)
+            super::geom::obstacle_collide(ps, ob, self.clearance - 5) // HULL_ROUNDING_TOLERANCE_IU
         });
         if !collides {
             self.current.status[pol] = WalkStatus::Done;
