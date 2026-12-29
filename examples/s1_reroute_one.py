@@ -58,6 +58,10 @@ def main():
     routable = sorted(n for n in pc
                       if pc[n] >= 2 and n != NC and n not in plane_nets)
     todo = routable[start:]
+    if "--only-ko" in sys.argv and results:
+        done_ok = {r["net"] for r in results if r["ok"]}
+        todo = [n for n in todo if n not in done_ok]
+        results = [r for r in results if not r["ok"]]  # on ne garde que les KO à retester
     if max_nets:
         todo = todo[:max_nets]
     print(f"{len(todo)} nets à re-router un par un dans le contexte S1", flush=True)
