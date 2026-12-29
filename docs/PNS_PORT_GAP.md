@@ -64,3 +64,22 @@ de nom équivalent) :
 - pns_node.cpp (56) : query_colliding/nearest_obstacle/assemble_cluster portés (simplifiés) ; Branch/Commit/rtree exacts restent
 - pns_topology.cpp (19) : AssembleCluster + clusterOrderKey portés ; le reste (ratnest, tuning) hors scope bit-exact T04
 - pns_item.cpp (8) : modèle porté ; Collide/Format triviaux
+
+## Mise à jour (branche vibe/pns-bitexact-ring-1604bd)
+
+Portés et vérifiés bit-exact (entiers nm) :
+- `rhWalkBase` fidèle (hug thresholds 1.5/2x, sélection ST_DONE puis cursorDistMinimum, pas de snap au but)
+- `cursorDistMinimum`/`clipAndCheckCollisions` avec `rescale` arrondi kimath (half-away-from-zero) et `Slice` inclusif
+- `routeStep` complet (reduceTail, rhWalkOnly, handleSelfIntersections, handlePullback, optimizeTailHeadTransition, mergeHead) ; le driver lit `Trace()` comme `LINE_PLACER::Move`
+- `collideSimple` : collision si dist < clearance + wH/2 + wI/2 - 1 (strict) ; HULL_ROUNDING_TOLERANCE_IU=5 uniquement pour SEGMENT_T (net -5)
+- `are_neighbours` fidèle (x=-1 autorisé, pas de borne sur y)
+- `Obstacle::Circle` (ancres pad r=500000 nm full-stack, comme l'oracle), `circleBreakouts`, `runSmartPads`/`smartPadsSingle`/`rectBreakouts` portés
+- tailles de pad alignées sur `_pad_positions` + `build_oracle_payload` (sans `shape` -> carré max(w,h))
+- `mergeStep` : collision testée sur le BYPASS seul (vendor), pas sur le chemin candidat
+
+État tests : T01/T02/T03 bitexact OK ; parité pns+kicad 8/8 ; T04 ring : 9/20 nets bit-exact
+(LED1-4, LED9-10, LED12-13, LED_DIN, + GPIO1-3 exact en isolé). Restant : LED5-8, 11, 14-15, GPIO0
+en ring — cause racine restante : splits parasites sur les bords de hull lors des overlaps
+colinéaires dans `LINE::Walkaround` (points à 0.1/0.2 mm le long des arêtes) qui changent
+ensuite le clip de cursorDistMinimum. Piste : fidélité de `SEG::Intersect` cas colinéaire /
+`Find(p, threshold)` dans `intersect_strict`/`find_strict` (geom.rs).
