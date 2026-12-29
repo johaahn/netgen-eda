@@ -515,9 +515,7 @@ pub fn split_head_tail(new_line: &mut LineChain, old_tail: &LineChain) {
 
 /// VECTOR2I::EuclideanNorm (arrondi entier).
 fn euclidean_norm(a: V2, b: V2) -> i64 {
-    let dx = (a.x - b.x) as i128;
-    let dy = (a.y - b.y) as i128;
-    ((dx * dx + dy * dy) as f64).sqrt().round() as i64
+    super::geom::euclidean_norm(a.x - b.x, a.y - b.y)
 }
 
 /// SEG::NearestPoint (projection de p sur le segment).
@@ -676,9 +674,7 @@ pub fn cursor_dist_minimum(
 }
 
 fn seg_length(s: Seg) -> i64 {
-    let dx = (s.b.x - s.a.x) as i128;
-    let dy = (s.b.y - s.a.y) as i128;
-    ((dx * dx + dy * dy) as f64).sqrt().round() as i64
+    super::geom::euclidean_norm(s.b.x - s.a.x, s.b.y - s.a.y)
 }
 
 // ===========================================================================

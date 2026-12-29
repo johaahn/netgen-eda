@@ -403,6 +403,21 @@ fn seg_dist_point_exact(s: Seg, p: V2) -> i64 {
 
 /// SHAPE_LINE_CHAIN::PathLength(aP, aIndex) — traduction 1:1 (longueur le long
 /// de la chaîne jusqu'au point d'index aIndex, ou jusqu'à aP sur ce segment).
+/// VECTOR2I::EuclideanNorm() — KiROUND(hypot(x,y)) avec les cas particuliers 45°/axes (kimath).
+pub fn euclidean_norm(dx: i64, dy: i64) -> i64 {
+    let ax = dx.abs();
+    let ay = dy.abs();
+    if ax == ay {
+        (ax as f64 * std::f64::consts::SQRT_2).round() as i64
+    } else if dx == 0 {
+        ay
+    } else if dy == 0 {
+        ax
+    } else {
+        (std::f64::consts::SQRT_2 * 0.0 + (dx as f64).hypot(dy as f64)).round() as i64
+    }
+}
+
 pub fn path_length(chain: &LineChain, p: V2, a_index: i64) -> i64 {
     let sc = chain.segment_count();
     let mut sum: i128 = 0;
@@ -420,12 +435,10 @@ pub fn path_length(chain: &LineChain, p: V2, a_index: i64) -> i64 {
         if index_match {
             let d = (p.x - seg.a.x) as i128 * (p.x - seg.a.x) as i128
                 + (p.y - seg.a.y) as i128 * (p.y - seg.a.y) as i128;
-            sum += (d as f64).sqrt() as i128;
+            sum += euclidean_norm(p.x - seg.a.x, p.y - seg.a.y) as i128;
             return sum as i64;
         } else {
-            let dx = (seg.b.x - seg.a.x) as i128;
-            let dy = (seg.b.y - seg.a.y) as i128;
-            sum += ((dx * dx + dy * dy) as f64).sqrt() as i128;
+            sum += euclidean_norm(seg.b.x - seg.a.x, seg.b.y - seg.a.y) as i128;
         }
     }
     -1
@@ -748,9 +761,7 @@ impl LineChain {
         let mut l: i128 = 0;
         for i in 0..self.segment_count() {
             let s = self.segment(i);
-            let dx = (s.b.x - s.a.x) as i128;
-            let dy = (s.b.y - s.a.y) as i128;
-            l += ((dx * dx + dy * dy) as f64).sqrt() as i128;
+            l += euclidean_norm(s.b.x - s.a.x, s.b.y - s.a.y) as i128;
         }
         l as i64
     }

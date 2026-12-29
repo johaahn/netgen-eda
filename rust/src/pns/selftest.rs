@@ -61,6 +61,39 @@ fn selftest_print() {
     t2.set_tolerance(200_000);
     t2.set_default_directions(Dir45::N, Dir45::Undefined);
     println!("posture_notrail={}", dir_name(t2.get_posture(V2::new(5_000_000, 5_000_000))));
+    // --- Walkaround + cluster (mini-cas LED5) ---
+    {
+        use super::node::Node;
+        use super::topology::Topology;
+        use super::walkaround::walkaround;
+        let mut world = Node::new(200_000);
+        world.add_world_obstacle(
+            super::geom::Obstacle::Rect { c: V2::new(-1_000_000, 55_000_000), hx: 200_000, hy: 200_000 },
+            1, 2, 0, 3,
+        );
+        world.add_world_obstacle(
+            super::geom::Obstacle::Seg(Seg { a: V2::new(-1_000_000, 55_000_000), b: V2::new(-1_000_000, 51_413_374), width: 200_000 }),
+            8, 3, 0, 0,
+        );
+        let path = LineChain::from_pts(vec![
+            V2::new(-22_047_589, 50_813_374),
+            V2::new(-3_186_626, 50_813_374),
+            V2::new(1_000_000, 55_000_000),
+        ]);
+        let near = world.nearest_obstacle(&path, 200_000, 1, 0);
+        println!("nearest_dist={}", near.map(|(_, d)| d).unwrap_or(-1));
+        let hull = super::hull::segment_hull(
+            Seg { a: V2::new(-1_000_000, 55_000_000), b: V2::new(-1_000_000, 51_413_374), width: 200_000 },
+            200_000, 200_000,
+        );
+        let out_cw = walkaround(&path, &hull, true).unwrap();
+        print!("walk_cw=1 "); pline("walk_cw_out", &out_cw);
+        let out_ccw = walkaround(&path, &hull, false).unwrap();
+        print!("walk_ccw=1 "); pline("walk_ccw_out", &out_ccw);
+        let topo = Topology::new(&world);
+        let cl = topo.assemble_cluster(1, 0, 1, 600_000, 2048);
+        println!("cluster_n={}", cl.items.len());
+    }
 }
 
 fn nearest_point_pub(p: V2, s: Seg) -> V2 {
