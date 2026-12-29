@@ -71,9 +71,10 @@ impl<'a> Shove<'a> {
                 if !self.collides(&cur) {
                     break;
                 }
-                let Some((ob, _l, _d)) = self.world.nearest_obstacle(&cur, self.width, self.net, self.layer) else {
+                let Some((near_idx, _d)) = self.world.nearest_obstacle(&cur, self.width, self.net, self.layer) else {
                     break;
                 };
+                let ob = self.world.obstacles[near_idx].ob;
                 let hit = (0..cur.segment_count()).any(|i| {
                     let ps = Seg { a: cur.pts[i], b: cur.pts[i + 1], width: self.width };
                     super::geom::obstacle_collide(ps, ob, self.clearance)

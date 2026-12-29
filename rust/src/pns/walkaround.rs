@@ -527,14 +527,16 @@ impl<'a> Walkaround<'a> {
         // HULL_ROUNDING_TOLERANCE_IU = 5 (pns_walkaround.h) : marge d'arrondi du hull
         let near = self.world.nearest_obstacle(&line, self.width, self.net, self.layer);
         if std::env::var("PNS_DEBUG").is_ok() {
-            if let Some((ob, _l, d)) = &near {
-                eprintln!("DBG step pol={} line0={:?} obs={:?} d={}", pol, line.pts.first().map(|q|(q.x,q.y)), match ob { super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y), super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,*hx,*hy), super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,*r,*r) }, d);
+            if let Some((idx, d)) = &near {
+                let ob = self.world.obstacles[*idx].ob;
+                eprintln!("DBG step pol={} line0={:?} obs={:?} d={}", pol, line.pts.first().map(|q|(q.x,q.y)), match ob { super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y), super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy), super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,r,r) }, d);
             }
         }
-        let Some((ob, _l, _d)) = near else {
+        let Some((near_idx, _d)) = near else {
             self.current.status[pol] = WalkStatus::Done;
             return;
         };
+        let ob = self.world.obstacles[near_idx].ob;
         let clr = match ob {
             super::geom::Obstacle::Seg(_) => self.clearance - 4, // net -5 (hullRounding 5, -1 collideSimple)
             _ => self.clearance,
@@ -549,18 +551,42 @@ impl<'a> Walkaround<'a> {
         }
         let cluster_margin = 2 * self.clearance + self.width;
         let topo = super::topology::Topology::new(self.world);
-        let cluster_obj = topo.assemble_cluster(&ob, self.layer, true, cluster_margin, 64);
+        // MaxMarginClusterItems = 2048 (pns_walkaround.cpp:40), aExcludedNet = line.Net()
+        let cluster_obj = topo.assemble_cluster(near_idx, self.layer, self.net, cluster_margin, 2048);
         let cluster = cluster_obj.items;
+        if std::env::var("PNS_DEBUG").is_ok() {
+            eprintln!("DBG cluster pol={} start={:?} n={} items={:?}", pol,
+                match ob { super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y), _=>(0,0,0,0) },
+                cluster.len(),
+                cluster.iter().map(|&ci| match self.world.obstacles[ci].ob {
+                    super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y),
+                    super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy),
+                    super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,r,r),
+                }).collect::<Vec<_>>());
+        }
         let mut path = line.clone();
-        path.simplify2();
-        for cl_item in cluster {
+        // processCluster (pns_walkaround.cpp:212) : timeout wallclock AVANT chaque item
+        // (ADVANCED_CFG shim m_PNSProcessClusterTimeout = 0 -> abort dès que elapsed > 0 ms).
+        // En cas de timeout, la ligne garde les walks déjà faits et status -> ST_STUCK.
+        let start_time = std::time::Instant::now();
+        let timeout_ms: i64 = 0;
+        for &ci in &cluster {
+            let elapsed = start_time.elapsed().as_millis() as i64;
+            if elapsed > timeout_ms {
+                self.current.lines[pol] = path;
+                self.current.status[pol] = WalkStatus::Stuck;
+                return;
+            }
+            let cl_item = self.world.obstacles[ci].ob;
             let h = self.hull_of(cl_item);
             if std::env::var("PNS_DEBUG").is_ok() {
                 eprintln!("DBG hull={:?}", h.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
             }
+            path.simplify2(); // vendor : aLine.Line().Simplify2() avant chaque Walkaround
             match walkaround(&path, &h, cw) {
                 Some(np) => path = np,
                 None => {
+                    self.current.lines[pol] = path;
                     self.current.status[pol] = WalkStatus::Stuck;
                     return;
                 }

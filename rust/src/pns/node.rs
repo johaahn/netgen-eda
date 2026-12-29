@@ -31,10 +31,31 @@ impl Default for CollisionSearchOptions {
     }
 }
 
+/// Obstacle du monde avec métadonnées ITEM (kind/layers/net) — ordre = ordre
+/// d'insertion (payload oracle : pads, segments routés, murs de bord).
+#[derive(Clone, Copy, Debug)]
+pub struct WorldObstacle {
+    pub ob: Obstacle,
+    pub kind: u32, // ITEM::Kind : SOLID_T=1, SEGMENT_T=8, ARC_T=16, VIA_T=32
+    pub net: u32,
+    pub l0: usize,
+    pub l1: usize,
+}
+
+impl WorldObstacle {
+    pub fn layer_contains(&self, layer: i32) -> bool {
+        let l = layer as usize;
+        self.l0 <= l && l <= self.l1
+    }
+    pub fn layers_overlap(&self, l0: usize, l1: usize) -> bool {
+        self.l0 <= l1 && l0 <= self.l1
+    }
+}
+
 /// PNS::NODE — monde des obstacles + items routés.
 pub struct Node {
     pub items: Vec<Item>,
-    pub obstacles: Vec<(Obstacle, usize)>, // (forme, layer) — obstacles purs (pads/vias/murs)
+    pub obstacles: Vec<WorldObstacle>, // obstacles purs (pads/vias/murs), ordre payload
     pub pads: Vec<(Obstacle, usize, u32)>, // (forme, layer, net) — pads du net routé (smart pads)
     pub clearance: i64,
     pub visitor_clearance: i64,
@@ -90,7 +111,11 @@ impl Node {
     }
 
     pub fn add_obstacle(&mut self, ob: Obstacle, layer: usize) {
-        self.obstacles.push((ob, layer));
+        self.obstacles.push(WorldObstacle { ob, kind: 8, net: 0, l0: layer, l1: layer });
+    }
+
+    pub fn add_world_obstacle(&mut self, ob: Obstacle, kind: u32, net: u32, l0: usize, l1: usize) {
+        self.obstacles.push(WorldObstacle { ob, kind, net, l0, l1 });
     }
 
     pub fn remove_item(&mut self, idx: usize) {
@@ -131,14 +156,15 @@ impl Node {
             x1 >= hx0 && x0 <= hx1 && y1 >= hy0 && y0 <= hy1
         };
         // obstacles purs
-        for (ob, layer) in &self.obstacles {
-            if opts.layer >= 0 && *layer as i32 != opts.layer {
+        for wo in &self.obstacles {
+            if opts.layer >= 0 && !wo.layer_contains(opts.layer) {
                 continue;
             }
-            if !in_bbox(bbox(ob)) {
+            let ob = wo.ob;
+            if !in_bbox(bbox(&ob)) {
                 continue;
             }
-            if obstacle_collide(head, *ob, clr) {
+            if obstacle_collide(head, ob, clr) {
                 out.push(ObstacleHit {
                     item_index: usize::MAX,
                     clearance: clr,
@@ -191,39 +217,45 @@ impl Node {
     /// pour chaque obstacle en collision, HullIntersection(hull, linePath),
     /// dist = PathLength au point d'intersection ; le plus proche gagne
     /// (premier à dist==0). Si aucune intersection : premier obstacle.
-    pub fn nearest_obstacle(&self, path: &LineChain, head_width: i64, head_net: u32, layer: i32) -> Option<(Obstacle, usize, i128)> {
+    /// NODE::NearestObstacle (pns_node.cpp) — retourne l'INDEX dans self.obstacles
+    /// (usize::MAX si item interne) et la dist (PathLength au 1er point d'intersection
+    /// hull/ligne ; premier à dist==0 gagne, ordre = ordre d'insertion).
+    pub fn nearest_obstacle(&self, path: &LineChain, head_width: i64, head_net: u32, layer: i32) -> Option<(usize, i128)> {
         use super::geom::{intersect_strict, path_length, seg_collinear, seg_contains, seg_intersect_point, Obstacle, Seg, V2};
         // QueryColliding : obstacles en collision avec la ligne
-        let mut obstacles: Vec<(Obstacle, usize)> = Vec::new();
-        for (ob, l) in &self.obstacles {
-            if *l as i32 != layer {
+        let mut obstacles: Vec<usize> = Vec::new();
+        for (j, wo) in self.obstacles.iter().enumerate() {
+            if !wo.layer_contains(layer) {
+                continue;
+            }
+            if wo.net == head_net && head_net != 0 {
                 continue;
             }
             // HULL_ROUNDING_TOLERANCE_IU=5 ne s'applique qu'aux SEGMENT_T (pns_item.cpp:246) :
             // collisionClearance = max(0, clr - 5 + 1), puis -1 dans collideSimple -> net clr-5 pour Seg.
-            let clr = match ob {
+            let clr = match wo.ob {
                 Obstacle::Seg(_) => self.visitor_clearance - 4,
                 _ => self.visitor_clearance,
             };
             let hit = (0..path.segment_count()).any(|i| {
                 let ps = Seg { a: path.pts[i], b: path.pts[i + 1], width: head_width };
-                super::geom::obstacle_collide(ps, *ob, clr)
+                super::geom::obstacle_collide(ps, wo.ob, clr)
             });
             if hit {
-                obstacles.push((*ob, *l));
+                obstacles.push(j);
             }
         }
-        for it in &self.items {
+        for (ii, it) in self.items.iter().enumerate() {
             if it.net == head_net && head_net != 0 {
                 continue;
             }
             let ob = match it.kind {
                 k if k == 8 || k == 2 => it.seg.map(Obstacle::Seg),
-                k if k == 32 => it.via_pos.map(|p| Obstacle::Rect { c: p, hx: it.via_diameter / 2, hy: it.via_diameter / 2 }),
+                k if k == 32 => it.via_pos.map(|p| Obstacle::Circle { c: p, r: it.via_diameter / 2 }),
                 _ => None,
             };
             if let Some(ob) = ob {
-                if it.layers.start as i32 == layer {
+                if it.layers.start as i32 <= layer && layer <= it.layers.end as i32 {
                     let clr = match ob {
                         Obstacle::Seg(_) => self.visitor_clearance - 4,
                         _ => self.visitor_clearance,
@@ -233,7 +265,7 @@ impl Node {
                         super::geom::obstacle_collide(ps, ob, clr)
                     });
                     if hit {
-                        obstacles.push((ob, it.layers.start as usize));
+                        obstacles.push(usize::MAX - ii); // items internes (hors flux pns)
                     }
                 }
             }
@@ -243,10 +275,23 @@ impl Node {
         }
         // hull de chaque obstacle (clearance + width/2, walkaround_thickness 0 -> cl = clr)
         let clr = self.visitor_clearance + head_width / 2;
-        let mut best: Option<(Obstacle, usize, i128)> = None;
-        for (ob, l) in &obstacles {
+        let mut best: Option<(usize, i128)> = None;
+        for &j in &obstacles {
+            let ob = if j == usize::MAX || j >= self.obstacles.len() {
+                match self.items.get(usize::MAX - j) {
+                    Some(it) => match it.kind {
+                        k if k == 8 || k == 2 => it.seg.map(Obstacle::Seg),
+                        k if k == 32 => it.via_pos.map(|p| Obstacle::Circle { c: p, r: it.via_diameter / 2 }),
+                        _ => None,
+                    },
+                    None => None,
+                }
+            } else {
+                Some(self.obstacles[j].ob)
+            };
+            let ob = match ob { Some(o) => o, None => continue };
             let hull = match ob {
-                Obstacle::Seg(s) => super::hull::segment_hull(*s, clr, 0),
+                Obstacle::Seg(s) => super::hull::segment_hull(s, clr, 0),
                 Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
                     V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr, 0),
                 Obstacle::Circle { c, r } => super::hull::octagonal_hull(
@@ -296,8 +341,8 @@ impl Node {
                     }
                 }
                 let dist = path_length(path, ip.p, ip.index_their) as i128;
-                if best.as_ref().map(|(_, _, b)| *b).unwrap_or(i128::MAX) > dist {
-                    best = Some((*ob, *l, dist));
+                if best.as_ref().map(|(_, b)| *b).unwrap_or(i128::MAX) > dist {
+                    best = Some((j, dist));
                     if dist == 0 {
                         break;
                     }
@@ -305,7 +350,7 @@ impl Node {
             }
         }
         // si aucune intersection trouvée, retourne le premier obstacle (comme le vendor)
-        Some(best.unwrap_or((obstacles[0].0, obstacles[0].1, i64::MAX as i128)))
+        Some(best.unwrap_or((obstacles[0], i64::MAX as i128)))
     }
 
     /// TOPOLOGY::AssembleCluster (simplifié fidèle) : cluster d'obstacles
@@ -340,9 +385,9 @@ impl Node {
                     }
                 }
             };
-            for (ob, l) in &self.obstacles {
-                if *l as i32 == layer && !cluster.contains(ob) && probe(ob) {
-                    cluster.push(*ob);
+            for wo in &self.obstacles {
+                if wo.layer_contains(layer) && !cluster.contains(&wo.ob) && probe(&wo.ob) {
+                    cluster.push(wo.ob);
                 }
             }
         }

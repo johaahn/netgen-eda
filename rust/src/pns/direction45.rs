@@ -141,3 +141,8 @@ pub fn is_obtuse(d1: Dir45, d2: Dir45) -> bool {
 pub fn angle_seg(a: super::geom::Seg, b: super::geom::Seg) -> AngleType {
     angle(dir_of_seg(a), dir_of_seg(b))
 }
+
+/// alias public de IsDiagonal pour line_placer.
+pub fn is_diagonal_pub(d: Dir45) -> bool {
+    matches!(d, Dir45::NE | Dir45::SE | Dir45::SW | Dir45::NW)
+}

@@ -1,7 +1,8 @@
 // Port fidèle de pns_line_placer.cpp (PNS::LINE_PLACER) — flux de routage head/tail.
 // Entiers nm. Utilise walkaround.rs (LINE::Walkaround) et optimizer.rs.
 
-use super::direction45::{build_initial_trace, CornerMode};
+use super::direction45::{build_initial_trace, is_diagonal_pub, CornerMode, Dir45};
+use super::mouse_trail_tracer::MouseTrailTracer;
 use super::geom::{LineChain, Seg, V2};
 use super::line::Line;
 use super::node::{CollisionSearchOptions, Node};
@@ -21,6 +22,13 @@ pub struct LinePlacer<'a> {
     pub head: Line,
     pub tail: Line,
     pub current_start: V2,
+    pub current_end: V2,
+    pub p_start: V2,
+    pub initial_direction: Dir45,
+    pub direction: Dir45,
+    pub placing_via: bool,
+    pub ortho_mode: bool,
+    pub mouse: MouseTrailTracer,
     pub mode: PnsMode,
     pub width: i64,
     pub clearance: i64,
@@ -31,12 +39,19 @@ pub struct LinePlacer<'a> {
 impl<'a> LinePlacer<'a> {
     pub fn new(node: &'a mut Node, start: V2, end: V2, width: i64, layer: i32, net: u32) -> Self {
         let clearance = node.clearance;
-        let head = Line::new(LineChain::from_pts(vec![start, end]), width, layer, net);
+        let head = Line::new(LineChain::new(), width, layer, net);
         Self {
             node,
             head,
             tail: Line::new(LineChain::new(), width, layer, net),
             current_start: start,
+            current_end: start,
+            p_start: start,
+            initial_direction: Dir45::N, // ROUTING_SETTINGS::InitialDirection() (m_startDiagonal=false -> N)
+            direction: Dir45::N,
+            placing_via: false,
+            ortho_mode: false,
+            mouse: MouseTrailTracer::new(),
             mode: PnsMode::Walkaround,
             width,
             clearance,
@@ -45,13 +60,51 @@ impl<'a> LinePlacer<'a> {
         }
     }
 
-    /// Construit la ligne initiale mitrée 45° (buildInitialLine, RM_Walkaround).
-    fn build_initial_line(&self, p: V2, round0: bool) -> Line {
-        // sans tail, KiCad utilise guessedDir.BuildInitialTrace(p_start, p, false, MITERED_45)
-        let mut l = build_initial_trace(self.current_start, p, false, CornerMode::Mitered45);
-        if !round0 {
-            // idem KiCad : pas de via en mode walkaround
+    /// LINE_PLACER::Start (sans startItem segment/pad : ancrage SOLID) — init placement.
+    pub fn start(&mut self, a_p: V2) {
+        self.current_start = a_p;
+        self.current_end = a_p;
+        self.p_start = a_p;
+        self.placing_via = false;
+        // setInitialDirection( Settings().InitialDirection() ) : N par défaut
+        self.initial_direction = Dir45::N;
+        if self.tail.line.segment_count() == 0 {
+            self.direction = self.initial_direction;
         }
+        self.head.line.pts.clear();
+        self.tail.line.pts.clear();
+        self.direction = self.initial_direction;
+        self.mouse.clear();
+        self.mouse.add_trail_point(a_p);
+        self.mouse.set_tolerance(self.width);
+        self.mouse.set_default_directions(self.initial_direction, Dir45::Undefined);
+        self.mouse.set_mouse_disabled(false); // GetAutoPosture() = true
+    }
+
+    /// LINE_PLACER::Move — route + trace + point de trail.
+    pub fn move_to(&mut self, a_p: V2) -> bool {
+        let reaches_end = self.route(a_p);
+        self.mouse.add_trail_point(a_p);
+        reaches_end
+    }
+
+    /// DIRECTION_45::BuildInitialTrace avec direction : startDiagonal = IsDiagonal() si dir != UNDEFINED.
+    fn build_trace_dir(dir: Dir45, p0: V2, p1: V2, mode: CornerMode) -> LineChain {
+        let sd = if dir == Dir45::Undefined { false } else { is_diagonal_pub(dir) };
+        build_initial_trace(p0, p1, sd, mode)
+    }
+
+    /// LINE_PLACER::buildInitialLine (RM_Walkaround, pas de via) — traduction 1:1.
+    fn build_initial_line(&mut self, p: V2, _round0: bool) -> Line {
+        let guessed_dir = self.mouse.get_posture(p);
+        let corner_mode = CornerMode::Mitered45; // m_orthoMode = false
+        let l = if self.p_start == p {
+            LineChain::new()
+        } else if self.tail.line.point_count() == 0 {
+            Self::build_trace_dir(guessed_dir, self.p_start, p, corner_mode)
+        } else {
+            Self::build_trace_dir(self.direction, self.p_start, p, corner_mode)
+        };
         Line::new(l, self.width, self.layer, self.net)
     }
 
@@ -161,10 +214,11 @@ impl<'a> LinePlacer<'a> {
         for h in hits {
             if h.item_index == usize::MAX {
                 // obstacle pur : retrouver sa forme
-                for (ob, layer) in &self.node.obstacles {
-                    if *layer as i32 == self.layer && super::geom::obstacle_collide(ps, *ob, self.clearance) {
+                for wo in &self.node.obstacles {
+                    if wo.layer_contains(self.layer) && super::geom::obstacle_collide(ps, wo.ob, self.clearance) {
+                        let ob = wo.ob;
                         return Some(match ob {
-                            super::geom::Obstacle::Seg(s) => hull::segment_hull(*s, self.clearance, self.width),
+                            super::geom::Obstacle::Seg(s) => hull::segment_hull(s, self.clearance, self.width),
                             super::geom::Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
                                 V2::new(c.x - hx, c.y - hy),
                                 V2::new(2 * hx, 2 * hy),
@@ -191,8 +245,8 @@ impl<'a> LinePlacer<'a> {
         self.node
             .obstacles
             .iter()
-            .filter(|(_, l)| *l as i32 == layer)
-            .map(|(o, _)| *o)
+            .filter(|wo| wo.layer_contains(layer))
+            .map(|wo| wo.ob)
             .collect()
     }
 
@@ -268,6 +322,9 @@ impl<'a> LinePlacer<'a> {
     pub fn trace(&self) -> LineChain {
         let mut t = self.tail.line.clone();
         t.append_chain(&self.head.line);
+        if t.point_count() > 2 {
+            t.simplify2();
+        }
         t
     }
 

@@ -1,13 +1,13 @@
 // Port fidèle de pns_topology.h/cpp (PNS::TOPOLOGY) — clusters d'obstacles.
-// Entiers nm. AssembleCluster : BFS sur les obstacles en collision, comme pns_topology.cpp.
+// Entiers nm. AssembleCluster : BFS + tri par clusterOrderKey, comme pns_topology.cpp:1237.
 
-use super::geom::{Obstacle, Seg, V2};
-use super::node::Node;
-use std::collections::HashSet;
+use super::geom::{obstacle_collide, Obstacle, Seg, V2};
+use super::node::{Node, WorldObstacle};
+use std::collections::{HashSet, VecDeque};
 
 #[derive(Clone, Debug, Default)]
 pub struct Cluster {
-    pub items: Vec<Obstacle>,
+    pub items: Vec<usize>, // indices dans world.obstacles
     pub truncated: bool,
 }
 
@@ -21,105 +21,149 @@ impl<'a> Topology<'a> {
         Self { world }
     }
 
-    /// TOPOLOGY::AssembleCluster — BFS depuis aStart sur les obstacles qui se
-    /// touchent (marge = override_clearance), en excluant le net aExcludedNet.
+    /// TOPOLOGY::AssembleCluster (pns_topology.cpp:1237) — aAreaExpansionLimit = 0.0
+    /// (appel walkaround), aOverrideExemptPairs = false (m_clusterSameNet=false).
     pub fn assemble_cluster(
         &self,
-        start: &Obstacle,
+        start: usize,
         layer: i32,
-        excluded_net_same_shape: bool,
+        excluded_net: u32,
         override_clearance: i64,
         max_items: usize,
     ) -> Cluster {
         let mut cluster = Cluster::default();
-        let mut pending: Vec<Obstacle> = vec![*start];
-        let mut processed: HashSet<Obstacle> = HashSet::new();
+        let mut pending: VecDeque<usize> = VecDeque::from([start]);
+        let mut processed: HashSet<usize> = HashSet::new();
+        let leaves: HashSet<usize> = HashSet::new(); // exemptLink toujours false ici
 
-        while let Some(top) = pending.pop() {
-            if processed.contains(&top) {
-                continue;
+        while let Some(top) = pending.pop_front() {
+            if !processed.contains(&top) {
+                cluster.items.push(top);
             }
             processed.insert(top);
-            cluster.items.push(top);
-            if max_items > 0 && cluster.items.len() > max_items {
-                cluster.truncated = true;
-                return cluster;
+
+            // QueryColliding(top, obstacles, opts{differentNetsOnly:false, override=margin})
+            let mut found: Vec<usize> = Vec::new();
+            for (j, wo) in self.world.obstacles.iter().enumerate() {
+                if j == top {
+                    continue;
+                }
+                if processed.contains(&j) && !leaves.contains(&j) {
+                    continue;
+                }
+                if !items_collide(&self.world.obstacles[top], wo, override_clearance) {
+                    continue;
+                }
+                found.push(j);
             }
-            // QueryColliding(top) : obstacles en collision avec top (marge override_clearance)
-            // QueryColliding(top) trié par clusterOrderKey (pns_topology.cpp)
-            let mut found: Vec<Obstacle> = Vec::new();
-            for (ob, l) in &self.world.obstacles {
-                if *l as i32 == layer && !processed.contains(ob) && !cluster.items.contains(ob) {
-                    if shapes_touch(top, *ob, override_clearance) {
-                        found.push(*ob);
+            // tri par clusterOrderKey puis clusterOrderTieLess
+            found.sort_by(|&a, &b| {
+                let ka = cluster_order_key(&self.world.obstacles[a]);
+                let kb = cluster_order_key(&self.world.obstacles[b]);
+                ka.cmp(&kb).then_with(|| {
+                    if cluster_tie_less(&self.world.obstacles[a], &self.world.obstacles[b]) {
+                        std::cmp::Ordering::Less
+                    } else if cluster_tie_less(&self.world.obstacles[b], &self.world.obstacles[a]) {
+                        std::cmp::Ordering::Greater
+                    } else {
+                        std::cmp::Ordering::Equal
+                    }
+                })
+            });
+            for j in found {
+                let wo = &self.world.obstacles[j];
+                let top_wo = &self.world.obstacles[top];
+                // trackOnTrack : deux segments de nets différents ne se joignent pas
+                if wo.net != top_wo.net && wo.kind == 8 && top_wo.kind == 8 {
+                    continue;
+                }
+                if excluded_net != 0 && wo.net == excluded_net {
+                    continue;
+                }
+                if !wo.layer_contains(layer) {
+                    continue;
+                }
+                if !processed.contains(&j) {
+                    processed.insert(j);
+                    cluster.items.push(j);
+                    pending.push_back(j);
+                    if max_items > 0 && cluster.items.len() > max_items {
+                        cluster.truncated = true;
+                        return cluster;
                     }
                 }
-            }
-            // tri par clusterOrderKey = (kind, layer, net, bbox x,y,w,h)
-            found.sort_by_key(|ob| cluster_order_key(ob));
-            for ob in found {
-                pending.push(ob);
             }
         }
         cluster
     }
 }
 
-/// true si les deux formes se touchent à la marge près (comme QueryColliding).
-fn shapes_touch(a: Obstacle, b: Obstacle, margin: i64) -> bool {
-    match (a, b) {
-        (Obstacle::Seg(s1), Obstacle::Seg(s2)) => {
-            let probe = Seg { width: 2 * margin, ..s1 };
-            super::geom::seg_seg_collide(probe, s2, 0)
-        }
-        (Obstacle::Rect { c, hx, hy }, Obstacle::Seg(s)) => {
-            super::geom::seg_rect_dist_sq(s, c, hx + margin, hy + margin) == 0
-        }
-        (Obstacle::Seg(s), Obstacle::Rect { c, hx, hy }) => {
-            super::geom::seg_rect_dist_sq(s, c, hx + margin, hy + margin) == 0
-        }
-        (Obstacle::Rect { c: c1, hx: h1x, hy: h1y }, Obstacle::Rect { c: c2, hx: h2x, hy: h2y }) => {
-            (c1.x - c2.x).abs() <= h1x + h2x + margin && (c1.y - c2.y).abs() <= h1y + h2y + margin
-        }
-        (Obstacle::Circle { c, r }, Obstacle::Seg(s)) | (Obstacle::Seg(s), Obstacle::Circle { c, r }) => {
-            super::geom::seg_circle_dist_sq(s, c, r + margin) == 0
-        }
-        (Obstacle::Circle { c: c1, r: r1 }, Obstacle::Circle { c: c2, r: r2 }) => {
-            let dx = (c1.x - c2.x) as i128;
-            let dy = (c1.y - c2.y) as i128;
-            super::geom::isqrt128(dx * dx + dy * dy) <= (r1 + r2 + margin) as i128
-        }
-        (Obstacle::Circle { c, r }, Obstacle::Rect { c: c2, hx, hy }) => {
-            super::geom::seg_rect_dist_sq(Seg { a: c, b: c, width: 0 }, c2, hx + r + margin, hy + r + margin) == 0
-        }
-        (Obstacle::Rect { c: c2, hx, hy }, Obstacle::Circle { c, r }) => {
-            super::geom::seg_rect_dist_sq(Seg { a: c, b: c, width: 0 }, c2, hx + r + margin, hy + r + margin) == 0
-        }
-    }
-}
-
-/// centre d'une forme (pour Ancrage / debug).
-pub fn obstacle_center(ob: Obstacle) -> V2 {
-    match ob {
-        Obstacle::Seg(s) => V2::new((s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2),
-        Obstacle::Rect { c, .. } => c,
-        Obstacle::Circle { c, .. } => c,
-    }
-}
-
-/// clusterOrderKey (pns_topology.cpp) — (kind, layerStart, layerEnd, netCode,
-/// bbox.x, bbox.y, bbox.w, bbox.h). Obstacle::Rect = SOLID_T(1), Seg = SEGMENT_T(8).
-pub fn cluster_order_key(ob: &Obstacle) -> (i64, i64, i64, i64, i64, i64, i64, i64) {
-    let (kind, x, y, w, h) = match ob {
+/// CLUSTER_ORDER_KEY (pns_topology.cpp:1201) : {Kind, Layers.Start, Layers.End,
+/// NetCode(=0 dans l'oracle), bbox.X, bbox.Y, bbox.Width, bbox.Height}.
+/// bbox = SHAPE::BBox(0) NON normalisée (BOX2I(pos, size) + Inflate((w+1)/2) pour un segment).
+fn cluster_order_key(wo: &WorldObstacle) -> (i64, i64, i64, i64, i64, i64, i64, i64) {
+    let (bx, by, bw, bh) = match wo.ob {
         Obstacle::Seg(s) => {
-            let x0 = s.a.x.min(s.b.x);
-            let y0 = s.a.y.min(s.b.y);
-            let w = (s.b.x - s.a.x).abs() + s.width;
-            let h = (s.b.y - s.a.y).abs() + s.width;
-            (8, x0, y0, w, h)
+            let hw = (s.width + 1) / 2;
+            (
+                s.a.x - hw,
+                s.a.y - hw,
+                (s.b.x - s.a.x) + 2 * hw,
+                (s.b.y - s.a.y) + 2 * hw,
+            )
         }
-        Obstacle::Rect { c, hx, hy } => (1, c.x - hx, c.y - hy, 2 * hx, 2 * hy),
-        Obstacle::Circle { c, r } => (1, c.x - r, c.y - r, 2 * r, 2 * r),
+        Obstacle::Rect { c, hx, hy } => (c.x - hx, c.y - hy, 2 * hx, 2 * hy),
+        Obstacle::Circle { c, r } => (c.x - r, c.y - r, 2 * r, 2 * r),
     };
-    (kind, 0, 0, 0, x, y, w, h)
+    (
+        wo.kind as i64,
+        wo.l0 as i64,
+        wo.l1 as i64,
+        0, // NetCode : 0 pour tout dans l'oracle (SIMPLE_RULE_RESOLVER::NetCode)
+        bx,
+        by,
+        bw,
+        bh,
+    )
+}
+
+/// clusterOrderTieLess (pns_topology.cpp:1212) : AnchorCount, anchors, uuid (nil ici).
+fn cluster_tie_less(a: &WorldObstacle, b: &WorldObstacle) -> bool {
+    let anchors = |wo: &WorldObstacle| -> Vec<V2> {
+        match wo.ob {
+            Obstacle::Seg(s) => vec![s.a, s.b],
+            Obstacle::Rect { c, .. } | Obstacle::Circle { c, .. } => vec![c],
+        }
+    };
+    let aa = anchors(a);
+    let bb = anchors(b);
+    if aa.len() != bb.len() {
+        return aa.len() < bb.len();
+    }
+    for i in 0..aa.len() {
+        if aa[i].x != bb[i].x {
+            return aa[i].x < bb[i].x;
+        }
+        if aa[i].y != bb[i].y {
+            return aa[i].y < bb[i].y;
+        }
+    }
+    false
+}
+
+/// ITEM::collideSimple (pns_item.cpp:105) pour deux obstacles du monde :
+/// differentNetsOnly=false (opts cluster), overrideClearance = marge,
+/// collide si dist < clearance + wH/2 + wI/2 - 1 (les SHAPE_SEGMENT ajoutent leur width/2).
+pub fn items_collide(a: &WorldObstacle, b: &WorldObstacle, clearance: i64) -> bool {
+    if !a.layers_overlap(b.l0, b.l1) {
+        return false;
+    }
+    // resolver->Clearance : même net -> 0 (override ne s'applique pas car rrClearance==0
+    // et overrideExemptPairs=false) ; nets différents -> override.
+    let clr = if a.net == b.net && a.net != 0 { 0 } else { clearance };
+    let head = match a.ob {
+        Obstacle::Seg(s) => s,
+        Obstacle::Rect { c, .. } | Obstacle::Circle { c, .. } => Seg { a: c, b: c, width: 0 },
+    };
+    obstacle_collide(head, b.ob, clr)
 }

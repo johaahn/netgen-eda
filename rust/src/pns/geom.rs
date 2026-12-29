@@ -754,8 +754,12 @@ impl LineChain {
         }
         l as i64
     }
-    /// Simplify2(false) : supprime les points dupliqués/colinéaires
+    /// Simplify2(false) : supprime les points dupliqués/colinéaires.
+    /// Chaîne fermée : le point de fermeture dupliqué est retiré avant (l'anneau reste implicite).
     pub fn simplify2(&mut self) {
+        if self.closed && self.pts.len() >= 2 && self.pts.last() == self.pts.first() {
+            self.pts.pop();
+        }
         if self.pts.len() < 3 { return; }
         let mut out = vec![self.pts[0]];
         for k in 1..self.pts.len() {
