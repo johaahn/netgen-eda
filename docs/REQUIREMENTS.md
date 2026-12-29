@@ -46,3 +46,31 @@
 - R15. **Les ~300 tests DRC de KiCad sont portés**, pas écartés : inventaire
   P0/P1/P2, chaque test = un state JSON → `drc_check` → assert. Ils complètent
   les 329 tests pcbc existants (qui restent à migrer sur l'API Rust unique).
+- R16. **Tests PNS de KiCad en e2e multi-moteurs** : les 53 tests unitaires PNS de
+  KiCad (`vendor/kicad-pns/qa/tests/test_pns_*.cpp`) + les 16 scénarios de
+  régression golden (`vendor/kicad-pns/qa/data/pns_regressions/`) sont portés en
+  e2e pcbc via `route(engine=...)`/`drc_check` (R14). Portés sur **tous les
+  moteurs** (A* et PNS) sauf les tests entièrement dédiés à l'approche PNS :
+  - **PNS-only** (non exigés sur l'A*) : les 13 `PNSBlockDragger*`,
+    `PNSComponentDraggerBasicDrag`, les 4 `PNSLineDragArc*`/`PNSDragArc*`,
+    `PNSShoveOwnsRootLineHistory`, `PNSSegmentSplitPreservesLockedState`,
+    `PNSFinishAnchor*`, `PNSNodeFreesHolesOfItsViasAndSolids`,
+    `PNSMarkViolationsKeepsPadstackViaShape` (drag/shove interne PNS).
+  - **Tous moteurs** : trous/vias/clearance/DRC (ex. `PNSHoleCollisions`,
+    `PNSViaStackHop*`, `PNSCrossNetViaViaElectricalClearanceBaseline`,
+    `PNSSameNet*`, `PNSFreePad*`, `PNSBothPhysicalConstraintsMaxWins`,
+    `PNSDiffPairViaGapCopperToHoleClearance`, `PNSViaBackdrillRetention`,
+    `PNSLayerRangeSwapBehavior`, `PNSInheritTrackWidthCursorProximity`,
+    `PNSCollideSimpleNullShapeGuard`, `DiffPair*`, `RuleSizesFollowTheLayer`,
+    `DpViaGapFollowsClearanceRule`, `MicroviaDiameterFollowsTheViaType`,
+    `TuningPathWalksThroughInlinePad`, `SyncedViaHoleLayersMatchCopperLayers`).
+  - Les 16 régressions golden : rejouées sur chaque moteur ; pour le moteur PNS,
+    comparaison **bit-exact** (nm entiers, R17) vs `pns.log` ; pour l'A*,
+    invariants (DRC=0, connectivité 100 %, longueur/vias dans epsilon).
+- R17. **Port PNS bit-exact KiCad** : coordonnées entières nm (`i64`, comme
+  `VECTOR2I`) dans tout le cœur PNS Rust ; conversion f64 mm ↔ i64 nm
+  uniquement à la frontière. Oracle = code KiCad compilé à côté
+  (`vendor/kicad-pns/`), même entrée JSON → sortie identique bit-à-bit
+  (epsilon 0 sur les entiers ; 1e-9 mm uniquement là où KiCad lui-même est
+  flottant). Le vendor sert d'oracle de test uniquement, pas de dépendance
+  runtime.
