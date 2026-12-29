@@ -103,16 +103,6 @@ impl<'a> LinePlacer<'a> {
                     }
                 }
             }
-            if std::env::var("PNS_DEBUG").is_ok() && self.path_blocked(&cand.line) {
-                for i in 0..cand.line.segment_count() {
-                    let ps = Seg { a: cand.line.pts[i], b: cand.line.pts[i + 1], width: self.width };
-                    let hits = self.node.query_colliding(ps, self.net, &CollisionSearchOptions { layer: self.layer, ..Default::default() });
-                    if !hits.is_empty() {
-                        eprintln!("DBG blocked seg {} ({},{})->({},{}) hits={:?}", i, ps.a.x, ps.a.y, ps.b.x, ps.b.y, hits.len());
-                    }
-                }
-                eprintln!("DBG cand pts={:?}", cand.line.pts);
-            }
             if !self.path_blocked(&cand.line) {
                 let better = match &best {
                     None => true,
