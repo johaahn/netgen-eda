@@ -146,3 +146,8 @@ pub fn angle_seg(a: super::geom::Seg, b: super::geom::Seg) -> AngleType {
 pub fn is_diagonal_pub(d: Dir45) -> bool {
     matches!(d, Dir45::NE | Dir45::SE | Dir45::SW | Dir45::NW)
 }
+
+/// DIRECTION_45::BuildInitialTrace (méthode membre) — délègue avec start_diagonal selon la direction.
+pub fn build_initial_trace_for(dir: Dir45, p0: V2, p1: V2, mode: CornerMode) -> LineChain {
+    build_initial_trace(p0, p1, is_diagonal_pub(dir), mode)
+}
