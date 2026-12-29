@@ -188,3 +188,193 @@ mod collide_tests {
         assert!(seg_seg_collide(a, b, 0));
     }
 }
+
+// ---- SHAPE_LINE_CHAIN minimal (miroir des opérations utilisées par Walkaround).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LineChain {
+    pub pts: Vec<V2>,
+    pub closed: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Intersection {
+    pub p: V2,
+    pub index_a: usize,
+    pub index_b: usize,
+}
+
+impl LineChain {
+    pub fn new() -> Self { Self { pts: Vec::new(), closed: false } }
+    pub fn from_pts(pts: Vec<V2>) -> Self { Self { pts, closed: false } }
+    pub fn closed(pts: Vec<V2>) -> Self { Self { pts, closed: true } }
+    pub fn point_count(&self) -> usize { self.pts.len() }
+    pub fn segment_count(&self) -> usize {
+        if self.pts.is_empty() { 0 } else if self.closed { self.pts.len() } else { self.pts.len() - 1 }
+    }
+    pub fn point(&self, i: usize) -> V2 { self.pts[i % self.pts.len()] }
+    pub fn last(&self) -> V2 { *self.pts.last().unwrap() }
+    pub fn append(&mut self, p: V2) { self.pts.push(p); }
+    pub fn segment(&self, i: usize) -> Seg {
+        let n = self.segment_count();
+        let j = if self.closed { (i + 1) % self.pts.len() } else { i + 1 };
+        let _ = n;
+        Seg { a: self.pts[i % self.pts.len()], b: self.pts[j], width: 0 }
+    }
+    pub fn find(&self, p: V2, tol: i64) -> i64 {
+        for (i, q) in self.pts.iter().enumerate() {
+            if (q.x - p.x).abs() <= tol && (q.y - p.y).abs() <= tol {
+                return i as i64;
+            }
+        }
+        -1
+    }
+    /// split au point p (insère p dans le segment contenant p), retourne l'index de p
+    pub fn split(&mut self, p: V2) -> usize {
+        let fi = self.find(p, 0);
+        if fi >= 0 {
+            return fi as usize;
+        }
+        for i in 0..self.segment_count() {
+            let s = self.segment(i);
+            if point_on_seg(p, s) {
+                self.pts.insert(i + 1, p);
+                return i + 1;
+            }
+        }
+        self.pts.push(p);
+        self.pts.len() - 1
+    }
+    pub fn point_on_edge(&self, p: V2) -> bool {
+        (0..self.segment_count()).any(|i| point_on_seg(p, self.segment(i)))
+    }
+    pub fn point_inside(&self, p: V2) -> bool {
+        // ray casting, entiers
+        let mut inside = false;
+        let n = self.pts.len();
+        if n < 3 { return false; }
+        let mut j = n - 1;
+        for i in 0..n {
+            let (xi, yi) = (self.pts[i].x as i128, self.pts[i].y as i128);
+            let (xj, yj) = (self.pts[j].x as i128, self.pts[j].y as i128);
+            if ((yi > p.y as i128) != (yj > p.y as i128))
+                && ((p.x as i128) < (xj - xi) * (p.y as i128 - yi) / (yj - yi) + xi)
+            {
+                inside = !inside;
+            }
+            j = i;
+        }
+        inside
+    }
+    pub fn reverse(&self) -> Self {
+        let mut c = self.clone();
+        c.pts.reverse();
+        c
+    }
+    /// intersections segment-segment entre self et other
+    pub fn hull_intersection(&self, other: &LineChain) -> Vec<Intersection> {
+        let mut out = Vec::new();
+        for i in 0..self.segment_count() {
+            let a = self.segment(i);
+            for j in 0..other.segment_count() {
+                let b = other.segment(j);
+                if seg_seg_intersect_exact(a, b).is_some() {
+                    // point d'intersection approximé : intersection des droites
+                    if let Some(p) = seg_intersect_point(a, b) {
+                        out.push(Intersection { p, index_a: i, index_b: j });
+                    }
+                }
+            }
+        }
+        out
+    }
+    pub fn self_intersecting(&self) -> Option<Intersection> {
+        for i in 0..self.segment_count() {
+            for j in (i + 2)..self.segment_count() {
+                if seg_seg_intersect_exact(self.segment(i), self.segment(j)).is_some() {
+                    if let Some(p) = seg_intersect_point(self.segment(i), self.segment(j)) {
+                        return Some(Intersection { p, index_a: i, index_b: j });
+                    }
+                }
+            }
+        }
+        None
+    }
+    /// longueur totale (arrondie, comme SHAPE_LINE_CHAIN::Length)
+    pub fn length(&self) -> i64 {
+        let mut l: i128 = 0;
+        for i in 0..self.segment_count() {
+            let s = self.segment(i);
+            let dx = (s.b.x - s.a.x) as i128;
+            let dy = (s.b.y - s.a.y) as i128;
+            l += ((dx * dx + dy * dy) as f64).sqrt() as i128;
+        }
+        l as i64
+    }
+    /// Simplify2(false) : supprime les points dupliqués/colinéaires
+    pub fn simplify2(&mut self) {
+        if self.pts.len() < 3 { return; }
+        let mut out = vec![self.pts[0]];
+        for k in 1..self.pts.len() {
+            let a = *out.last().unwrap();
+            let b = self.pts[k];
+            if a == b { continue; }
+            if out.len() >= 2 {
+                let p0 = out[out.len() - 2];
+                let cross = (a.x - p0.x) as i128 * (b.y - a.y) as i128
+                          - (a.y - p0.y) as i128 * (b.x - a.x) as i128;
+                if cross == 0 { out.pop(); }
+            }
+            out.push(b);
+        }
+        self.pts = out;
+    }
+}
+
+pub fn point_on_seg(p: V2, s: Seg) -> bool {
+    let cross = (s.b.x - s.a.x) as i128 * (p.y - s.a.y) as i128
+              - (s.b.y - s.a.y) as i128 * (p.x - s.a.x) as i128;
+    if cross != 0 { return false; }
+    let dot = (p.x - s.a.x) as i128 * (s.b.x - s.a.x) as i128
+            + (p.y - s.a.y) as i128 * (s.b.y - s.a.y) as i128;
+    if dot < 0 { return false; }
+    let len_sq = (s.b.x - s.a.x) as i128 * (s.b.x - s.a.x) as i128
+               + (s.b.y - s.a.y) as i128 * (s.b.y - s.a.y) as i128;
+    dot <= len_sq
+}
+
+/// point d'intersection de deux segments (entiers, arrondi) — pour hull_intersection
+pub fn seg_intersect_point(a: Seg, b: Seg) -> Option<V2> {
+    let d1x = (a.b.x - a.a.x) as i128;
+    let d1y = (a.b.y - a.a.y) as i128;
+    let d2x = (b.b.x - b.a.x) as i128;
+    let d2y = (b.b.y - b.a.y) as i128;
+    let denom = d1x * d2y - d1y * d2x;
+    if denom == 0 { return None; }
+    let t_num = (b.a.x - a.a.x) as i128 * d2y - (b.a.y - a.a.y) as i128 * d2x;
+    // division entière avec arrondi au plus proche
+    let div_r = |num: i128, den: i128| -> i128 {
+        let q = num / den;
+        let r = num % den;
+        if 2 * r.abs() >= den.abs() { if (r >= 0) == (den >= 0) { q + 1 } else { q - 1 } } else { q }
+    };
+    let x = div_r(a.a.x as i128 * denom + d1x * t_num, denom);
+    let y = div_r(a.a.y as i128 * denom + d1y * t_num, denom);
+    Some(V2::new(x as i64, y as i64))
+}
+
+/// Hull d'un segment : rectangle autour du segment, élargi de clearance + épaisseur du marcheur.
+/// Miroir de SegmentHull (pns_item.cpp) pour un segment axis-aligned/diagonal quelconque :
+/// on approxime par le BBox du segment élargi (comme le fait le mode 90° de KiCad).
+pub fn segment_hull(s: Seg, clearance: i64, walk_thickness: i64) -> LineChain {
+    let m = clearance + walk_thickness / 2 + s.width / 2;
+    let x0 = s.a.x.min(s.b.x) - m;
+    let x1 = s.a.x.max(s.b.x) + m;
+    let y0 = s.a.y.min(s.b.y) - m;
+    let y1 = s.a.y.max(s.b.y) + m;
+    LineChain::closed(vec![
+        V2::new(x0, y0),
+        V2::new(x1, y0),
+        V2::new(x1, y1),
+        V2::new(x0, y1),
+    ])
+}

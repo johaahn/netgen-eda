@@ -8,6 +8,7 @@ pub mod geom;
 pub mod item;
 pub mod line;
 pub mod node;
+pub mod walkaround;
 pub mod oracle_api;
 
 pub use geom::{Seg, V2};
@@ -69,15 +70,76 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
     }
     let p0 = pads[0].clone();
     let lname = order[0].clone();
+    let clearance = mm_to_nm(dr["clearance_mm"].as_f64().unwrap_or(0.2));
+    let width_nm = mm_to_nm(width_mm);
+
+    // obstacles des autres nets (segments), comme build_oracle_payload
+    let mut obstacles: Vec<geom::Seg> = Vec::new();
+    if let Some(nets) = state["routing"]["nets"].as_object() {
+        for (name, e) in nets {
+            if name == net {
+                continue;
+            }
+            let nw = mm_to_nm(e["width_mm"].as_f64().unwrap_or(0.2));
+            if let Some(segs) = e["segments"].as_array() {
+                for s in segs {
+                    obstacles.push(geom::Seg {
+                        a: V2::new(mm_to_nm(s["from"][0].as_f64().unwrap_or(0.0)),
+                                   mm_to_nm(s["from"][1].as_f64().unwrap_or(0.0))),
+                        b: V2::new(mm_to_nm(s["to"][0].as_f64().unwrap_or(0.0)),
+                                   mm_to_nm(s["to"][1].as_f64().unwrap_or(0.0))),
+                        width: mm_to_nm(s["width_mm"].as_f64().unwrap_or(0.2)),
+                    });
+                    let _ = nw;
+                }
+            }
+        }
+    }
 
     let mut segments = Vec::new();
     for p in &pads[1..] {
-        // job p0 -> p : segment direct (nm entiers -> retour en mm f64 comme l'oracle)
-        let x1 = nm_to_mm(mm_to_nm(p0.0));
-        let y1 = nm_to_mm(mm_to_nm(p0.1));
-        let x2 = nm_to_mm(mm_to_nm(p.0));
-        let y2 = nm_to_mm(mm_to_nm(p.1));
-        segments.push(json!([x1, y1, x2, y2, lname, width_mm]));
+        let a = V2::new(mm_to_nm(p0.0), mm_to_nm(p0.1));
+        let b = V2::new(mm_to_nm(p.0), mm_to_nm(p.1));
+        let direct = geom::Seg { a, b, width: width_nm };
+        // chemin courant en nm entiers
+        let mut path = geom::LineChain::from_pts(vec![a, b]);
+        // walkaround simple : tant que collision, détour autour du hull de l'obstacle
+        for _ in 0..8 {
+            let mut hit: Option<geom::Seg> = None;
+            for ob in &obstacles {
+                if geom::seg_seg_collide(direct, *ob, clearance) {
+                    hit = Some(*ob);
+                    break;
+                }
+            }
+            // vérifie chaque segment du chemin courant
+            let mut collided = false;
+            for i in 0..path.segment_count() {
+                let ps = geom::Seg { a: path.pts[i], b: path.pts[i + 1], width: width_nm };
+                for ob in &obstacles {
+                    if geom::seg_seg_collide(ps, *ob, clearance) {
+                        let hull = geom::segment_hull(*ob, clearance, width_nm);
+                        if let Some(np) = walkaround::walkaround(&path, &hull, true) {
+                            path = np;
+                            collided = true;
+                            break;
+                        }
+                    }
+                }
+                if collided { break; }
+            }
+            let _ = hit;
+            if !collided {
+                break;
+            }
+        }
+        for i in 0..path.segment_count() {
+            segments.push(json!([
+                nm_to_mm(path.pts[i].x), nm_to_mm(path.pts[i].y),
+                nm_to_mm(path.pts[i + 1].x), nm_to_mm(path.pts[i + 1].y),
+                lname, width_mm
+            ]));
+        }
     }
     Ok((json!(segments), json!([])))
 }
