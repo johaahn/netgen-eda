@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 CXX=${CXX:-g++}
-FLAGS="-std=c++20 -O2 -DUSINGZ -include shim/force.h -I shim -I include -I . -I router"
+FLAGS="-std=c++20 -O2 -fPIC -DUSINGZ -include shim/force.h -I shim -I include -I . -I router"
 CORE="pns_algo_base pns_arc pns_diff_pair pns_hole pns_item pns_itemset pns_line pns_node pns_optimizer pns_shove pns_sizes_settings pns_routing_settings pns_via pns_helpers pns_utils pns_index pns_solid time_limit pns_walkaround pns_topology pns_line_placer pns_mouse_trail_tracer pns_diff_pair_placer pns_meander pns_meander_placer pns_dragger"
 KIMATH=$(ls src/geometry/*.cpp src/math/*.cpp src/*.cpp 2>/dev/null | grep -v poisson_disk)
 CLIPPER=$(ls include/clipper2/Clipper2Lib/src/*.cpp 2>/dev/null)
@@ -25,3 +25,6 @@ OBJS="$OBJS build/obj/pns_logger_stub.o"
 ar rcs build/libpns_oracle.a $OBJS
 $CXX $FLAGS build/obj/pns_oracle_main.o build/libpns_oracle.a -o build/pns_oracle
 echo "build/pns_oracle OK"
+# Librairie partagée (ABI C) pour pcbc : engine="kicad"
+$CXX $FLAGS -shared -fPIC build/obj/pns_oracle_main.o build/libpns_oracle.a -o build/libpns_oracle.so
+echo "build/libpns_oracle.so OK"

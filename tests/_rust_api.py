@@ -42,9 +42,13 @@ def _normalize(state):
     return d
 
 
-def route_rust(state, nets, grid_mm=0.05):
-    """Route des nets via pcbc_rust.route (même entrée que les scénarios S1/S2/S3).
+def route_rust(state, nets, grid_mm=0.05, engine="astar"):
+    """Route des nets via l'API unique (R14). engine="astar" (défaut) ->
+    pcbc_rust.route ; engine="kicad" -> lib PNS KiCad vendor (pns_kicad).
     Applique les résultats dans state.data. Retourne le dict results {net: {...}}."""
+    if engine == "kicad":
+        from pcbc.board.pns_kicad import route_kicad
+        return route_kicad(state, nets, grid_mm=grid_mm)
     assert HAS_RUST, "extension Rust requise (R14)"
     d = _normalize(state)
     dr = d["board"]["design_rules"]

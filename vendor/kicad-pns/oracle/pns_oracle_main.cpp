@@ -120,10 +120,16 @@ public:
     bool QueryConstraint(CONSTRAINT_TYPE, const ITEM*, const ITEM*, int, CONSTRAINT*) override { return false; }
 };
 
+class DBG : public DEBUG_DECORATOR {
+public:
+    void Message(const wxString& msg, const SRC_LOCATION_INFO& = SRC_LOCATION_INFO()) override {
+        fprintf(stderr, "PNS: %s\n", msg.c_str());
+    }
+};
 class MOCK_IFACE : public ROUTER_IFACE {
 public:
     SIMPLE_RULE_RESOLVER m_resolver;
-    DEBUG_DECORATOR m_dbg;
+    DBG m_dbg;
     void SyncWorld(NODE*) override {}
     void AddItem(ITEM*) override {}
     void UpdateItem(ITEM*) override {}
@@ -167,12 +173,19 @@ void ROUTER::SetInterface(ROUTER_IFACE* aIface) { m_iface = aIface; }
 
 static VECTOR2I jv2(const JV& v) { return VECTOR2I((int)v[0].num, (int)v[1].num); }
 
-int main() {
-    std::stringstream ss;
-    ss << std::cin.rdbuf();
-    std::string input = ss.str();
+static std::string run_jobs(JV& in);
+extern "C" const char* pns_route_json(const char* jsonIn) {
+    // buffer statique de sortie (l'oracle est mono-thread)
+    static std::string outBuf;
+    std::string input(jsonIn);
     JP jp{input.c_str()};
     JV in = jp.parse();
+    std::string out = run_jobs(in);
+    outBuf = out;
+    return outBuf.c_str();
+}
+
+static std::string run_jobs(JV& in) {
 
     g_clearance = (int)in["clearance_nm"].num;
     int nLayers = (int)in["board"]["layers"].num;
@@ -271,21 +284,17 @@ int main() {
         world.AddRaw(startPad);
         world.AddRaw(goalPad);
 
-        LINE line;
-        line.Line().Append(start);
-        line.Line().Append(goal);
-        line.SetLayers(PNS_LAYER_RANGE(layer));
-        line.SetNet(net);
-        line.SetWidth(width);
-
-        NODE* branch = world.Branch();
-        branch->Add(line);
-        SHOVE shove(branch, &router);
-        shove.AddHeads(line, SHOVE::SHP_SHOVE);
-        SHOVE::SHOVE_STATUS st = shove.Run();
-        bool stOk = (st == SHOVE::SH_OK);
-        LINE& outLine = line;
-        fprintf(stderr, "shove st=%d links=%d pts=%d\n", (int)st, outLine.LinkCount(), outLine.CLine().PointCount());
+        LINE_PLACER placer(&router);
+        placer.setWorld(&world);
+        SIZES_SETTINGS sizes;
+        sizes.SetTrackWidth(width);
+        sizes.SetViaDiameter(viaD);
+        sizes.SetViaDrill(viaDrill);
+        placer.UpdateSizes(sizes);
+        placer.SetLayer(layer);
+        bool stOk = placer.Start(start, nullptr);
+        if (stOk) stOk = placer.Move(goal, nullptr);
+        LINE outLine = placer.Trace();
         world.KillChildren();
 
         if (!firstJob) out += ",";
@@ -323,6 +332,12 @@ int main() {
         out += "]}";
     }
     out += "]}";
-    printf("%s\n", out.c_str());
+    return out;
+}
+
+int main() {
+    std::stringstream ss;
+    ss << std::cin.rdbuf();
+    printf("%s\n", pns_route_json(ss.str().c_str()));
     return 0;
 }

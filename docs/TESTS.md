@@ -401,3 +401,8 @@ Reste : P1 (~100) puis P2 (~150).
 | S1 OrangeCrab | idem sur `orangecrab_full_upstream_layout.py` | idem, 2e carte de référence |
 | S2 HackRF | `examples/route_hackrf.py` + `resume_route.py` | placement référence + routage auto 100 %, DRC 0 (R6) |
 | S3 | scénarios auto placement (`auto_place`) + `route()` | 100 % auto sans référence (R12) |
+
+## D. Moteur PNS KiCad (oracle vendor) — état
+- `vendor/kicad-pns/` : code KiCad intact (SHA256SUMS.kicad + check_intact.sh), shims wx/board, driver `oracle/pns_oracle_main.cpp` (ABI C `pns_route_json`), build `build_oracle.sh` -> `build/pns_oracle` + `build/libpns_oracle.so`.
+- `pcbc/board/pns_kicad.py` : binding ctypes, entrée unique `route_rust(..., engine="kicad")` (R14/R16/R17).
+- **OUVERT** : le driver oracle retourne `segments:[]` (LINE_PLACER::routeHead ne place rien sur le cas test mur) — à finaliser avant les tests de parité bit-exact.
