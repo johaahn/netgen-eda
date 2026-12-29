@@ -293,7 +293,8 @@ fn astar_core_dbg(p: Payload, nexp: &std::sync::Arc<std::sync::atomic::AtomicUsi
     for &(x1, y1, x2, y2, l, w, owner) in &p.segs_own {
         // corridor edge-to-edge : + half-width of net IN PROGRESS (p.net_id)
         let w_self = p.net_widths.iter().find(|(n, _)| *n == p.net_id).map(|(_, w)| *w).unwrap_or(0.2);
-        let r_cells = (((w / 2.0 + w_self / 2.0 + p.clearance + hd_mm) / p.grid).ceil() as i64).max(1);
+        let rf = ((w / 2.0 + w_self / 2.0 + p.clearance + hd_mm) / p.grid).max(0.5);
+        let r_cells = rf.ceil() as i64;
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for st in 0..=steps {
@@ -304,7 +305,7 @@ fn astar_core_dbg(p: Payload, nexp: &std::sync::Arc<std::sync::atomic::AtomicUsi
             for x in (ccx - r_cells).max(0)..=(ccx + r_cells).min(nx - 1) {
                 for y in (ccy - r_cells).max(0)..=(ccy + r_cells).min(ny - 1) {
                     let dx = x - ccx; let dy = y - ccy;
-                    if dx * dx + dy * dy <= r_cells * r_cells {
+                    if (dx * dx + dy * dy) as f64 <= rf * rf {
                         let k = idx(x, y, l as usize);
                         if routed[k] == 0 { routed[k] = owner; }
                     }
@@ -315,8 +316,10 @@ fn astar_core_dbg(p: Payload, nexp: &std::sync::Arc<std::sync::atomic::AtomicUsi
     // vias of others nets (delta) : written directement in the grid ROUTED
     for &(cx, cy, r, mask) in &p.vias {
         // r vient du payload avec pad/2 + clearance + own_w/2 : ne PAS rajouter
-        // clr_cells (sinon clearance comptée deux fois -> cercle de via trop grand)
-        let r_cells = (((r + hd_mm) / p.grid).ceil() as i64).max(1); // pad via + marge, in cellules
+        // clr_cells (sinon clearance comptée deux fois -> cercle de via trop grand).
+        // rayon en flottant (pas de ceil) : le ceil ajoutait jusqu'à 1 cellule de blocage en trop
+        let rf = ((r + hd_mm) / p.grid).max(0.5);
+        let r_cells = rf.ceil() as i64;
         let ccx = (cx / p.grid).round() as i64;
         let ccy = (cy / p.grid).round() as i64;
         let ix0 = (ccx - r_cells).max(0);
@@ -325,14 +328,15 @@ fn astar_core_dbg(p: Payload, nexp: &std::sync::Arc<std::sync::atomic::AtomicUsi
         let iy1 = (ccy + r_cells).min(ny - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             let dx = x - ccx; let dy = y - ccy;
-            if dx * dx + dy * dy <= r_cells * r_cells {
+            if (dx * dx + dy * dy) as f64 <= rf * rf {
                 for l in 0..nl { if mask & (1u32 << l) != 0 { wr_routed!(idx(x, y, l)); } }
             }
         }}
     }
     // segments "souples" (PathFinder) : penalty at place of blocage dur
     for &(x1, y1, x2, y2, l, w, pen0) in &p.soft_segs {
-        let r_cells = (((w / 2.0 + p.clearance + hd_mm) / p.grid).ceil() as i64).max(1);
+        let rf = ((w / 2.0 + p.clearance + hd_mm) / p.grid).max(0.5);
+        let r_cells = rf.ceil() as i64;
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for s in 0..=steps {
@@ -346,7 +350,7 @@ fn astar_core_dbg(p: Payload, nexp: &std::sync::Arc<std::sync::atomic::AtomicUsi
             let iy1 = (ccy + r_cells).min(ny - 1);
             for x in ix0..=ix1 { for y in iy0..=iy1 {
                 let dx = x - ccx; let dy = y - ccy;
-                if dx * dx + dy * dy <= r_cells * r_cells {
+                if (dx * dx + dy * dy) as f64 <= rf * rf {
                     let k = idx(x, y, l as usize);
                     let p0 = rd_pen_fx!(k);
                     wr_pen_fx!(k, p0.saturating_add((pen0 * PEN_SCALE).round() as u32));
@@ -390,11 +394,12 @@ fn astar_core_dbg(p: Payload, nexp: &std::sync::Arc<std::sync::atomic::AtomicUsi
     }
     for &(px, py, pr, pl) in &p.pad_pts {
         let (cx, cy) = cell(px, py);
-        let r_cells = ((pr + hd_mm) / p.grid).ceil().max(1.0) as i64; // radius of pad in cellules whole
+        let rf = ((pr + hd_mm) / p.grid).max(0.5);
+        let r_cells = rf.ceil() as i64; // radius of pad in cellules whole
         for x in (cx - r_cells).max(0)..=(cx + r_cells).min(nx - 1) {
             for y in (cy - r_cells).max(0)..=(cy + r_cells).min(ny - 1) {
                 let dx = x - cx; let dy = y - cy;
-                if dx * dx + dy * dy <= r_cells * r_cells {
+                if (dx * dx + dy * dy) as f64 <= rf * rf {
                     // not unblocks not the geometry of a other net (segments/vias)
                     let k = idx(x, y, pl as usize);
                     let o = rd_own!(k);
@@ -827,7 +832,8 @@ fn halo_mark(payload: &str) -> PyResult<String> {
     let clr = p.clearance;
     for &(x1, y1, x2, y2, w, l, nid) in &p.segs {
         // corridor bord-a-bord : w/2 (segment) + clearance + w/2 (piste a venir)
-        let r_cells = (((w + clr + p.grid * std::f64::consts::FRAC_1_SQRT_2) / p.grid).ceil() as i64).max(1);
+        let rf = ((w + clr + p.grid * std::f64::consts::FRAC_1_SQRT_2) / p.grid).max(0.5);
+        let r_cells = rf.ceil() as i64;
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         let l = (l as usize).min(nl - 1);
@@ -840,7 +846,7 @@ fn halo_mark(payload: &str) -> PyResult<String> {
                 for y in (ccy - r_cells).max(0)..=(ccy + r_cells).min(ny as i64 - 1) {
                     let dx = x - ccx;
                     let dy = y - ccy;
-                    if dx * dx + dy * dy > r_cells * r_cells { continue; }
+                    if (dx * dx + dy * dy) as f64 > rf * rf { continue; }
                     let i = idx(x, y, l);
                     if p.remove {
                         if cnt[i] > 0 { cnt[i] -= 1; }
