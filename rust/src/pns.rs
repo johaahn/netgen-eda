@@ -181,17 +181,19 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
             if name == net {
                 continue;
             }
+            if std::env::var("PNS_DEBUG").is_ok() {
+                eprintln!("DBG acc net={} segs={:?}", name, e["segments"]);
+            }
             if let Some(segs) = e["segments"].as_array() {
                 for s in segs {
                     // les résultats pns internes sont des tableaux [x1,y1,x2,y2,layer,width]
                     if s.is_array() {
+                        // résultats pns internes : tableaux [x1,y1,x2,y2,layer,width] en nm ENTIERS
                         let li = lidx(s[4].as_str().unwrap_or("top"));
                         obstacles.push((geom::Obstacle::Seg(geom::Seg {
-                            a: V2::new(mm_to_nm(s[0].as_f64().unwrap_or(0.0)),
-                                       mm_to_nm(s[1].as_f64().unwrap_or(0.0))),
-                            b: V2::new(mm_to_nm(s[2].as_f64().unwrap_or(0.0)),
-                                       mm_to_nm(s[3].as_f64().unwrap_or(0.0))),
-                            width: mm_to_nm(s[5].as_f64().unwrap_or(0.2)),
+                            a: V2::new(s[0].as_i64().unwrap_or(0), s[1].as_i64().unwrap_or(0)),
+                            b: V2::new(s[2].as_i64().unwrap_or(0), s[3].as_i64().unwrap_or(0)),
+                            width: s[5].as_i64().unwrap_or(200_000),
                         }), li));
                     } else {
                         let li = lidx(s["layer"].as_str().unwrap_or("top"));
@@ -209,8 +211,10 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
             if let Some(vias) = e["vias"].as_array() {
                 for v in vias {
                     let (x, y, pad) = if v.is_array() {
-                        (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0),
-                         v.get(4).and_then(|p| p.as_f64()).unwrap_or(0.6))
+                        // vias pns internes : [x,y,layer_from,layer_to] en nm, pad en nm (v[4]) ou mm
+                        (v[0].as_i64().unwrap_or(0) as f64 / 1e6, v[1].as_i64().unwrap_or(0) as f64 / 1e6,
+                         v.get(4).and_then(|q| q.as_i64()).map(|q| q as f64 / 1e6)
+                            .unwrap_or(0.6))
                     } else {
                         (v["x"].as_f64().unwrap_or(0.0), v["y"].as_f64().unwrap_or(0.0),
                          v["pad_mm"].as_f64().unwrap_or(0.6))
