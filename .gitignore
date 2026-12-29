@@ -16,3 +16,6 @@ examples/out/
 __pycache__/
 build/
 *.err
+
+# Boards de test KiCad téléchargés à la demande (voir tests/fetch_kicad_drc_data.sh)
+tests/data/kicad-drc/
