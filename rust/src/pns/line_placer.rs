@@ -59,7 +59,7 @@ impl<'a> LinePlacer<'a> {
     fn rh_walk_base(&mut self, p: V2) -> Option<Line> {
         let mut best: Option<Line> = None;
         for cw in [true, false] {
-            let l1 = self.build_initial_line(p, true);
+            let l1 = self.build_initial_line(p, false); // KiCad sans tail: startDiagonal=false
             let mut init = self.tail.line.clone();
             init.append_chain(&l1.line);
             init.simplify2();
