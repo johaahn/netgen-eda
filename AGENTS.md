@@ -169,4 +169,10 @@ génériques (aucun nom de carte/net/composant) :
    pad fine-pitch voisin (y compris ceux d'autres nets), posé AVANT le batch.
    Un escape fanout partiel laisse les couloirs fermés : le rendre bloquant,
    pas best-effort.
-8. **Mesure** : DRC = 0 erreur en sortie de routage.
+8. **Exercice différentiel S1** (`examples/s1_reroute_one.py`) : rip chaque
+   net du routage de référence et re-route-le avec l'A* dans le contexte S1 ;
+   tout échec = bug routeur (le chemin est prouvé). Bugs trouvés/corrigés :
+   double comptage de la clearance sur les vias, double comptage de own_w
+   dans les couloirs de segments, arrondi ceil des rayons de couloir.
+   Score : 160 -> 246/315. Repli sur grille 0,05 si échec à 0,1.
+9. **Mesure** : DRC = 0 erreur en sortie de routage.
