@@ -67,9 +67,12 @@ impl<'a> LinePlacer<'a> {
             // WALKAROUND::Route complet (port fidèle pns_walkaround.cpp)
             let wa = super::walkaround::Walkaround::new(self.node, &init, self.width, self.layer, self.net);
             let wr = wa.route(&init);
-            let mut path = match cw {
-                true => wr.lines[super::walkaround::WP_CW].clone(),
-                false => wr.lines[super::walkaround::WP_CCW].clone(),
+            // comme rhWalkBase : on ne garde que les policies ST_DONE
+            let pol = if cw { super::walkaround::WP_CW } else { super::walkaround::WP_CCW };
+            let mut path = if wr.status[pol] == super::walkaround::WalkStatus::Done {
+                wr.lines[pol].clone()
+            } else {
+                init.clone()
             };
             // optimize merge
             let mut cand = Line::new(path.clone(), self.width, self.layer, self.net);
