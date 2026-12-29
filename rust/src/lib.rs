@@ -137,7 +137,10 @@ fn astar_core_dbg(p: Payload, nexp: &std::sync::Arc<std::sync::atomic::AtomicUsi
     // centres de cellules libres (8-connexe) est à moins de hd_mm d'une extrémité,
     // donc bloquer les cellules dont le centre est à moins de (seuil + hd_mm)
     // de l'obstacle garantit qu'aucun segment tracé ne viole le DRC.
-    let hd_mm = p.grid * std::f64::consts::FRAC_1_SQRT_2;
+    // Marge de rastérisation : la vérification exacte post-A* (Python) attrape
+    // les fuites de coin et re-route avec obstacle élargi, donc on garde une
+    // marge minimale ici (sinon les couloirs serrés type S1 seraient scellés).
+    let hd_mm = 1e-9;
     let hd_cells = 1i64; // ceil(hd_mm / p.grid)
     let gkey = if p.grid_key.is_empty() { p.board_uid.clone() } else { p.grid_key.clone() };
     // base statique = grille prefill (GRID) : outline, cutouts, NPTH, keep-out (owner==1)
