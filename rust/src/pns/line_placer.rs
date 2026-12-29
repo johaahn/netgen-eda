@@ -87,11 +87,32 @@ impl<'a> LinePlacer<'a> {
                     cand.line = sh.heads[0].orig_head.line.clone();
                 }
             }
-            // splitHeadTail : tronque au but atteint (le walkaround peut dépasser)
-            if let Some(pos) = cand.line.pts.iter().position(|q| *q == p) {
+            // splitHeadTail : tronque au but atteint (ou au point le plus proche du
+            // but, à la marge clearance+width/2 près — le walkaround peut dépasser)
+            let tol = (self.clearance + self.width / 2) as i128;
+            let tol_sq = tol * tol;
+            let goal_pos = cand.line.pts.iter().enumerate()
+                .filter(|(_, q)| q.squared_distance(p) <= tol_sq)
+                .map(|(i, _)| i)
+                .next();
+            if let Some(pos) = goal_pos {
                 if pos + 1 < cand.line.pts.len() {
                     cand.line.pts.truncate(pos + 1);
                 }
+                // le dernier point doit être exactement le but
+                if let Some(last) = cand.line.pts.last_mut() {
+                    *last = p;
+                }
+            }
+            if std::env::var("PNS_DEBUG").is_ok() && self.path_blocked(&cand.line) {
+                for i in 0..cand.line.segment_count() {
+                    let ps = Seg { a: cand.line.pts[i], b: cand.line.pts[i + 1], width: self.width };
+                    let hits = self.node.query_colliding(ps, self.net, &CollisionSearchOptions { layer: self.layer, ..Default::default() });
+                    if !hits.is_empty() {
+                        eprintln!("DBG blocked seg {} ({},{})->({},{}) hits={:?}", i, ps.a.x, ps.a.y, ps.b.x, ps.b.y, hits.len());
+                    }
+                }
+                eprintln!("DBG cand pts={:?}", cand.line.pts);
             }
             if !self.path_blocked(&cand.line) {
                 let better = match &best {
