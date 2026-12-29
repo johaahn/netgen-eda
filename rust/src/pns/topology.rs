@@ -46,17 +46,19 @@ impl<'a> Topology<'a> {
                 return cluster;
             }
             // QueryColliding(top) : obstacles en collision avec top (marge override_clearance)
+            // QueryColliding(top) trié par clusterOrderKey (pns_topology.cpp)
+            let mut found: Vec<Obstacle> = Vec::new();
             for (ob, l) in &self.world.obstacles {
-                if *l as i32 != layer || processed.contains(ob) || cluster.items.contains(ob) {
-                    continue;
-                }
-                if shapes_touch(top, *ob, override_clearance) {
-                    if excluded_net_same_shape {
-                        // on ne l'exclut pas ici : les obstacles purs n'ont pas de net ;
-                        // l'exclusion de net se fait côté items (déjà gérée par nearest_obstacle)
+                if *l as i32 == layer && !processed.contains(ob) && !cluster.items.contains(ob) {
+                    if shapes_touch(top, *ob, override_clearance) {
+                        found.push(*ob);
                     }
-                    pending.push(*ob);
                 }
+            }
+            // tri par clusterOrderKey = (kind, layer, net, bbox x,y,w,h)
+            found.sort_by_key(|ob| cluster_order_key(ob));
+            for ob in found {
+                pending.push(ob);
             }
         }
         cluster
@@ -88,4 +90,20 @@ pub fn obstacle_center(ob: Obstacle) -> V2 {
         Obstacle::Seg(s) => V2::new((s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2),
         Obstacle::Rect { c, .. } => c,
     }
+}
+
+/// clusterOrderKey (pns_topology.cpp) — (kind, layerStart, layerEnd, netCode,
+/// bbox.x, bbox.y, bbox.w, bbox.h). Obstacle::Rect = SOLID_T(1), Seg = SEGMENT_T(8).
+pub fn cluster_order_key(ob: &Obstacle) -> (i64, i64, i64, i64, i64, i64, i64, i64) {
+    let (kind, x, y, w, h) = match ob {
+        Obstacle::Seg(s) => {
+            let x0 = s.a.x.min(s.b.x);
+            let y0 = s.a.y.min(s.b.y);
+            let w = (s.b.x - s.a.x).abs() + s.width;
+            let h = (s.b.y - s.a.y).abs() + s.width;
+            (8, x0, y0, w, h)
+        }
+        Obstacle::Rect { c, hx, hy } => (1, c.x - hx, c.y - hy, 2 * hx, 2 * hy),
+    };
+    (kind, 0, 0, 0, x, y, w, h)
 }
