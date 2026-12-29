@@ -1,0 +1,8 @@
+router/pns_sizes_settings.cpp: In member function ‘int PNS::SIZES_SETTINGS::GetLayerTop() const’:
+router/pns_sizes_settings.cpp:49:16: error: ‘F_Cu’ was not declared in this scope
+   49 |         return F_Cu;
+      |                ^~~~
+router/pns_sizes_settings.cpp: In member function ‘int PNS::SIZES_SETTINGS::GetLayerBottom() const’:
+router/pns_sizes_settings.cpp:58:16: error: ‘B_Cu’ was not declared in this scope
+   58 |         return B_Cu;
+      |                ^~~~

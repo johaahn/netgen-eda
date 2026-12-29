@@ -1042,6 +1042,7 @@ fn grid_candidates() -> PyResult<String> {
 }
 
 pub mod drc;
+pub mod pns;
 #[path = "route.rs"]
 pub mod router;
 
