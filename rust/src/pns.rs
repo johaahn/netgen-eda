@@ -221,12 +221,18 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
     for p in &pads[1..] {
         let a = V2::new(mm_to_nm(p0.0), mm_to_nm(p0.1));
         let b = V2::new(mm_to_nm(p.0), mm_to_nm(p.1));
-        let mut path = walk_layer(a, b, 0);
-        if std::env::var("PNS_DEBUG").is_ok() {
-            eprintln!("DBG net={} a=({},{}) b=({},{}) path0 blocked={} pts={:?}", net,
-                a.x, a.y, b.x, b.y, path_blocked(&path, 0),
-                path.pts.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>());
-        }
+        // Routage via le LINE_PLACER porté (structure KiCad) ; repli walk_layer si échec
+        let mut path = {
+            let mut node = node::Node::new(clearance);
+            for (ob, ol) in &obstacles {
+                node.add_obstacle(*ob, *ol);
+            }
+            let mut lp = line_placer::LinePlacer::new(&mut node, a, b, width_nm, 0, 1);
+            match lp.route(b) {
+                true => lp.head.line.clone(),
+                false => walk_layer(a, b, 0),
+            }
+        };
         let mut used_layer = 0usize;
         if path_blocked(&path, 0) && nl > 1 {
             // saut de couche : via au départ, route sur la couche libre, via au retour
