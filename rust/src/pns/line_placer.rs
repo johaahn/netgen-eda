@@ -65,9 +65,8 @@ impl<'a> LinePlacer<'a> {
             init.simplify2();
             // walkaround sur chaque obstacle en collision, comme WALKAROUND::Route
             // WALKAROUND::Route complet (port fidèle pns_walkaround.cpp)
-            let wa = super::walkaround::Walkaround::new(self.node, &init, self.width, self.layer, self.net);
-            let wr = wa.route(&init);
-            // comme rhWalkBase : on ne garde que les policies ST_DONE
+            let wr = super::walkaround::Walkaround::new(self.node, &init, self.width, self.layer, self.net).route(&init);
+            // sélection comme rhWalkBase : on ne garde que les policies ST_DONE
             let pol = if cw { super::walkaround::WP_CW } else { super::walkaround::WP_CCW };
             let mut path = if wr.status[pol] == super::walkaround::WalkStatus::Done {
                 wr.lines[pol].clone()
@@ -222,4 +221,151 @@ pub fn split_head_tail(new_line: &mut LineChain, old_tail: &LineChain) {
             *new_line = l2.slice(i, -1);
         }
     }
+}
+
+// ===========================================================================
+// Traduction stricte 1:1 de pns_line_placer.cpp :
+// clipAndCheckCollisions + cursorDistMinimum + sélection CW/CCW de rhWalkBase.
+// ===========================================================================
+
+/// VECTOR2I::EuclideanNorm (arrondi entier).
+fn euclidean_norm(a: V2, b: V2) -> i64 {
+    let dx = (a.x - b.x) as i128;
+    let dy = (a.y - b.y) as i128;
+    ((dx * dx + dy * dy) as f64).sqrt().round() as i64
+}
+
+/// SEG::NearestPoint (projection de p sur le segment).
+fn nearest_point(p: V2, s: Seg) -> V2 {
+    let abx = s.b.x - s.a.x;
+    let aby = s.b.y - s.a.y;
+    let len_sq = (abx as i128) * (abx as i128) + (aby as i128) * (aby as i128);
+    if len_sq == 0 {
+        return s.a;
+    }
+    let t = (((p.x - s.a.x) as i128 * abx as i128 + (p.y - s.a.y) as i128 * aby as i128).clamp(0, len_sq)) / len_sq;
+    V2::new(s.a.x + (abx as i128 * t / len_sq) as i64, s.a.y + (aby as i128 * t / len_sq) as i64)
+}
+
+/// LINE_PLACER::clipAndCheckCollisions (pns_line_placer.cpp) — traduction 1:1.
+pub fn clip_and_check_collisions(
+    p: V2,
+    l: &LineChain,
+    node: &super::node::Node,
+    head_width: i64,
+    head_net: u32,
+    layer: i32,
+    threshold_dist: i64,
+) -> Option<(LineChain, i64)> {
+    use super::geom::{split_strict, Seg};
+    let mut l = l.clone();
+    let idx = split_strict(&mut l, p);
+    if idx < 0 {
+        return None;
+    }
+    let mut rv = true;
+    let l2 = l.slice(0, idx);
+    let dist = l2.length();
+    if dist < threshold_dist {
+        rv = false;
+    }
+    // CheckColliding(ctest) : collision du segment tronqué
+    let blocked = (0..l2.segment_count()).any(|i| {
+        let ps = Seg { a: l2.pts[i], b: l2.pts[i + 1], width: head_width };
+        !node.query_colliding(ps, head_net, &super::node::CollisionSearchOptions { layer, ..Default::default() }).is_empty()
+    });
+    if blocked {
+        rv = false;
+    }
+    if rv {
+        Some((l2, dist))
+    } else {
+        None
+    }
+}
+
+/// LINE_PLACER::cursorDistMinimum (pns_line_placer.cpp) — traduction 1:1.
+pub fn cursor_dist_minimum(
+    l: &LineChain,
+    cursor: V2,
+    length_threshold: i64,
+    node: &super::node::Node,
+    head_width: i64,
+    head_net: u32,
+    layer: i32,
+) -> Option<LineChain> {
+    let mut dists: Vec<i64> = Vec::new();
+    let mut pts: Vec<V2> = Vec::new();
+    if l.point_count() == 0 {
+        return None;
+    }
+    let mut last_p = l.last();
+    let mut accumulated = 0i64;
+    for i in 0..l.segment_count() {
+        let s = l.segment(i);
+        dists.push(euclidean_norm(cursor, s.a));
+        pts.push(s.a);
+        let pn = nearest_point(cursor, s);
+        if pn != s.a && pn != s.b {
+            dists.push(euclidean_norm(pn, cursor));
+            pts.push(pn);
+        }
+        accumulated += seg_length(s);
+        if accumulated > length_threshold {
+            last_p = s.b;
+            break;
+        }
+    }
+    dists.push(euclidean_norm(cursor, last_p));
+    pts.push(last_p);
+
+    let mut min_dist_glob = i64::MAX;
+    let mut min_p_glob = -1i64;
+    for (i, d) in dists.iter().enumerate() {
+        if *d < min_dist_glob {
+            min_dist_glob = *d;
+            min_p_glob = i as i64;
+        }
+    }
+    let mut min_dist_loc = i64::MAX;
+    let mut min_p_loc: i64 = -1;
+    if dists.len() >= 3 {
+        for i in 0..dists.len() - 3 {
+            if dists[i + 2] > dists[i + 1] && dists[i] > dists[i + 1] {
+                let d = dists[i + 1];
+                if d < min_dist_loc {
+                    min_dist_loc = d;
+                    min_p_loc = i as i64 + 1;
+                }
+            }
+        }
+        if *dists.last().unwrap() < min_dist_loc && min_p_loc >= 0 {
+            min_dist_loc = *dists.last().unwrap();
+            min_p_loc = dists.len() as i64 - 1;
+        }
+    } else {
+        min_dist_loc = min_dist_glob;
+        min_p_loc = min_p_glob;
+    }
+    // fixme du vendor : global preferred
+    let preferred = min_p_glob;
+    let mut threshold_dist = 0i64;
+    if let Some((out, d)) = clip_and_check_collisions(pts[preferred as usize], l, node, head_width, head_net, layer, threshold_dist) {
+        return Some(out);
+    }
+    threshold_dist = 0;
+    let mut ok = None;
+    for p in &pts {
+        if let Some((out, d)) = clip_and_check_collisions(*p, l, node, head_width, head_net, layer, threshold_dist) {
+            threshold_dist = d;
+            ok = Some(out);
+        }
+    }
+    ok
+}
+
+fn seg_length(s: Seg) -> i64 {
+    let dx = (s.b.x - s.a.x) as i128;
+    let dy = (s.b.y - s.a.y) as i128;
+    ((dx * dx + dy * dy) as f64).sqrt().round() as i64
 }
