@@ -122,19 +122,15 @@ pub fn merge_step(path: &mut LineChain, step: usize, width: i64, obstacles: &Obs
         let mut p1: Option<LineChain> = None;
         for i in 0..2 {
             let bypass = build_initial_trace(s1.a, s2.b, i == 1, CornerMode::Mitered45);
+            // vendor: checkColliding(aLine, bypass) — collision du BYPASS seul
+            if collides(&bypass, width, obstacles, clearance) {
+                continue;
+            }
             let mut cand = path.clone();
             replace_range(&mut cand, n, n + step, &bypass);
             cand.simplify2();
-            if !collides(&cand, width, obstacles, clearance) {
-                let c = corner_cost_line(&cand);
-                if i == 0 { c0 = c; p0 = Some(cand); } else { c1 = c; p1 = Some(cand); }
-            }
-        }
-        if std::env::var("OPT_DBG").is_ok() {
-            eprintln!("step n={} n_segs={} cost_orig={} c0={} c1={} coll0={} coll1={}",
-                n, n_segs, cost_orig, c0, c1,
-                collides(&build_initial_trace(s1.a, s2.b, false, CornerMode::Mitered45), width, obstacles, clearance),
-                collides(&build_initial_trace(s1.a, s2.b, true, CornerMode::Mitered45), width, obstacles, clearance));
+            let c = corner_cost_line(&cand);
+            if i == 0 { c0 = c; p0 = Some(cand); } else { c1 = c; p1 = Some(cand); }
         }
         let chosen = if c0 < cost_orig && c0 < c1 {
             p0

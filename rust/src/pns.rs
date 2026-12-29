@@ -77,6 +77,26 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
         return Ok((json!([]), json!([])));
     }
     let p0 = pads[0].clone();
+
+    // tailles de pad identiques à drc._pad_positions + pns_kicad.build_oracle_payload :
+    // sans shape explicite (ou shape=="circle") -> carré de côté size_mm = max(w_mm,h_mm,1.0)
+    let pad_wh = |p: &Value| -> (f64, f64) {
+        let w_mm = p.get("w_mm").and_then(|v| v.as_f64()).unwrap_or(1.0);
+        let h_mm = p.get("h_mm").and_then(|v| v.as_f64()).unwrap_or(1.0);
+        let shape = p.get("shape").and_then(|v| v.as_str());
+        if let Some(sh) = shape {
+            if sh != "circle" {
+                let w = p.get("w_mm").and_then(|v| v.as_f64())
+                    .unwrap_or(p.get("size_mm").and_then(|v| v.as_f64()).unwrap_or(1.0));
+                let h = p.get("h_mm").and_then(|v| v.as_f64())
+                    .unwrap_or(p.get("w_mm").and_then(|v| v.as_f64())
+                        .unwrap_or(p.get("size_mm").and_then(|v| v.as_f64()).unwrap_or(1.0)));
+                return (w, h);
+            }
+        }
+        let size = p.get("size_mm").and_then(|v| v.as_f64()).unwrap_or(w_mm.max(h_mm));
+        (size, size)
+    };
     let lidx = |ln: &str| -> usize { order.iter().position(|o| o == ln).unwrap_or(0) };
 
     // pads du net courant (pour findPadOrVia / smart pads) : (forme, layer)
@@ -102,13 +122,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                             (lx * r.cos() - ly * r.sin(), lx * r.sin() + ly * r.cos())
                         };
                         let pa = V2::new(mm_to_nm(ex + dx), mm_to_nm(ey + dy));
-                        let w = mm_to_nm(p.get("w_mm").and_then(|v| v.as_f64())
-                            .or_else(|| p.get("size_mm").and_then(|v| v.as_f64()))
-                            .unwrap_or(1.0));
-                        let h = mm_to_nm(p.get("h_mm").and_then(|v| v.as_f64())
-                            .or_else(|| p.get("size_mm").and_then(|v| v.as_f64()))
-                            .unwrap_or(1.0));
-                        let _ = (w, h);
+                        let _ = pad_wh(p);
                         net_pads.push((geom::Obstacle::Circle { c: pa, r: 500_000 }, usize::MAX));
                     }
                 }
@@ -140,12 +154,9 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                             (lx * r.cos() - ly * r.sin(), lx * r.sin() + ly * r.cos())
                         };
                         let pa = V2::new(mm_to_nm(ex + dx), mm_to_nm(ey + dy));
-                        let w = mm_to_nm(p.get("w_mm").and_then(|v| v.as_f64())
-                            .or_else(|| p.get("size_mm").and_then(|v| v.as_f64()))
-                            .unwrap_or(1.0));
-                        let h = mm_to_nm(p.get("h_mm").and_then(|v| v.as_f64())
-                            .or_else(|| p.get("size_mm").and_then(|v| v.as_f64()))
-                            .unwrap_or(1.0));
+                        let (wf, hf) = pad_wh(p);
+                        let w = mm_to_nm(wf);
+                        let h = mm_to_nm(hf);
                         obstacles.push((geom::Obstacle::Rect { c: pa, hx: w / 2, hy: h / 2 }, lidx(&pl_layer)));
                     }
                 }
