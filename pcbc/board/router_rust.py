@@ -131,8 +131,10 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
         pc = clearance_between(state, net, name) if net is not None else clearance
         for seg in entry.get("segments", []):
             w = float(seg.get("width_mm", nw))
+            # PAS de own_w ici : le Rust ajoute déjà w_self/2 + clearance au
+            # rayon du couloir (sinon largeur propre comptée 1,5x -> couloirs S1 fermés)
             row = [seg["from"][0], seg["from"][1], seg["to"][0], seg["to"][1],
-                   L(seg.get("layer", "top")), w + 2 * pc + own_w]
+                   L(seg.get("layer", "top")), w + 2 * pc]
             if soft:
                 soft_segs.append(row + [penalty])
             else:
