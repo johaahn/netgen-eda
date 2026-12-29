@@ -1,47 +1,45 @@
-"""Exercice S1 différentiel : boucle sur chaque net routable — on supprime
-SA route du routage S1 (humain) et on la refait avec l'A* DANS le contexte
-S1 (tous les autres nets restent posés). Si l'A* échoue alors que S1 prouve
-que le chemin existe, c'est un bug du routeur (pas de la stratégie).
+"""Exercice S1 différentiel, orchestration fine :
+pour chaque net routable, on l'enlève du routage S1 (remove_nets, Rust)
+puis on le re-route avec route_nets (Rust) DANS le contexte S1.
+Tout échec = bug routeur (S1 prouve que le chemin existe).
 
-Le state est checkpointe apres chaque net : on peut interrompre/reprendre.
+Le Python ne fait QUE : charger/sauver le state, appeler le Rust, recopier
+les segments résultats dans le state. Aucune logique de routage ici.
 
-Usage : PYTHONPATH=.. python s1_reroute_one.py [max_nets] [--from N]
+Checkpoint après chaque net. --only-ko : ne retente que les échecs.
+
+Usage : PYTHONPATH=.. python s1_reroute_one.py [--only-ko]
 """
 
 import json
 import os
 import sys
 import time
-from collections import Counter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, ".."))
 
-import hackrf_scenarios as hs
-from pcbc.board.router import connect_net
-from pcbc.board.router_rust import reset_rust_routed
-from pcbc.board.drc import _pad_positions
-from pcbc.core.schematic import NC
+import pcbc_rust  # le seul routeur
 
 OUT = os.path.join(HERE, "out", "hackrf_s1_reroute")
 os.makedirs(OUT, exist_ok=True)
 STATE = os.path.join(OUT, "s1_reroute_state.json")
 RESULTS = os.path.join(OUT, "s1_reroute_results.json")
 
+import hackrf_scenarios as hs
+from pcbc.board.state import BoardState
+
+DATA = json.load(open(os.path.join(HERE, "hackrf_upstream_full.json"), encoding="utf-8"))
+
+GRID = 0.05
+
 
 def main():
-    max_nets = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 0
-    start = 0
-    if "--from" in sys.argv:
-        start = int(sys.argv[sys.argv.index("--from") + 1])
-
+    only_ko = "--only-ko" in sys.argv
     if os.path.exists(STATE) and os.path.exists(RESULTS):
         st_data = json.load(open(STATE, encoding="utf-8"))
         results = json.load(open(RESULTS, encoding="utf-8"))
-        from pcbc.board.state import BoardState
-        st = BoardState()
-        st.data = st_data
     else:
         ng = hs.build_project(STATE)
         hs.place_kicad(ng)
@@ -49,47 +47,64 @@ def main():
         st = ng.state
         hs.apply_reference_min_widths_from_state(st)
         st.data["rules"]["allow_plane_passage"] = True
+        st_data = st.data
         results = []
 
-    plane_nets = {p["net"] for p in st.data.get("planes", {}).values()}
+    from pcbc.board.drc import _pad_positions
+    from pcbc.core.schematic import NC
+    from collections import Counter
+    plane_nets = {p["net"] for p in st_data.get("planes", {}).values()}
     pc = Counter(p.get("net")
-                 for ref, e in st.data["placement"].items()
+                 for ref, e in st_data["placement"].items()
                  for p in _pad_positions(ref, e) if p.get("net"))
     routable = sorted(n for n in pc
                       if pc[n] >= 2 and n != NC and n not in plane_nets)
-    todo = routable[start:]
-    if "--only-ko" in sys.argv and results:
+    if only_ko and results:
         done_ok = {r["net"] for r in results if r["ok"]}
-        todo = [n for n in todo if n not in done_ok]
-        results = [r for r in results if not r["ok"]]  # on ne garde que les KO à retester
-    if max_nets:
-        todo = todo[:max_nets]
-    print(f"{len(todo)} nets à re-router un par un dans le contexte S1", flush=True)
+        todo = [n for n in routable if n not in done_ok]
+        results = [r for r in results if not r["ok"]]
+    else:
+        todo = routable
+    print(f"{len(todo)} nets à re-router un par un (route_nets, grille {GRID})", flush=True)
 
     for i, net in enumerate(todo):
-        old = st.data["routing"]["nets"].get(net) or {"segments": [], "vias": []}
         t0 = time.perf_counter()
-        st.route_net(net, segments=[], vias=[])          # rip de la route S1
-        reset_rust_routed(st)                          # grille ROUTED resend sans ce net
-        ok = connect_net(st, net, grid_mm=0.05, time_budget_ms=15000, max_attempts=50)
+        # 1) rip du net (Rust)  2) re-route (Rust)  3) recopie dans le state (Python)
+        st_data = json.loads(pcbc_rust.remove_nets(json.dumps({"state": st_data, "nets": [net]})))
+        out = json.loads(pcbc_rust.route_nets(json.dumps({
+            "state": st_data, "nets": [net], "grid": GRID,
+            "time_budget_ms": 20000, "max_expansions": 20000000,
+            "allow_plane_passage": True, "plane_mult": 50.0,
+        })))
+        r = out["results"][net]
+        ok = bool(r["ok"])
+        entry = st_data["routing"]["nets"].setdefault(net, {"segments": [], "vias": []})
+        if ok:
+            entry["segments"] = [{"from": s[0:2], "to": s[2:4], "layer": s[4], "width_mm": s[5]}
+                                 for s in r["segments"]]
+            entry["vias"] = [{"x": v[0], "y": v[1], "from_layer": v[2], "to_layer": v[3]}
+                             for v in r["vias"]]
+        else:
+            # échec : on restaure la route S1 de référence pour ce net
+            s1 = DATA["routes"].get(net, {})
+            entry["segments"] = [{"from": sg["from"], "to": sg["to"], "layer": sg["layer"],
+                                 "width_mm": sg.get("width_mm", 0.2032)}
+                                for sg in s1.get("segments", [])]
+            entry["vias"] = [{"x": v["x"], "y": v["y"], "from_layer": v.get("from_layer", "L1"),
+                              "to_layer": v.get("to_layer", "L4"), "pad_mm": v.get("pad_mm", 0.6)}
+                             for v in s1.get("vias", [])]
         dt = time.perf_counter() - t0
-        if not ok:
-            # echec = bug routeur (S1 prouve le chemin) : on restaure la route S1
-            st.route_net(net, segments=old.get("segments", []), vias=old.get("vias", []),
-                         width_mm=old.get("width_mm"))
-            reset_rust_routed(st)
-        entry = st.data["routing"]["nets"].get(net, {})
-        results.append({"net": net, "ok": bool(ok), "secs": round(dt, 1),
+        results.append({"net": net, "ok": ok, "secs": round(dt, 2),
                         "segs": len(entry.get("segments", [])),
                         "vias": len(entry.get("vias", []))})
-        json.dump(st.data, open(STATE, "w", encoding="utf-8"))
+        json.dump(st_data, open(STATE, "w", encoding="utf-8"))
         json.dump(results, open(RESULTS, "w", encoding="utf-8"), indent=1)
         if (i + 1) % 10 == 0 or not ok:
-            print(f"[{i+1}/{len(todo)}] {net[:44]:44s} {'OK' if ok else 'KO (bug?)'} "
+            print(f"[{i+1}/{len(todo)}] {net[:44]:44s} {'OK' if ok else 'KO'} "
                   f"({dt:.1f}s, {len(entry.get('segments', []))} segs)", flush=True)
 
     n_ok = sum(1 for r in results if r["ok"])
-    print(f"FIN: {n_ok}/{len(results)} nets re-routés par l'A* dans le contexte S1, "
+    print(f"FIN: {n_ok}/{len(results)} nets re-routés par le routeur Rust dans le contexte S1, "
           f"{len(results)-n_ok} échecs (= bugs routeur)", flush=True)
 
 

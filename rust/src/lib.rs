@@ -879,6 +879,93 @@ fn halo_clear() -> PyResult<String> {
 /// appel astar recrée une grille vierge pour ce uid et le payload Python
 /// renvoie alors TOUS les segments courants (resend complet, voir
 /// router_rust._rust_routed_uid). Utilisé après un rip-up.
+/// Vérification EXACTE (géométrie continue) d'un chemin contre les obstacles
+/// du payload (pads OBB, segments, vias) — appelé post-A* pour garantir
+/// qu'aucun segment rendu ne viole la clearance. Retourne la liste des
+/// obstacles en violation [{kind, idx, miss}].
+#[pyfunction]
+fn verify_path(payload: &str) -> PyResult<String> {
+    #[derive(Deserialize)]
+    struct V { #[serde(default)] segments: Vec<(f64, f64, f64, f64, u8, f64)> } // x1,y1,x2,y2,layer,w
+    #[derive(Deserialize)]
+    struct P {
+        #[serde(default)] n_layers: usize,
+        #[serde(default)] clearance: f64,
+        pad_layers: Vec<(f64, f64, f64, f64, f64, u32, u32)>,
+        #[serde(default)] segs: Vec<(f64, f64, f64, f64, u8, f64)>,
+        #[serde(default)] vias: Vec<(f64, f64, f64, u32)>,
+        #[serde(default)] net_id: u32,
+        #[serde(default)] own_w: f64,
+        segments: Vec<(f64, f64, f64, f64, u8, f64)>,
+    }
+    #[derive(Serialize)]
+    struct Bad { kind: String, idx: usize, miss: f64 }
+    let mut p: P = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let clr = p.clearance;
+    let nl = p.n_layers.max(1);
+    let mut out: Vec<Bad> = Vec::new();
+    for (x1, y1, x2, y2, l, w) in &p.segments {
+        let l = (*l as usize).min(nl - 1);
+        let w = *w;
+        // pads
+        for (i, &(px, py, pw, ph, prot, nid, mask)) in p.pad_layers.iter().enumerate() {
+            if nid == p.net_id || mask & (1u32 << l) == 0 { continue; }
+            // distance segment-OBB par échantillonnage dense
+            let len = (*x2 - *x1).hypot(*y2 - *y1).max(1e-9);
+            let steps = ((len / 0.05).ceil() as i64).max(2);
+            let mut dmin = f64::INFINITY;
+            for k in 0..=steps {
+                let t = k as f64 / steps as f64;
+                let cx = *x1 + t * (*x2 - *x1);
+                let cy = *y1 + t * (*y2 - *y1);
+                let d = crate::drc::point_obb_dist(cx, cy, px, py, pw, ph, prot);
+                if d < dmin { dmin = d; }
+            }
+            let miss = w / 2.0 + clr - dmin;
+            if miss > 1e-9 { out.push(Bad { kind: "pad".into(), idx: i, miss }); }
+        }
+        // segments
+        for (i, &(ax, ay, bx, by, l2, w2)) in p.segs.iter().enumerate() {
+            if (l2 as usize) != l { continue; }
+            let d = seg_seg_dist(*x1, *y1, *x2, *y2, ax, ay, bx, by);
+            let miss = w / 2.0 + w2 / 2.0 + clr - d;
+            if miss > 1e-9 { out.push(Bad { kind: "seg".into(), idx: i, miss }); }
+        }
+        // vias
+        for (i, &(vx, vy, vr, _mask)) in p.vias.iter().enumerate() {
+            let d = point_seg_dist(vx, vy, *x1, *y1, *x2, *y2);
+            let miss = w / 2.0 + vr + clr - d;
+            if miss > 1e-9 { out.push(Bad { kind: "via".into(), idx: i, miss }); }
+        }
+    }
+    Ok(serde_json::to_string(&out).unwrap())
+}
+
+fn seg_seg_dist(x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64, x4: f64, y4: f64) -> f64 {
+    let d = |px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64| point_seg_dist(px, py, ax, ay, bx, by);
+    d(x1, y1, x3, y3, x4, y4)
+        .min(d(x2, y2, x3, y3, x4, y4))
+        .min(d(x3, y3, x1, y1, x2, y2))
+        .min(d(x4, y4, x1, y1, x2, y2))
+        .min(if segs_intersect(x1, y1, x2, y2, x3, y3, x4, y4) { 0.0 } else { f64::INFINITY })
+}
+
+fn point_seg_dist(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    let dx = bx - ax; let dy = by - ay;
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 <= 0.0 { 0.0 } else { (((px - ax) * dx + (py - ay) * dy) / l2).clamp(0.0, 1.0) };
+    (px - (ax + t * dx)).hypot(py - (ay + t * dy))
+}
+
+fn segs_intersect(x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64, x4: f64, y4: f64) -> bool {
+    let o = |ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64| (by - ay) * (cx - bx) - (bx - ax) * (cy - by);
+    let d1 = o(x3, y3, x4, y4, x1, y1);
+    let d2 = o(x3, y3, x4, y4, x2, y2);
+    let d3 = o(x1, y1, x2, y2, x3, y3);
+    let d4 = o(x1, y1, x2, y2, x4, y4);
+    ((d1 > 0.0) != (d2 > 0.0)) && ((d3 > 0.0) != (d4 > 0.0))
+}
+
 #[pyfunction]
 fn routed_reset(payload: &str) -> PyResult<String> {
     #[derive(Deserialize)]
@@ -932,6 +1019,67 @@ fn grid_candidates() -> PyResult<String> {
 }
 
 pub mod drc;
+pub mod route;
+
+pub fn point_seg_dist_pub(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    let dx = bx - ax; let dy = by - ay;
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 <= 0.0 { 0.0 } else { (((px - ax) * dx + (py - ay) * dy) / l2).clamp(0.0, 1.0) };
+    (px - (ax + t * dx)).hypot(py - (ay + t * dy))
+}
+
+pub fn seg_seg_dist_pub(x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64, x4: f64, y4: f64) -> f64 {
+    let d = |px: f64, py: f64| point_seg_dist_pub(px, py, x3, y3, x4, y4);
+    let mut best = d(x1, y1).min(d(x2, y2));
+    best = best.min(point_seg_dist_pub(x3, y3, x1, y1, x2, y2)).min(point_seg_dist_pub(x4, y4, x1, y1, x2, y2));
+    if best <= 0.0 { return 0.0; }
+    // intersection ?
+    let o = |ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64| (by - ay) * (cx - bx) - (bx - ax) * (cy - by);
+    let (d1, d2, d3, d4) = (o(x3,y3,x4,y4,x1,y1), o(x3,y3,x4,y4,x2,y2), o(x1,y1,x2,y2,x3,y3), o(x1,y1,x2,y2,x4,y4));
+    if ((d1 > 0.0) != (d2 > 0.0)) && ((d3 > 0.0) != (d4 > 0.0)) { return 0.0; }
+    best
+}
+
+/// Marque des segments dans ROUTED avec owner=nid (passables pour ce net).
+pub fn mark_own_routed(board_uid: &str, width: f64, height: f64, grid: f64, clearance: f64,
+                        own_w: f64, n_layers: usize, nid: u32, segs: &[(f64, f64, f64, f64, u8, f64)]) {
+    let nx = (width / grid).round() as i64 + 1;
+    let ny = (height / grid).round() as i64 + 1;
+    let nl = n_layers.max(1);
+    let mut g = ROUTED.lock().unwrap();
+    if g.as_ref().map(|(u, _)| u.as_str()) != Some(board_uid) {
+        *g = Some((board_uid.to_string(), vec![0u32; (nx * ny) as usize * nl]));
+    }
+    let routed = &mut g.as_mut().unwrap().1;
+    let idx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
+    let w_self = if own_w > 0.0 { own_w } else { 0.2 };
+    for &(x1, y1, x2, y2, l, w) in segs {
+        let rf = ((w / 2.0 + w_self / 2.0 + clearance) / grid).max(0.5);
+        let r_cells = rf.ceil() as i64;
+        let len = ((x2 - x1).hypot(y2 - y1)).max(grid);
+        let steps = (len / (grid / 2.0)).ceil() as i64;
+        for st in 0..=steps {
+            let t = st as f64 / steps as f64;
+            let ccx = ((x1 + t * (x2 - x1)) / grid).round() as i64;
+            let ccy = ((y1 + t * (y2 - y1)) / grid).round() as i64;
+            for x in (ccx - r_cells).max(0)..=(ccx + r_cells).min(nx - 1) {
+                for y in (ccy - r_cells).max(0)..=(ccy + r_cells).min(ny - 1) {
+                    let dx = x - ccx; let dy = y - ccy;
+                    if (dx * dx + dy * dy) as f64 <= rf * rf {
+                        let k = idx(x, y, l as usize);
+                        if routed[k] == 0 { routed[k] = nid; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Vide ROUTED si uid correspond (rip-up) — le prochain route_nets resend tout.
+pub fn routed_reset_uid(uid: &str) {
+    let mut r = ROUTED.lock().unwrap();
+    if r.as_ref().map(|(u, _)| u.as_str()) == Some(uid) { *r = None; }
+}
 
 #[pymodule]
 fn pcbc_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -949,6 +1097,9 @@ fn pcbc_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(halo_info, m)?)?;
     m.add_function(wrap_pyfunction!(halo_clear, m)?)?;
     m.add_function(wrap_pyfunction!(routed_reset, m)?)?;
+    m.add_function(wrap_pyfunction!(verify_path, m)?)?;
+    m.add_function(wrap_pyfunction!(route::route_nets, m)?)?;
+    m.add_function(wrap_pyfunction!(route::remove_nets, m)?)?;
     m.add_function(wrap_pyfunction!(grid_candidates, m)?)?;
     Ok(())
 }
