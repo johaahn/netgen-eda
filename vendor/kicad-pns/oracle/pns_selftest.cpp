@@ -103,5 +103,12 @@ int main() {
         auto cl = topo.AssembleCluster(sg, 0, 0.0, (NET_HANDLE)(intptr_t)1, 600000, 2048, false);
         printf("cluster_n=%zu\n", cl.m_items.size());
     }
+    // --- LongestCoveringSegment ---
+    {
+        SEG a(VECTOR2I(0,0), VECTOR2I(10000000,0));
+        SEG b(VECTOR2I(0,5000000), VECTOR2I(10000000,5000000));
+        SEG l = LongestCoveringSegment(a, b);
+        printf("longest=(%d,%d)->(%d,%d)\n", l.A.x, l.A.y, l.B.x, l.B.y);
+    }
     return 0;
 }

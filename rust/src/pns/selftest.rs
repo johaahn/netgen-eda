@@ -94,6 +94,13 @@ fn selftest_print() {
         let cl = topo.assemble_cluster(1, 0, 1, 600_000, 2048);
         println!("cluster_n={}", cl.items.len());
     }
+    // --- LongestCoveringSegment ---
+    {
+        let a = Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 0 };
+        let b = Seg { a: V2::new(0, 5_000_000), b: V2::new(10_000_000, 5_000_000), width: 0 };
+        let l = super::utils::longest_covering_segment(a, b);
+        println!("longest=({},{})->({},{})", l.a.x, l.a.y, l.b.x, l.b.y);
+    }
 }
 
 fn nearest_point_pub(p: V2, s: Seg) -> V2 {
