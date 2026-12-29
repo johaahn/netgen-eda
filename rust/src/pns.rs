@@ -10,6 +10,7 @@ pub mod line;
 pub mod node;
 pub mod walkaround;
 pub mod direction45;
+pub mod hull;
 pub mod oracle_api;
 
 pub use geom::{Seg, V2};
@@ -119,7 +120,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                 let ps = geom::Seg { a: path.pts[i], b: path.pts[i + 1], width: width_nm };
                 for ob in &obstacles {
                     if geom::seg_seg_collide(ps, *ob, clearance) {
-                        let hull = geom::segment_hull(*ob, clearance, width_nm);
+                        let hull = hull::segment_hull(*ob, clearance, width_nm);
                         if let Some(np) = walkaround::walkaround(&path, &hull, true) {
                             path = np;
                             collided = true;
