@@ -9,6 +9,7 @@ pub mod item;
 pub mod line;
 pub mod node;
 pub mod walkaround;
+pub mod direction45;
 pub mod oracle_api;
 
 pub use geom::{Seg, V2};
@@ -101,8 +102,8 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
         let a = V2::new(mm_to_nm(p0.0), mm_to_nm(p0.1));
         let b = V2::new(mm_to_nm(p.0), mm_to_nm(p.1));
         let direct = geom::Seg { a, b, width: width_nm };
-        // chemin courant en nm entiers
-        let mut path = geom::LineChain::from_pts(vec![a, b]);
+        // chemin initial en nm entiers : trace 45° mitrée (comme buildInitialLine)
+        let mut path = direction45::build_initial_trace(a, b, true, direction45::CornerMode::Mitered45);
         // walkaround simple : tant que collision, détour autour du hull de l'obstacle
         for _ in 0..8 {
             let mut hit: Option<geom::Seg> = None;
