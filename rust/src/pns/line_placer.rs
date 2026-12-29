@@ -87,21 +87,21 @@ impl<'a> LinePlacer<'a> {
                     cand.line = sh.heads[0].orig_head.line.clone();
                 }
             }
-            // splitHeadTail : tronque au but atteint (ou au point le plus proche du
-            // but, à la marge clearance+width/2 près — le walkaround peut dépasser)
-            let tol = (self.clearance + self.width / 2) as i128;
-            let tol_sq = tol * tol;
-            let goal_pos = cand.line.pts.iter().enumerate()
-                .filter(|(_, q)| q.squared_distance(p) <= tol_sq)
-                .map(|(i, _)| i)
-                .next();
-            if let Some(pos) = goal_pos {
+            // splitHeadTail : tronque au point le plus proche du but (le walkaround
+            // peut dépasser sans atteindre exactement le but), puis on raccorde
+            // au but exact par le dernier segment.
+            if cand.line.pts.len() >= 2 {
+                let (pos, _d) = cand.line.pts.iter().enumerate()
+                    .map(|(i, q)| (i, q.squared_distance(p)))
+                    .min_by_key(|(_, d)| *d)
+                    .unwrap();
                 if pos + 1 < cand.line.pts.len() {
                     cand.line.pts.truncate(pos + 1);
                 }
-                // le dernier point doit être exactement le but
                 if let Some(last) = cand.line.pts.last_mut() {
-                    *last = p;
+                    if *last != p {
+                        *last = p;
+                    }
                 }
             }
             if std::env::var("PNS_DEBUG").is_ok() && self.path_blocked(&cand.line) {
