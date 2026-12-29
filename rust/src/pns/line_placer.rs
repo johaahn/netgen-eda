@@ -83,6 +83,12 @@ impl<'a> LinePlacer<'a> {
                     cand.line = sh.heads[0].orig_head.line.clone();
                 }
             }
+            // splitHeadTail : tronque au but atteint (le walkaround peut dépasser)
+            if let Some(pos) = cand.line.pts.iter().position(|q| *q == p) {
+                if pos + 1 < cand.line.pts.len() {
+                    cand.line.pts.truncate(pos + 1);
+                }
+            }
             if !self.path_blocked(&cand.line) {
                 let better = match &best {
                     None => true,
