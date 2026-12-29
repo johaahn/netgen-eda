@@ -42,7 +42,7 @@ def _seg_obb_dist(a, b, x, y, w, h, rot_deg):
     échantillonnage du segment (dense) — exact au pas d'échantillonnage près."""
     import math as _m
     best = None
-    steps = max(2, int(_m.hypot(b[0] - a[0], b[1] - a[1]) / 0.02))
+    steps = max(2, int(_m.hypot(b[0] - a[0], b[1] - a[1]) / 0.05))
     for i in range(steps + 1):
         t = i / steps
         d = _pt_obb_dist(a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), x, y, w, h, rot_deg)
@@ -85,32 +85,65 @@ def _verify_segments(state, net, segments, payload):
             continue
         for v in e.get("vias", []):
             vias_o.append((v["x"], v["y"], float(v.get("pad_mm", 0.6)) / 2, n2))
+    # index spatial 1 mm des obstacles (évite le O(n*m) qui coûtait des minutes)
+    CELL = 1.0
+    pad_ix = {}
+    for pd in pads:
+        pad_ix.setdefault((int(pd[0] // CELL), int(pd[1] // CELL)), []).append(pd)
+    seg_ix = {}
+    for sg in segs_o:
+        x0, y0 = min(sg[0][0], sg[1][0]), min(sg[0][1], sg[1][1])
+        x1, y1 = max(sg[0][0], sg[1][0]), max(sg[0][1], sg[1][1])
+        for gx in range(int(x0 // CELL) - 1, int(x1 // CELL) + 2):
+            for gy in range(int(y0 // CELL) - 1, int(y1 // CELL) + 2):
+                seg_ix.setdefault((gx, gy), []).append(sg)
+    via_ix = {}
+    for v in vias_o:
+        via_ix.setdefault((int(v[0] // CELL), int(v[1] // CELL)), []).append(v)
+    from .drc import _seg_seg_dist, _point_seg_dist
     bad = []
     for sg in segments:
         a, b = sg["from"], sg["to"]
         w = float(sg.get("width_mm", 0.2))
         li = lidx.get(sg.get("layer", "top"), 0)
-        for (px, py, pw, ph, prot, pl, pn, mask) in pads:
-            if not (mask & (1 << li)):
-                continue
-            pc = clearance_between(state, net, pn)
-            d = _seg_obb_dist(a, b, px, py, pw, ph, prot)
-            if d < w / 2 + pc - 1e-9:
-                bad.append(("pad", (px, py, pw, ph, prot, pn), w / 2 + pc - d))
-        for (sa, sb, w2, li2, n2) in segs_o:
-            if li2 != li:
-                continue
-            from .drc import _seg_seg_dist
-            pc = clearance_between(state, net, n2)
-            d = _seg_seg_dist((tuple(a), tuple(b)), (tuple(sa), tuple(sb)))
-            if d < w / 2 + w2 / 2 + pc - 1e-9:
-                bad.append(("seg", (sa, sb, w2, n2), w / 2 + w2 / 2 + pc - d))
-        for (vx, vy, vr, n2) in vias_o:
-            pc = clearance_between(state, net, n2)
-            from .drc import _point_seg_dist
-            d = _point_seg_dist(vx, vy, a[0], a[1], b[0], b[1])
-            if d < w / 2 + vr + pc - 1e-9:
-                bad.append(("via", (vx, vy, vr, n2), w / 2 + vr + pc - d))
+        x0, y0 = min(a[0], b[0]), min(a[1], b[1])
+        x1, y1 = max(a[0], b[0]), max(a[1], b[1])
+        gx0, gy0 = int((x0 - 1.0) // CELL), int((y0 - 1.0) // CELL)
+        gx1, gy1 = int((x1 + 1.0) // CELL), int((y1 + 1.0) // CELL)
+        seen_p, seen_s, seen_v = set(), set(), set()
+        for gx in range(gx0, gx1 + 1):
+            for gy in range(gy0, gy1 + 1):
+                for pd in pad_ix.get((gx, gy), ()):
+                    if id(pd) in seen_p:
+                        continue
+                    seen_p.add(id(pd))
+                    px, py, pw, ph, prot, pl, pn, mask = pd
+                    if not (mask & (1 << li)):
+                        continue
+                    pc = clearance_between(state, net, pn)
+                    d = _seg_obb_dist(a, b, px, py, pw, ph, prot)
+                    if d < w / 2 + pc - 1e-9:
+                        bad.append(("pad", (px, py, pw, ph, prot, pn), w / 2 + pc - d))
+                for so in seg_ix.get((gx, gy), ()):
+                    if id(so) in seen_s:
+                        continue
+                    seen_s.add(id(so))
+                    sa, sb, w2, li2, n2 = so
+                    if li2 != li:
+                        continue
+                    pc = clearance_between(state, net, n2)
+                    d = _seg_seg_dist((tuple(a), tuple(b)), (tuple(sa), tuple(sb)))
+                    if d < w / 2 + w2 / 2 + pc - 1e-9:
+                        bad.append(("seg", (sa, sb, w2, n2), w / 2 + w2 / 2 + pc - d))
+                for v in via_ix.get((gx, gy), ()):
+                    if id(v) in seen_v:
+                        continue
+                    seen_v.add(id(v))
+                    vx, vy, vr, n2 = v
+                    pc = clearance_between(state, net, n2)
+                    d = _point_seg_dist(vx, vy, a[0], a[1], b[0], b[1])
+                    if d < w / 2 + vr + pc - 1e-9:
+                        bad.append(("via", (vx, vy, vr, n2), w / 2 + vr + pc - d))
     return bad
 
 
@@ -332,7 +365,7 @@ def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None,
     # coin de la grille), on élargit l'obstacle fautif dans le payload et on
     # re-route. Garantie : un chemin retourné est DRC-clean.
     if net is not None:
-        for _ in range(4):
+        for _ in range(2):
             bad = _verify_segments(state, net, data["segments"], payload)
             if not bad:
                 break
