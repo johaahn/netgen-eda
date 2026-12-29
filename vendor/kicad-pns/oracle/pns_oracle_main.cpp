@@ -1,0 +1,322 @@
+// Oracle PNS : driver autonome du cœur solveur KiCad (GPL) pour comparaison
+// bit-exact avec le port Rust. Entrée/sortie JSON en entiers nm.
+//   echo '<json>' | ./pns_oracle
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include <router/pns_node.h>
+#include <router/pns_line.h>
+#include <router/pns_segment.h>
+#include <router/pns_via.h>
+#define private public
+#include <router/pns_line_placer.h>
+#undef private
+#include <router/pns_shove.h>
+#include <router/pns_debug_decorator.h>
+#include <router/pns_optimizer.h>
+#include <router/pns_router.h>
+#include <router/pns_solid.h>
+#include <router/pns_joint.h>
+#include <router/pns_dragger.h>
+#include <router/pns_placement_algo.h>
+#include <geometry/shape_poly_set.h>
+#include <geometry/shape_rect.h>
+#include <geometry/shape_segment.h>
+#include <geometry/shape_circle.h>
+#include <geometry/shape_simple.h>
+
+using namespace PNS;
+
+// ---------------- mini JSON ----------------
+struct JV {
+    enum T { N, S, B, A, O, Z } t = Z;
+    double num = 0;
+    std::string str;
+    bool b = false;
+    std::vector<JV> arr;
+    std::map<std::string, JV> obj;
+    const JV& operator[](const std::string& k) const {
+        static JV null;
+        auto it = obj.find(k);
+        return it == obj.end() ? null : it->second;
+    }
+    const JV& operator[](size_t i) const { static const JV null; return i < arr.size() ? arr[i] : null; }
+    double f(const std::string& k, double d = 0) const { return (*this)[k].t == N ? (*this)[k].num : d; }
+};
+struct JP {
+    const char* p;
+    void ws() { while (*p == ' ' || *p == '\n' || *p == '\t' || *p == '\r') p++; }
+    JV parse() {
+        ws();
+        JV v;
+        if (*p == '{') {
+            v.t = JV::O; p++;
+            ws();
+            while (*p && *p != '}') {
+                JV k = parse();
+                ws();
+                if (*p == ':') p++;
+                v.obj[k.str] = parse();
+                ws();
+                if (*p == ',') p++;
+                ws();
+            }
+            if (*p == '}') p++;
+        } else if (*p == '[') {
+            v.t = JV::A; p++;
+            ws();
+            while (*p && *p != ']') {
+                v.arr.push_back(parse());
+                ws();
+                if (*p == ',') p++;
+                ws();
+            }
+            if (*p == ']') p++;
+        } else if (*p == '"') {
+            v.t = JV::S; p++;
+            while (*p && *p != '"') { if (*p == '\\') p++; v.str += *p++; }
+            if (*p == '"') p++;
+        } else if (!strncmp(p, "true", 4)) { v.t = JV::B; v.b = true; p += 4; }
+        else if (!strncmp(p, "false", 5)) { v.t = JV::B; v.b = false; p += 5; }
+        else if (!strncmp(p, "null", 4)) { v.t = JV::Z; p += 4; }
+        else {
+            v.t = JV::N;
+            char* e = nullptr;
+            v.num = strtod(p, &e);
+            p = e;
+        }
+        return v;
+    }
+};
+
+// ---------------- mocks ----------------
+static int g_clearance = 200000; // nm
+
+class SIMPLE_RULE_RESOLVER : public RULE_RESOLVER {
+public:
+    int Clearance(const ITEM* aA, const ITEM* aB, bool) override {
+        if (aA && aB && aA->Net() && aA->Net() == aB->Net())
+            return 0;
+        return g_clearance;
+    }
+    NET_HANDLE DpCoupledNet(NET_HANDLE) override { return nullptr; }
+    int DpNetPolarity(NET_HANDLE) override { return 0; }
+    bool DpNetPair(const ITEM*, NET_HANDLE&, NET_HANDLE&) override { return false; }
+    int NetCode(NET_HANDLE) override { return 0; }
+    wxString NetName(NET_HANDLE) override { return wxString(); }
+    bool IsInNetTie(const ITEM*) override { return false; }
+    bool IsNetTieExclusion(const ITEM*, const VECTOR2I&, const ITEM*) override { return false; }
+    bool IsDrilledHole(const ITEM*) override { return false; }
+    bool IsNonPlatedSlot(const ITEM*) override { return false; }
+    bool IsKeepout(const ITEM*, const ITEM*, bool*) override { return false; }
+    bool QueryConstraint(CONSTRAINT_TYPE, const ITEM*, const ITEM*, int, CONSTRAINT*) override { return false; }
+};
+
+class MOCK_IFACE : public ROUTER_IFACE {
+public:
+    SIMPLE_RULE_RESOLVER m_resolver;
+    DEBUG_DECORATOR m_dbg;
+    void SyncWorld(NODE*) override {}
+    void AddItem(ITEM*) override {}
+    void UpdateItem(ITEM*) override {}
+    void RemoveItem(ITEM*) override {}
+    bool IsAnyLayerVisible(const PNS_LAYER_RANGE&) const override { return true; }
+    bool IsItemVisible(const ITEM*) const override { return true; }
+    bool IsFlashedOnLayer(const ITEM*, int) const override { return true; }
+    bool IsFlashedOnLayer(const ITEM*, const PNS_LAYER_RANGE&) const override { return true; }
+    bool IsPNSCopperLayer(int) const override { return true; }
+    void DisplayPathLine(const SHAPE_LINE_CHAIN&, int) override {}
+    void DisplayRatline(const SHAPE_LINE_CHAIN&, NET_HANDLE) override {}
+    void DisplayItem(const ITEM*, int, bool = false, int = 0) override {}
+    bool ImportSizes(SIZES_SETTINGS&, ITEM*, int, NET_HANDLE, VECTOR2D) override { return false; }
+    long long CalculateRoutedPathLength(const ITEM_SET&, const SOLID*, const SOLID*, const NETCLASS*) override { return 0; }
+    int64_t CalculateRoutedPathDelay(const ITEM_SET&, const SOLID*, const SOLID*, const NETCLASS*) override { return 0; }
+    int64_t CalculateLengthForDelay(int64_t, int, bool, int, int, const NETCLASS*) override { return 0; }
+    int64_t CalculateDelayForShapeLineChain(const SHAPE_LINE_CHAIN&, int, bool, int, int, const NETCLASS*) override { return 0; }
+    bool GetSignalAggregate(NET_HANDLE, NET_HANDLE, long long&, long long&) const override { return false; }
+    void HideItem(ITEM*) override {}
+    void Commit() override {}
+    int StackupHeight(int, int) const override { return 0; }
+    void EraseView() override {}
+    int GetNetCode(NET_HANDLE) const override { return 0; }
+    wxString GetNetName(NET_HANDLE) const override { return wxString(); }
+    void UpdateNet(NET_HANDLE) override {}
+    NET_HANDLE GetOrphanedNetHandle() override { return nullptr; }
+    NODE* GetWorld() const override { return nullptr; }
+    RULE_RESOLVER* GetRuleResolver() override { return &m_resolver; }
+    DEBUG_DECORATOR* GetDebugDecorator() override { return &m_dbg; }
+    PCB_LAYER_ID GetBoardLayerFromPNSLayer(int aLayer) const override { return (PCB_LAYER_ID)aLayer; }
+    int GetPNSLayerFromBoardLayer(PCB_LAYER_ID aLayer) const override { return (int)aLayer; }
+};
+
+// Stub du ROUTER (le solveur est le vrai code KiCad ; seul l'orchestrateur UI
+// est stubbé — il n'intervient pas dans la géométrie produite).
+namespace PNS {
+ROUTER::ROUTER() { m_iface = nullptr; m_settings = new ROUTING_SETTINGS(nullptr, "oracle"); m_world = std::make_unique<NODE>(); }
+ROUTER::~ROUTER() { delete m_settings; }
+void ROUTER::SetInterface(ROUTER_IFACE* aIface) { m_iface = aIface; }
+}
+
+static VECTOR2I jv2(const JV& v) { return VECTOR2I((int)v[0].num, (int)v[1].num); }
+
+int main() {
+    std::stringstream ss;
+    ss << std::cin.rdbuf();
+    std::string input = ss.str();
+    JP jp{input.c_str()};
+    JV in = jp.parse();
+
+    g_clearance = (int)in["clearance_nm"].num;
+    int nLayers = (int)in["board"]["layers"].num;
+    if (nLayers < 1) nLayers = 2;
+
+    MOCK_IFACE iface;
+    ROUTER router;
+    router.SetInterface(&iface);
+
+    std::string out = "{\"jobs\":[";
+    bool firstJob = true;
+    for (const JV& job : in["jobs"].arr) {
+        NET_HANDLE net = (NET_HANDLE)(intptr_t)(job["net"].num + 1);
+        int width = (int)job["width_nm"].num;
+        int viaD = (int)job["via_diam_nm"].num;
+        int viaDrill = (int)job["via_drill_nm"].num;
+        int layer = (int)job["layer"].num;
+        VECTOR2I start = jv2(job["start"]);
+        VECTOR2I goal = jv2(job["goal"]);
+
+        NODE& world = *router.GetWorld();
+        world.SetMaxClearance(100000000);
+        world.SetRuleResolver(&iface.m_resolver);
+
+        world.BeginBulkAdd();
+        std::vector<std::unique_ptr<ITEM>> keep;
+        for (const JV& ob : in["obstacles"].arr) {
+            int onet = (int)ob["net"].num;
+            if (onet == (int)job["net"].num)
+                continue;
+            NET_HANDLE onh = (NET_HANDLE)(intptr_t)(onet + 1);
+            std::string kind = ob["kind"].str;
+            ITEM* it = nullptr;
+            if (kind == "seg") {
+                SEG s(jv2(ob["a"]), jv2(ob["b"]), (int)ob["w"].num);
+                it = new SEGMENT(s, onh);
+                it->SetLayers(PNS_LAYER_RANGE((int)ob["layer"].num));
+            } else if (kind == "via") {
+                int lo = (int)ob["lo"].num, hi = (int)ob["hi"].num;
+                it = new VIA(jv2(ob["at"]), PNS_LAYER_RANGE(lo, hi), (int)ob["diam"].num,
+                             (int)ob["drill"].num, onh);
+            } else if (kind == "pad") {
+                bool pth = ob["pth"].t == JV::B && ob["pth"].b;
+                double rot = ob["rot"].num;
+                int w = (int)ob["w"].num, h = (int)ob["h"].num;
+                SHAPE* sh;
+                if (rot != 0.0) {
+                    // pad rect tourné : SHAPE_SIMPLE avec polygone rect OBB
+                    double r = rot * M_PI / 180.0, c = cos(r), s = sin(r);
+                    VECTOR2I pts[4] = {
+                        jv2(ob["at"]) + VECTOR2I((int)(-w / 2 * c + h / 2 * s), (int)(-w / 2 * s - h / 2 * c)),
+                        jv2(ob["at"]) + VECTOR2I((int)(w / 2 * c + h / 2 * s), (int)(w / 2 * s - h / 2 * c)),
+                        jv2(ob["at"]) + VECTOR2I((int)(w / 2 * c - h / 2 * s), (int)(w / 2 * s + h / 2 * c)),
+                        jv2(ob["at"]) + VECTOR2I((int)(-w / 2 * c - h / 2 * s), (int)(-w / 2 * s + h / 2 * c)),
+                    };
+                    SHAPE_LINE_CHAIN ch;
+                    for (auto& q : pts) ch.Append(q);
+                    ch.SetClosed(true);
+                    sh = new SHAPE_POLY_SET();
+                    ((SHAPE_POLY_SET*)sh)->AddOutline(ch);
+                } else {
+                    BOX2I box(jv2(ob["at"]) - VECTOR2I(w / 2, h / 2), VECTOR2I(w, h));
+                    sh = new SHAPE_RECT(box);
+                }
+                SOLID* sol = new SOLID();
+                sol->SetShape(sh);
+                sol->SetNet(onh);
+                it = sol;
+                int l = (int)ob["layer"].num;
+                if (pth)
+                    it->SetLayers(PNS_LAYER_RANGE(0, nLayers - 1));
+                else
+                    it->SetLayers(PNS_LAYER_RANGE(l));
+
+            } else {
+                continue;
+            }
+            keep.emplace_back(it);
+            world.AddRaw(it);
+        }
+
+        world.FinalizeBulkAdd();
+
+        // pads d'ancrage start/goal (SOLID du net routé)
+        SOLID* startPad = new SOLID();
+        startPad->SetShape(new SHAPE_CIRCLE(start, 500000));
+        startPad->SetNet(net);
+        startPad->SetLayers(PNS_LAYER_RANGE(layer));
+        SOLID* goalPad = new SOLID();
+        goalPad->SetShape(new SHAPE_CIRCLE(goal, 500000));
+        goalPad->SetNet(net);
+        goalPad->SetLayers(PNS_LAYER_RANGE(layer));
+        keep.emplace_back(startPad);
+        keep.emplace_back(goalPad);
+        world.AddRaw(startPad);
+        world.AddRaw(goalPad);
+
+        LINE_PLACER placer(&router);
+        placer.setWorld(&world);  // même monde que le routeur
+        SIZES_SETTINGS sizes;
+        sizes.SetTrackWidth(width);
+        sizes.SetViaDiameter(viaD);
+        sizes.SetViaDrill(viaDrill);
+        placer.UpdateSizes(sizes);
+        placer.SetLayer(layer);
+        bool stOk = placer.Start(start, startPad);
+
+        NODE* cn = placer.CurrentNode(true);
+        LINE& outLine = const_cast<LINE&>(placer.Head());
+        (void)cn;
+        world.KillChildren();
+
+        if (!firstJob) out += ",";
+        firstJob = false;
+        out += "{\"net\":" + std::to_string((int)job["net"].num)
+             + ",\"status\":" + std::to_string(stOk ? 0 : 1)
+             + ",\"segments\":[";
+        bool fs = true;
+        for (int i = 0; i < outLine.SegmentCount(); i++) {
+            const SEG& s = outLine.CLine().CSegment(i);
+            if (!fs) out += ",";
+            fs = false;
+            char buf[160];
+            snprintf(buf, sizeof buf, "[%d,%d,%d,%d,%d,%d]", s.A.x, s.A.y, s.B.x, s.B.y,
+                     (int)outLine.Layers().Start(), outLine.Width());
+            out += buf;
+        }
+        out += "],\"vias\":[";
+        bool fv = true;
+        std::vector<JOINT*> joints;
+        world.QueryJoints(BOX2I(VECTOR2I(-100000000, -100000000), VECTOR2I(200000000, 200000000)), joints);
+        for (JOINT* j : joints) {
+            if (j->Net() != net) continue;
+            VIA* v = j->Via();
+            if (!v) continue;
+            if (!fv) out += ",";
+            fv = false;
+            char buf[120];
+            snprintf(buf, sizeof buf, "[%d,%d,%d,%d]", v->Pos().x, v->Pos().y,
+                     v->Layers().Start(), v->Layers().End());
+            out += buf;
+        }
+        out += "]}";
+    }
+    out += "]}";
+    printf("%s\n", out.c_str());
+    return 0;
+}

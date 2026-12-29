@@ -1,1 +1,2 @@
 vendor/kicad-pns/build/
+*.o

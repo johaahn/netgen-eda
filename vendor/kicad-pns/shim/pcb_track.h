@@ -1,12 +1,23 @@
 #pragma once
-#include <geometry/shape.h>
+#include <board_item.h>
+#include <netinfo.h>
 #include <geometry/seg.h>
-class PCB_TRACK {
+#include <math/vector2d.h>
+class PCB_TRACK : public BOARD_ITEM {
 public:
-    virtual ~PCB_TRACK() {}
-    const SHAPE* Shape(int) const { return nullptr; }
-    int Net() const { return 0; }
     int GetWidth() const { return 0; }
-    PCB_TRACK* Parent() { return nullptr; }
+    bool HasSolderMask() const { return false; }
+    int GetLocalSolderMaskMargin() const { return 0; }
+    NETINFO_ITEM* GetNet() const { return nullptr; }
+    bool IsOnLayer(int) const { return true; }
+    KICAD_T Type() const { return PCB_SEGMENT_T; }
+    VECTOR2I GetStart() const { return {}; }
+    VECTOR2I GetEnd() const { return {}; }
 };
 class PCB_VIA : public PCB_TRACK {};
+class PCB_ARC : public PCB_TRACK {
+public:
+    VECTOR2I GetStart() const { return {}; }
+    VECTOR2I GetMid() const { return {}; }
+    VECTOR2I GetEnd() const { return {}; }
+};

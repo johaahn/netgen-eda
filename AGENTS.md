@@ -116,6 +116,10 @@ Before ALL evolution/feature of code, suivre imperatively :
 2. **Specification of abord** : put to day `SPECIFICATION_BOARD.md` (or `SPECIFICATION.md`)
    in the same livraison that the code, **and** `RFC_LANGUAGE.md` (RFC-0001) as soon as that a
    API of langage change (nouvelle function, option, behavior) ;
+3b. **Jamais de binaires/objets/résultats recompilables dans git** : pas de
+   `build/`, `*.o`, `*.a`, `*.so`, `.err`, dumps, logs de run, sorties de tests
+   recompilables — uniquement via `.gitignore` (ex. `vendor/kicad-pns/.gitignore`).
+   Un push avec un fichier > 100 Mo est rejeté par le pre-receive hook GitHub ;
 3. **Tests unitaires + e2e maintenus** : each feature a of tests unitaires and, when
    it is is a scenario required, a e2e until at livrables re-parsed (`tests/test_e2e.py`) ;
    **Procédure de test numéroté** (pour ne plus se perdre dans les tests) :

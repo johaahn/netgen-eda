@@ -1,6 +1,0 @@
-In file included from include/settings/parameters.h:32,
-                 from router/pns_routing_settings.cpp:23:
-include/settings/json_settings.h:31:10: fatal error: nlohmann/json_fwd.hpp: No such file or directory
-   31 | #include <nlohmann/json_fwd.hpp>
-      |          ^~~~~~~~~~~~~~~~~~~~~~~
-compilation terminated.
