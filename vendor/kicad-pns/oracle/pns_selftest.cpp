@@ -103,6 +103,27 @@ int main() {
         auto cl = topo.AssembleCluster(sg, 0, 0.0, (NET_HANDLE)(intptr_t)1, 600000, 2048, false);
         printf("cluster_n=%zu\n", cl.m_items.size());
     }
+    // --- primitives shove : NearestPoint / Distance / PointInsideTracker / TestSegmentHit / CompareGeometry ---
+    {
+        SEG s(VECTOR2I(0, 0), VECTOR2I(10000000, 0), 200000);
+        VECTOR2I np = s.NearestPoint(VECTOR2I(3000000, 4000000));
+        printf("shv_seg_nearest=%d,%d\n", np.x, np.y);
+        printf("shv_seg_dist=%d\n", s.Distance(VECTOR2I(3000000, 4000000)));
+        SHAPE_LINE_CHAIN c({VECTOR2I(0,0), VECTOR2I(10000000,0), VECTOR2I(10000000,10000000)});
+        VECTOR2I cp = c.NearestPoint(VECTOR2I(12000000, 3000000), true);
+        printf("shv_chain_nearest=%d,%d\n", cp.x, cp.y);
+        SHAPE_LINE_CHAIN::POINT_INSIDE_TRACKER tr(VECTOR2I(5000000, 5000000));
+        SHAPE_LINE_CHAIN poly({VECTOR2I(0,0), VECTOR2I(10000000,0), VECTOR2I(10000000,10000000), VECTOR2I(0,10000000)});
+        tr.AddPolyline(poly);
+        printf("shv_inside=%d\n", tr.IsInside() ? 1 : 0);
+        SHAPE_LINE_CHAIN::POINT_INSIDE_TRACKER tr2(VECTOR2I(15000000, 5000000));
+        tr2.AddPolyline(poly);
+        printf("shv_outside=%d\n", tr2.IsInside() ? 1 : 0);
+        printf("shv_tsh=%d\n", TestSegmentHit(VECTOR2I(5000000, 1), VECTOR2I(0,0), VECTOR2I(10000000,0), 0) ? 1 : 0);
+        SHAPE_LINE_CHAIN g({VECTOR2I(0,0), VECTOR2I(5000000,0), VECTOR2I(10000000,0)});
+        SHAPE_LINE_CHAIN h({VECTOR2I(0,0), VECTOR2I(10000000,0)});
+        printf("shv_cmpgeom=%d\n", g.CompareGeometry(h, false, 0) ? 1 : 0);
+    }
     // --- LongestCoveringSegment ---
     {
         SEG a(VECTOR2I(0,0), VECTOR2I(10000000,0));

@@ -98,6 +98,29 @@ fn selftest_print() {
     {
         let a = Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 0 };
         let b = Seg { a: V2::new(0, 5_000_000), b: V2::new(10_000_000, 5_000_000), width: 0 };
+    // --- primitives shove ---
+    {
+        use super::geom::{seg_nearest_point, seg_distance, chain_nearest_point, PointInsideTracker, test_segment_hit, compare_geometry};
+        let s = Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 200_000 };
+        let np = seg_nearest_point(V2::new(3_000_000, 4_000_000), s);
+        println!("shv_seg_nearest={},{}", np.x, np.y);
+        println!("shv_seg_dist={}", seg_distance(s, V2::new(3_000_000, 4_000_000)));
+        let c = LineChain::from_pts(vec![V2::new(0,0), V2::new(10_000_000,0), V2::new(10_000_000,10_000_000)]);
+        let cp = chain_nearest_point(&c, V2::new(12_000_000, 3_000_000));
+        println!("shv_chain_nearest={},{}", cp.x, cp.y);
+        let poly = LineChain::from_pts(vec![V2::new(0,0), V2::new(10_000_000,0), V2::new(10_000_000,10_000_000), V2::new(0,10_000_000)]);
+        let mut tr = PointInsideTracker::new(V2::new(5_000_000, 5_000_000));
+        tr.add_polyline(&poly);
+        println!("shv_inside={}", if tr.is_inside() { 1 } else { 0 });
+        let mut tr2 = PointInsideTracker::new(V2::new(15_000_000, 5_000_000));
+        tr2.add_polyline(&poly);
+        println!("shv_outside={}", if tr2.is_inside() { 1 } else { 0 });
+        println!("shv_tsh={}", if test_segment_hit(V2::new(5_000_000, 1), V2::new(0,0), V2::new(10_000_000,0), 0) { 1 } else { 0 });
+        let g = LineChain::from_pts(vec![V2::new(0,0), V2::new(5_000_000,0), V2::new(10_000_000,0)]);
+        let h = LineChain::from_pts(vec![V2::new(0,0), V2::new(10_000_000,0)]);
+        println!("shv_cmpgeom={}", if compare_geometry(&g, &h, 0) { 1 } else { 0 });
+    }
+
         let l = super::utils::longest_covering_segment(a, b);
         println!("longest=({},{})->({},{})", l.a.x, l.a.y, l.b.x, l.b.y);
     }
