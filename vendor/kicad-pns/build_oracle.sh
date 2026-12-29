@@ -28,3 +28,7 @@ echo "build/pns_oracle OK"
 # Librairie partagée (ABI C) pour pcbc : engine="kicad"
 $CXX $FLAGS -shared -fPIC build/obj/pns_oracle_main.o build/libpns_oracle.a -o build/libpns_oracle.so
 echo "build/libpns_oracle.so OK"
+# Selftest unitaire oracle (appelle les fonctions vendor directement)
+$CXX $FLAGS -c oracle/pns_selftest.cpp -o build/obj/pns_selftest.o
+$CXX $FLAGS build/obj/pns_selftest.o $(echo $OBJS | tr ' ' '\n' | grep -v pns_oracle_main | tr '\n' ' ') build/libpns_oracle.a -o build/pns_selftest 2>/dev/null || $CXX $FLAGS build/obj/pns_selftest.o build/obj/pns_logger_stub.o $(ls build/obj/*.o | grep -v -e pns_oracle_main -e pns_selftest | tr '\n' ' ') -o build/pns_selftest
+echo "build/pns_selftest OK"

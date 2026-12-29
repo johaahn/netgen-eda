@@ -54,7 +54,7 @@ impl std::ops::Add for V2 {
 }
 
 /// Segment vectoriel, largeur en nm entiers (comme SHAPE_SEGMENT de KiCad).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Seg {
     pub a: V2,
     pub b: V2,
@@ -69,6 +69,14 @@ pub fn seg_seg_intersect_exact(a: Seg, b: Seg) -> Option<(i128, i128, i128, i128
     let den = r.cross(s);
     let qp = b.a - a.a;
     if den == 0 {
+        // segment a dégénéré (point) : intersecte ssi le point est sur b
+        if r.x == 0 && r.y == 0 {
+            return if point_on_seg(a.a, b) { Some((0, 1, 0, 1)) } else { None };
+        }
+        // segment b dégénéré (point) : intersecte ssi le point est sur a
+        if s.x == 0 && s.y == 0 {
+            return if point_on_seg(b.a, a) { Some((0, 1, 0, 1)) } else { None };
+        }
         // parallèles : colinéaires ?
         if qp.cross(r) != 0 {
             return None;
@@ -152,6 +160,506 @@ pub fn point_seg_dist_sq(p: V2, s: Seg) -> i128 {
     dx * dx + dy * dy
 }
 
+/// Obstacle : segment (piste/mur) ou rectangle plein (pad/via), comme les
+/// SHAPE_SEGMENT / SHAPE_RECT de KiCad PNS.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Obstacle {
+    Seg(Seg),
+    Rect { c: V2, hx: i64, hy: i64 }, // centre + demi-tailles
+    Circle { c: V2, r: i64 },        // ancre pad (oracle : SHAPE_CIRCLE r=500000 nm)
+}
+
+pub fn obstacle_bbox(o: &Obstacle, pad: i64) -> (i64, i64, i64, i64) {
+    match o {
+        Obstacle::Seg(s) => (
+            s.a.x.min(s.b.x) - s.width / 2 - pad,
+            s.a.y.min(s.b.y) - s.width / 2 - pad,
+            s.a.x.max(s.b.x) + s.width / 2 + pad,
+            s.a.y.max(s.b.y) + s.width / 2 + pad,
+        ),
+        Obstacle::Rect { c, hx, hy } => (c.x - hx - pad, c.y - hy - pad, c.x + hx + pad, c.y + hy + pad),
+        Obstacle::Circle { c, r } => (c.x - r - pad, c.y - r - pad, c.x + r + pad, c.y + r + pad),
+    }
+}
+
+/// distance au carré segment-cercle.
+pub fn seg_circle_dist_sq(s: Seg, c: V2, r: i64) -> i128 {
+    let d = point_seg_dist_sq(c, s);
+    let rr = r as i128;
+    let dd = isqrt128(d);
+    let diff = dd - rr;
+    if diff <= 0 { 0 } else { diff * diff }
+}
+
+pub fn isqrt128(x: i128) -> i128 {
+    if x <= 0 { return 0; }
+    let mut r = (x as f64).sqrt() as i128;
+    while r * r > x { r -= 1; }
+    while (r + 1) * (r + 1) <= x { r += 1; }
+    r
+}
+
+/// distance au carré segment-rectangle (0 si intersection).
+pub fn seg_rect_dist_sq(s: Seg, c: V2, hx: i64, hy: i64) -> i128 {
+    // clamp du segment sur le rect, distance min point-seg / point-rect
+    let x0 = c.x - hx;
+    let x1 = c.x + hx;
+    let y0 = c.y - hy;
+    let y1 = c.y + hy;
+    let inside = |p: V2| p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
+    if inside(s.a) || inside(s.b) {
+        return 0;
+    }
+    // distance segment [a,b] au contour du rect : min des distances
+    // point-seg entre les extrémités du segment et chaque bord du rect
+    let borders = [
+        Seg { a: V2::new(x0, y0), b: V2::new(x1, y0), width: 0 },
+        Seg { a: V2::new(x1, y0), b: V2::new(x1, y1), width: 0 },
+        Seg { a: V2::new(x1, y1), b: V2::new(x0, y1), width: 0 },
+        Seg { a: V2::new(x0, y1), b: V2::new(x0, y0), width: 0 },
+    ];
+    let mut best = i128::MAX;
+    for bd in borders {
+        best = best
+            .min(point_seg_dist_sq(bd.a, s))
+            .min(point_seg_dist_sq(bd.b, s))
+            .min(point_seg_dist_sq(s.a, bd))
+            .min(point_seg_dist_sq(s.b, bd));
+    }
+    // cas segment traversant le rect sans toucher les bords (seg vertical au milieu)
+    if best > 0 {
+        // test d'intersection seg-rect via les milieux projetés
+        let mid = V2::new((s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2);
+        if inside(mid) {
+            return 0;
+        }
+        // balayage : si le segment coupe deux bords opposés
+        let hits = borders.iter().filter(|bd| seg_seg_intersect_exact(s, **bd).is_some()).count();
+        if hits >= 2 {
+            return 0;
+        }
+    }
+    best
+}
+
+pub fn obstacle_collide(ps: Seg, ob: Obstacle, clearance: i64) -> bool {
+    // ITEM::collideSimple : collide si dist < clearance + lineWidthH + lineWidthI - 1
+    // (SHAPE_SEGMENT ajoute sa propre width/2 ; SEG/RECT::Collide : dist_sq < aClearance^2 strict)
+    match ob {
+        Obstacle::Seg(b) => {
+            let need = clearance + ps.width / 2 + b.width / 2 - 1;
+            if need < 0 {
+                return false;
+            }
+            // vraie distance seg-seg : 0 si intersection propre ou chevauchement
+            // colinéaire, sinon min des 4 distances point-segment
+            let intersects = seg_intersect_strict(ps, b).is_some()
+                || (seg_collinear(ps, b)
+                    && (seg_contains(ps, b.a) || seg_contains(ps, b.b)
+                        || seg_contains(b, ps.a) || seg_contains(b, ps.b)));
+            if intersects {
+                return true;
+            }
+            let d = point_seg_dist_sq(ps.a, b)
+                .min(point_seg_dist_sq(ps.b, b))
+                .min(point_seg_dist_sq(b.a, ps))
+                .min(point_seg_dist_sq(b.b, ps));
+            d < (need as i128) * (need as i128)
+        }
+        Obstacle::Rect { c, hx, hy } => {
+            let need = clearance + ps.width / 2 - 1;
+            if need < 0 {
+                return false;
+            }
+            seg_rect_dist_sq(ps, c, hx, hy) < (need as i128) * (need as i128)
+        }
+        Obstacle::Circle { c, r } => {
+            let need = clearance + ps.width / 2 + r - 1;
+            if need < 0 {
+                return false;
+            }
+            seg_circle_dist_sq(ps, c, r) < (need as i128) * (need as i128)
+        }
+    }
+}
+
+
+// ===========================================================================
+// Traduction stricte (1:1) de kimath : math/util.h rescale, SHAPE_LINE_CHAIN
+// Find/Split/PointInside/PointOnEdge/Simplify2/Intersect/SelfIntersecting.
+// ===========================================================================
+
+/// rescale (math/util.h) : aNumerator*aValue/aDenominator, division entière
+/// tronquée vers zéro (comme C++ sur i128).
+pub fn rescale(num: i64, val: i64, den: i64) -> i64 {
+    // kimath util.cpp rescale(int64): (num*val + den/2)/den, signe géré (arrondi half-away-from-zero)
+    let n = (num as i128) * (val as i128);
+    let d = den as i128;
+    if (n < 0) ^ (d < 0) {
+        ((n - d / 2) / d) as i64
+    } else {
+        ((n + d / 2) / d) as i64
+    }
+}
+
+/// SEG::SquaredDistance exact (ecoord i128).
+pub fn seg_squared_distance(s: Seg, p: V2) -> i128 {
+    point_seg_dist_sq(p, s)
+}
+
+/// SHAPE_LINE_CHAIN_BASE::EdgeContainingPoint (accuracy par défaut 0).
+pub fn edge_containing_point(chain: &LineChain, pt: V2, accuracy: i64) -> i64 {
+    let threshold = accuracy + 1;
+    let threshold_sq = (threshold as i128) * (threshold as i128);
+    let pc = chain.point_count();
+    if pc == 0 {
+        return -1;
+    }
+    if pc == 1 {
+        return if chain.pts[0].squared_distance(pt) <= threshold_sq { 0 } else { -1 };
+    }
+    let sc = chain.segment_count();
+    for i in 0..sc {
+        let s = chain.segment(i);
+        if s.a == pt || s.b == pt {
+            return i as i64;
+        }
+        if seg_squared_distance(s, pt) <= threshold_sq {
+            return i as i64;
+        }
+    }
+    -1
+}
+
+/// SHAPE_LINE_CHAIN_BASE::PointOnEdge(pt, 0) = EdgeContainingPoint >= 0.
+pub fn point_on_edge_strict(chain: &LineChain, pt: V2) -> bool {
+    edge_containing_point(chain, pt, 0) >= 0
+}
+
+/// SHAPE_LINE_CHAIN::PointInside (accuracy 0) — ray casting avec rescale.
+pub fn point_inside_strict(chain: &LineChain, pt: V2) -> bool {
+    let pc = chain.point_count();
+    if !chain.closed || pc < 3 {
+        return false;
+    }
+    let mut inside = false;
+    let mut i = 0;
+    while i < pc {
+        let p1 = chain.pts[i];
+        i += 1;
+        let p2 = chain.pts[if i == pc { 0 } else { i }];
+        let dx = p2.x - p1.x;
+        let dy = p2.y - p1.y;
+        if dy == 0 {
+            continue;
+        }
+        let d = rescale(dx, pt.y - p1.y, dy);
+        if ((p1.y >= pt.y) != (p2.y >= pt.y)) && (pt.x - p1.x < d) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+/// SHAPE_LINE_CHAIN::Find (aThreshold) — EuclideanNorm <= threshold.
+pub fn find_strict(chain: &LineChain, p: V2, threshold: i64) -> i64 {
+    for i in 0..chain.point_count() {
+        if threshold == 0 {
+            if chain.pts[i] == p {
+                return i as i64;
+            }
+        } else if chain.pts[i].squared_distance(p) <= (threshold as i128) * (threshold as i128) {
+            return i as i64;
+        }
+    }
+    -1
+}
+
+/// SHAPE_LINE_CHAIN::Split(aP, aExact=false) — règle min_dist=2 du vendor.
+pub fn split_strict(chain: &mut LineChain, p: V2) -> i64 {
+    let mut ii: i64 = -1;
+    let mut min_dist: i64 = 2;
+    let found_index = find_strict(chain, p, 0);
+    // aExact=false : on ne retourne pas found_index directement
+    for s in 0..chain.segment_count() {
+        let seg = chain.segment(s);
+        let d = seg_dist_point_exact(seg, p);
+        if d < min_dist && seg.a != p && seg.b != p {
+            min_dist = d;
+            if found_index < 0 {
+                ii = s as i64;
+            } else if (s as i64) < found_index {
+                ii = s as i64;
+            }
+        }
+    }
+    if ii < 0 {
+        ii = found_index;
+    }
+    if ii >= 0 {
+        if chain.pts[ii as usize] == p {
+            return ii;
+        }
+        let new_index = ii as usize + 1;
+        chain.pts.insert(new_index, p);
+        return new_index as i64;
+    }
+    -1
+}
+
+/// distance segment-point exacte (ecoord), comme SEG::Distance (tronquée).
+fn seg_dist_point_exact(s: Seg, p: V2) -> i64 {
+    let d2 = point_seg_dist_sq(p, s);
+    // SEG::Distance retourne sqrt tronqué en ecoord ; pour la comparaison
+    // min_dist < 2 on compare en carré : d < 2  <=>  d² < 4 (d entier)
+    ((d2 as f64).sqrt()) as i64
+}
+
+/// SHAPE_LINE_CHAIN::PathLength(aP, aIndex) — traduction 1:1 (longueur le long
+/// de la chaîne jusqu'au point d'index aIndex, ou jusqu'à aP sur ce segment).
+/// VECTOR2I::EuclideanNorm() — KiROUND(hypot(x,y)) avec les cas particuliers 45°/axes (kimath).
+pub fn euclidean_norm(dx: i64, dy: i64) -> i64 {
+    let ax = dx.abs();
+    let ay = dy.abs();
+    if ax == ay {
+        (ax as f64 * std::f64::consts::SQRT_2).round() as i64
+    } else if dx == 0 {
+        ay
+    } else if dy == 0 {
+        ax
+    } else {
+        (std::f64::consts::SQRT_2 * 0.0 + (dx as f64).hypot(dy as f64)).round() as i64
+    }
+}
+
+pub fn path_length(chain: &LineChain, p: V2, a_index: i64) -> i64 {
+    let sc = chain.segment_count();
+    let mut sum: i128 = 0;
+    for i in 0..sc {
+        let seg = chain.segment(i);
+        let index_match = if a_index >= 0 {
+            if a_index == sc as i64 {
+                i == sc - 1
+            } else {
+                i as i64 == a_index
+            }
+        } else {
+            seg_contains(seg, p)
+        };
+        if index_match {
+            let d = (p.x - seg.a.x) as i128 * (p.x - seg.a.x) as i128
+                + (p.y - seg.a.y) as i128 * (p.y - seg.a.y) as i128;
+            sum += euclidean_norm(p.x - seg.a.x, p.y - seg.a.y) as i128;
+            return sum as i64;
+        } else {
+            sum += euclidean_norm(seg.b.x - seg.a.x, seg.b.y - seg.a.y) as i128;
+        }
+    }
+    -1
+}
+
+/// SHAPE_LINE_CHAIN::Simplify2(aRemoveColinear=false) — stage 1 dedup uniquement.
+pub fn simplify2_strict(chain: &mut LineChain, remove_colinear: bool) {
+    let np = chain.point_count();
+    if np < 3 {
+        return;
+    }
+    if np == 3 {
+        if chain.pts[0] == chain.pts[1] || chain.pts[1] == chain.pts[2] {
+            chain.pts.remove(1);
+        }
+        return;
+    }
+    // stage 1 : élimine les sommets dupliqués consécutifs
+    let mut unique: Vec<V2> = Vec::with_capacity(np);
+    let mut i = 0;
+    while i < np {
+        let mut j = i + 1;
+        while j < np && chain.pts[i] == chain.pts[j] {
+            j += 1;
+        }
+        unique.push(chain.pts[i]);
+        i = j;
+    }
+    let mut np2 = unique.len();
+    // stage 2 : colinéaire (seulement si remove_colinear) — traduction 1:1 de
+    // SHAPE_LINE_CHAIN::Simplify2 stage 2 (shape_line_chain.cpp:3175) :
+    // SEG(p0, pts[n+2]).LineDistance(pts[n+1]) <= 1 || .Collinear(SEG(p0, pts[n+1]))
+    if remove_colinear {
+        let mut out: Vec<V2> = Vec::with_capacity(np2);
+        let mut i = 0usize;
+        while i < np2 - 2 {
+            let p0 = unique[i];
+            let mut n = i;
+            while n < np2 - 2
+                && (seg_line_distance(V2::new(p0.x, p0.y), unique[n + 2], unique[n + 1]) <= 1
+                    || seg_collinear_le1(unique[n + 2], p0, unique[n + 1]))
+            {
+                n += 1;
+            }
+            out.push(p0);
+            if n > i {
+                i = n;
+            }
+            if n == np2 - 2 {
+                out.push(unique[np2 - 1]);
+                chain.pts = out;
+                return;
+            }
+            i += 1;
+        }
+        if np2 > 1 {
+            out.push(unique[np2 - 2]);
+        }
+        out.push(unique[np2 - 1]);
+        chain.pts = out;
+        return;
+    }
+    chain.pts = unique;
+}
+
+/// SEG::LineDistance (seg.cpp:756) : rescale(det,det,l) puis isqrt, en i128.
+fn seg_line_distance(a: V2, b: V2, p: V2) -> i64 {
+    let qa = (a.y - b.y) as i128;
+    let qb = (b.x - a.x) as i128;
+    let qc = -qa * a.x as i128 - qb * a.y as i128;
+    let l = qa * qa + qb * qb;
+    let det = qa * p.x as i128 + qb * p.y as i128 + qc;
+    let dist_sq = if l > 0 { rescale128(det, det, l) } else { 0 };
+    isqrt128(dist_sq).abs() as i64
+}
+
+/// SEG::Collinear (seg.h:283) : |det| <= 1 pour les deux extrémités de aSeg
+/// évaluées avec les coefs canoniques de la droite (p0 -> p2).
+fn seg_collinear_le1(p2: V2, p0: V2, p1: V2) -> bool {
+    let qa = (p0.y - p2.y) as i128;
+    let qb = (p2.x - p0.x) as i128;
+    let qc = -qa * p0.x as i128 - qb * p0.y as i128;
+    let d1 = (p0.x as i128 * qa + p0.y as i128 * qb + qc).abs();
+    let d2 = (p1.x as i128 * qa + p1.y as i128 * qb + qc).abs();
+    d1 <= 1 && d2 <= 1
+}
+
+/// rescale (util.cpp:96) en i128 : division arrondie au plus proche (half away from zero).
+fn rescale128(num: i128, val: i128, den: i128) -> i128 {
+    let numerator = num * val;
+    if (numerator < 0) ^ (den < 0) {
+        (numerator - den / 2) / den
+    } else {
+        (numerator + den / 2) / den
+    }
+}
+
+/// SEG::Intersect exact (comme kimath) : point d'intersection ou None.
+pub fn seg_intersect_strict(a: Seg, b: Seg) -> Option<V2> {
+    // SEG::intersects(aSeg, false, false) + Intersect : il faut que le point soit
+    // DANS les deux segments (paramètres t,s dans [0,1]), pas seulement sur les droites.
+    let d1x = (a.b.x - a.a.x) as i128;
+    let d1y = (a.b.y - a.a.y) as i128;
+    let d2x = (b.b.x - b.a.x) as i128;
+    let d2y = (b.b.y - b.a.y) as i128;
+    let denom = d1x * d2y - d1y * d2x;
+    if denom == 0 {
+        return None; // parallèle/colinéaire géré ailleurs
+    }
+    let t_num = (b.a.x - a.a.x) as i128 * d2y - (b.a.y - a.a.y) as i128 * d2x;
+    let s_num = (b.a.x - a.a.x) as i128 * d1y - (b.a.y - a.a.y) as i128 * d1x;
+    let in01 = |num: i128| -> bool {
+        if denom > 0 {
+            num >= 0 && num <= denom
+        } else {
+            num <= 0 && num >= denom
+        }
+    };
+    if !in01(t_num) || !in01(s_num) {
+        return None;
+    }
+    seg_intersect_point(a, b)
+}
+
+/// SEG::Collinear (mêmes droites) — utilisé par Intersect.
+pub fn seg_collinear(a: Seg, b: Seg) -> bool {
+    let cross = (a.b.x - a.a.x) as i128 * (b.b.y - b.a.y) as i128
+        - (a.b.y - a.a.y) as i128 * (b.b.x - b.a.x) as i128;
+    if cross != 0 {
+        return false;
+    }
+    // même droite : (b.A - a.A) colinéaire à a
+    let cross2 = (b.a.x - a.a.x) as i128 * (a.b.y - a.a.y) as i128
+        - (b.a.y - a.a.y) as i128 * (a.b.x - a.a.x) as i128;
+    cross2 == 0
+}
+
+/// SEG::Contains — point sur le segment (bornes incluses).
+pub fn seg_contains(s: Seg, p: V2) -> bool {
+    point_on_seg(p, s)
+}
+
+/// INTERSECTION (SHAPE_LINE_CHAIN::INTERSECTION).
+#[derive(Clone, Copy, Debug)]
+pub struct IntersectionX {
+    pub p: V2,
+    pub index_our: i64,
+    pub index_their: i64,
+    pub is_corner_our: bool,
+    pub is_corner_their: bool,
+}
+
+/// SHAPE_LINE_CHAIN::Intersect(aChain) — traduction 1:1 (sans arcs, sans bbox cache).
+pub fn intersect_strict(chain: &LineChain, other: &LineChain, exclude_colinear: bool) -> Vec<IntersectionX> {
+    let mut out = Vec::new();
+    let our_sc = chain.segment_count();
+    let their_sc = other.segment_count();
+    if our_sc == 0 || their_sc == 0 {
+        return out;
+    }
+    for s1 in 0..our_sc {
+        let a = chain.segment(s1);
+        for s2 in 0..their_sc {
+            let b = other.segment(s2);
+            let mut is = IntersectionX {
+                p: V2::new(0, 0),
+                index_our: s1 as i64,
+                index_their: s2 as i64,
+                is_corner_our: false,
+                is_corner_their: false,
+            };
+            if !exclude_colinear && seg_collinear(a, b) {
+                if seg_contains(a, b.a) {
+                    out.push(IntersectionX { p: b.a, index_our: s1 as i64, index_their: s2 as i64, is_corner_our: false, is_corner_their: true });
+                }
+                if seg_contains(a, b.b) {
+                    out.push(IntersectionX { p: b.b, index_our: s1 as i64, index_their: s2 as i64 + 1, is_corner_our: false, is_corner_their: true });
+                }
+                if seg_contains(b, a.a) {
+                    out.push(IntersectionX { p: a.a, index_our: s1 as i64, index_their: s2 as i64, is_corner_our: true, is_corner_their: false });
+                }
+                if seg_contains(b, a.b) {
+                    out.push(IntersectionX { p: a.b, index_our: s1 as i64 + 1, index_their: s2 as i64, is_corner_our: true, is_corner_their: false });
+                }
+            } else if let Some(p) = seg_intersect_strict(a, b) {
+                is.p = p;
+                if p == a.a {
+                    is.is_corner_our = true;
+                }
+                if p == a.b {
+                    is.is_corner_our = true;
+                    is.index_our += 1;
+                }
+                if p == b.a {
+                    is.is_corner_their = true;
+                }
+                if p == b.b {
+                    is.is_corner_their = true;
+                    is.index_their += 1;
+                }
+                out.push(is);
+            }
+        }
+    }
+    out
+}
+
 /// true si les deux segments (avec leurs demi-largeurs) sont à moins de `clearance`.
 pub fn seg_seg_collide(a: Seg, b: Seg, clearance: i64) -> bool {
     let need = clearance + a.width / 2 + b.width / 2;
@@ -214,6 +722,17 @@ impl LineChain {
     pub fn point(&self, i: usize) -> V2 { self.pts[i % self.pts.len()] }
     pub fn last(&self) -> V2 { *self.pts.last().unwrap() }
     pub fn append(&mut self, p: V2) { self.pts.push(p); }
+    /// SHAPE_LINE_CHAIN::Slice(aStart, aEnd) — aEnd négatif = depuis la fin.
+    pub fn slice(&self, a_start: i64, a_end: i64) -> LineChain {
+        // SHAPE_LINE_CHAIN::Slice — indices inclusifs des deux côtés (shape_line_chain.cpp)
+        let n = self.pts.len() as i64;
+        let s = if a_start < 0 { n + a_start } else { a_start };
+        let e = if a_end < 0 { n + a_end } else { a_end };
+        let s = s.clamp(0, n - 1).max(0) as usize;
+        let e = e.clamp(s as i64, n - 1) as usize;
+        LineChain::from_pts(self.pts[s..=e].to_vec())
+    }
+    pub fn append_chain(&mut self, o: &LineChain) { for p in &o.pts { self.pts.push(*p); } }
     pub fn segment(&self, i: usize) -> Seg {
         let n = self.segment_count();
         let j = if self.closed { (i + 1) % self.pts.len() } else { i + 1 };
@@ -304,29 +823,17 @@ impl LineChain {
         let mut l: i128 = 0;
         for i in 0..self.segment_count() {
             let s = self.segment(i);
-            let dx = (s.b.x - s.a.x) as i128;
-            let dy = (s.b.y - s.a.y) as i128;
-            l += ((dx * dx + dy * dy) as f64).sqrt() as i128;
+            l += euclidean_norm(s.b.x - s.a.x, s.b.y - s.a.y) as i128;
         }
         l as i64
     }
-    /// Simplify2(false) : supprime les points dupliqués/colinéaires
+    /// Simplify2(false) : supprime les points dupliqués/colinéaires.
+    /// Chaîne fermée : le point de fermeture dupliqué est retiré avant (l'anneau reste implicite).
     pub fn simplify2(&mut self) {
-        if self.pts.len() < 3 { return; }
-        let mut out = vec![self.pts[0]];
-        for k in 1..self.pts.len() {
-            let a = *out.last().unwrap();
-            let b = self.pts[k];
-            if a == b { continue; }
-            if out.len() >= 2 {
-                let p0 = out[out.len() - 2];
-                let cross = (a.x - p0.x) as i128 * (b.y - a.y) as i128
-                          - (a.y - p0.y) as i128 * (b.x - a.x) as i128;
-                if cross == 0 { out.pop(); }
-            }
-            out.push(b);
+        if self.closed && self.pts.len() >= 2 && self.pts.last() == self.pts.first() {
+            self.pts.pop();
         }
-        self.pts = out;
+        simplify2_strict(self, true);
     }
 }
 
@@ -378,3 +885,4 @@ pub fn segment_hull(s: Seg, clearance: i64, walk_thickness: i64) -> LineChain {
         V2::new(x0, y1),
     ])
 }
+

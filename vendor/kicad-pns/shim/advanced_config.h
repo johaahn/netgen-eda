@@ -13,6 +13,6 @@ public:
     bool m_TriangulateDelaunayRefine = false;
     double m_TriangulateMinimumArea = 0;
     int m_TriangulateSimplificationLevel = 0;
-    int m_PNSProcessClusterTimeout = 0;
+    int m_PNSProcessClusterTimeout = 3600000; // shim: pas d'abort wallclock (détterminisme bit-exact R17 ; le check du vendor reste, jamais déclenché)
     int m_FollowBranchTimeout = 0;
 };

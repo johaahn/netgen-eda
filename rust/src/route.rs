@@ -572,12 +572,38 @@ pub(crate) fn route_from_state(state: &Value, only: Option<&[String]>, remove: &
             // Moteur PNS Rust (port push-and-shove, entiers nm, bit-exact vs oracle kicad, R17)
             match crate::pns::route_net_pns(&dyn_state, &net) {
                 Ok((segs, vias)) => {
-                    // réinjecte le net routé dans l'état -> obstacle pour le net suivant
+                    // réinjecte le net routé dans l'état -> obstacle pour le net suivant.
+                    // Les segments sont en mm (flottants) dans `segs` : on stocke une copie
+                    // en nm ENTIERS pour que l'accumulation soit bit-exact (évite l'aller-retour f64).
+                    let segs_nm: Vec<Value> = segs.as_array().map(|a| {
+                        a.iter().map(|s| {
+                            let arr = s.as_array().cloned().unwrap_or_default();
+                            json!([
+                                (arr[0].as_f64().unwrap_or(0.0) * 1e6).round() as i64,
+                                (arr[1].as_f64().unwrap_or(0.0) * 1e6).round() as i64,
+                                (arr[2].as_f64().unwrap_or(0.0) * 1e6).round() as i64,
+                                (arr[3].as_f64().unwrap_or(0.0) * 1e6).round() as i64,
+                                arr[4].clone(),
+                                (arr[5].as_f64().unwrap_or(0.0) * 1e6).round() as i64,
+                            ])
+                        }).collect()
+                    }).unwrap_or_default();
+                    let vias_nm: Vec<Value> = vias.as_array().map(|a| {
+                        a.iter().map(|v| {
+                            let arr = v.as_array().cloned().unwrap_or_default();
+                            json!([
+                                (arr[0].as_f64().unwrap_or(0.0) * 1e6).round() as i64,
+                                (arr[1].as_f64().unwrap_or(0.0) * 1e6).round() as i64,
+                                arr[2].clone(),
+                                arr[3].clone(),
+                            ])
+                        }).collect()
+                    }).unwrap_or_default();
                     if let Some(nets) = dyn_state["routing"]["nets"].as_object_mut() {
                         let e = nets.entry(net.clone()).or_insert(json!({}));
                         if let Some(o) = e.as_object_mut() {
-                            o.insert("segments".into(), segs.clone());
-                            o.insert("vias".into(), vias.clone());
+                            o.insert("segments".into(), json!(segs_nm));
+                            o.insert("vias".into(), json!(vias_nm));
                         }
                     }
                     results.insert(net.clone(), json!({

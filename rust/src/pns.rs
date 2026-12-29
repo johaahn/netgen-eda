@@ -7,12 +7,21 @@
 pub mod geom;
 pub mod item;
 pub mod line;
+pub mod line_placer;
+pub mod shove;
+pub mod topology;
 pub mod node;
 pub mod walkaround;
 pub mod direction45;
 pub mod hull;
 pub mod optimizer;
 pub mod oracle_api;
+pub mod mouse_trail_tracer;
+pub mod selftest;
+pub mod utils;
+pub mod via;
+pub mod hole;
+pub mod sizes;
 
 pub use geom::{Seg, V2};
 
@@ -75,9 +84,68 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
     }
     let p0 = pads[0].clone();
 
-    // obstacles des autres nets : pads + segments, avec leur couche
+    // tailles de pad identiques à drc._pad_positions + pns_kicad.build_oracle_payload :
+    // sans shape explicite (ou shape=="circle") -> carré de côté size_mm = max(w_mm,h_mm,1.0)
+    let pad_wh = |p: &Value| -> (f64, f64) {
+        let w_mm = p.get("w_mm").and_then(|v| v.as_f64()).unwrap_or(1.0);
+        let h_mm = p.get("h_mm").and_then(|v| v.as_f64()).unwrap_or(1.0);
+        let shape = p.get("shape").and_then(|v| v.as_str());
+        if let Some(sh) = shape {
+            if sh != "circle" {
+                let w = p.get("w_mm").and_then(|v| v.as_f64())
+                    .unwrap_or(p.get("size_mm").and_then(|v| v.as_f64()).unwrap_or(1.0));
+                let h = p.get("h_mm").and_then(|v| v.as_f64())
+                    .unwrap_or(p.get("w_mm").and_then(|v| v.as_f64())
+                        .unwrap_or(p.get("size_mm").and_then(|v| v.as_f64()).unwrap_or(1.0)));
+                return (w, h);
+            }
+        }
+        let size = p.get("size_mm").and_then(|v| v.as_f64()).unwrap_or(w_mm.max(h_mm));
+        (size, size)
+    };
     let lidx = |ln: &str| -> usize { order.iter().position(|o| o == ln).unwrap_or(0) };
-    let mut obstacles: Vec<(geom::Seg, usize)> = Vec::new();
+
+    // pads du net courant (pour findPadOrVia / smart pads) : (forme, layer)
+    let mut net_pads: Vec<(geom::Obstacle, usize)> = Vec::new();
+    if let Some(pl) = state["placement"].as_object() {
+        for (_ref, e) in pl {
+            let ex = e["x"].as_f64().unwrap_or(0.0);
+            let ey = e["y"].as_f64().unwrap_or(0.0);
+            let rot = e["rot"].as_f64().unwrap_or(0.0);
+            let pl_layer = e["layer"].as_str().unwrap_or("top").to_string();
+            if let Some(fp) = e["footprint"].as_object() {
+                if let Some(ps) = fp["pads"].as_array() {
+                    for p in ps {
+                        if p["net"].as_str() != Some(net) {
+                            continue;
+                        }
+                        let lx = p["x"].as_f64().unwrap_or(0.0);
+                        let ly = p["y"].as_f64().unwrap_or(0.0);
+                        let (dx, dy) = if rot == 0.0 {
+                            (lx, ly)
+                        } else {
+                            let r = rot.to_radians();
+                            (lx * r.cos() - ly * r.sin(), lx * r.sin() + ly * r.cos())
+                        };
+                        let pa = V2::new(mm_to_nm(ex + dx), mm_to_nm(ey + dy));
+                        let _ = pad_wh(p);
+                        net_pads.push((geom::Obstacle::Circle { c: pa, r: 500_000 }, usize::MAX));
+                    }
+                }
+            }
+        }
+    }
+
+    // ids de nets (comme net_id() de l'oracle) : ordre de première apparition
+    let mut net_ids: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
+    let mut net_id = |name: &str, map: &mut std::collections::HashMap<String, u32>| -> u32 {
+        let n = map.len() as u32 + 1;
+        *map.entry(name.to_string()).or_insert(n)
+    };
+    let mut _nid = net_id("__BOARD__", &mut net_ids);
+    // obstacles des autres nets, ORDRE PAYLOAD ORACLE : pads (SOLID), segments/vias
+    // routés (SEGMENT/VIA), murs de bord (SEGMENT) en dernier.
+    let mut obstacles: Vec<node::WorldObstacle> = Vec::new();
     if let Some(pl) = state["placement"].as_object() {
         for (_ref, e) in pl {
             let ex = e["x"].as_f64().unwrap_or(0.0);
@@ -91,6 +159,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                         if pnet == net || pnet.is_empty() {
                             continue;
                         }
+                        let nid = net_id(pnet, &mut net_ids);
                         let lx = p["x"].as_f64().unwrap_or(0.0);
                         let ly = p["y"].as_f64().unwrap_or(0.0);
                         let (dx, dy) = if rot == 0.0 {
@@ -100,26 +169,20 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                             (lx * r.cos() - ly * r.sin(), lx * r.sin() + ly * r.cos())
                         };
                         let pa = V2::new(mm_to_nm(ex + dx), mm_to_nm(ey + dy));
-                        let w = mm_to_nm(p.get("w_mm").and_then(|v| v.as_f64())
-                            .or_else(|| p.get("size_mm").and_then(|v| v.as_f64()))
-                            .unwrap_or(1.0));
-                        obstacles.push((geom::Seg { a: pa, b: pa, width: w }, lidx(&pl_layer)));
+                        let (wf, hf) = pad_wh(p);
+                        let w = mm_to_nm(wf);
+                        let h = mm_to_nm(hf);
+                        let li = lidx(&pl_layer);
+                        obstacles.push(node::WorldObstacle {
+                            ob: geom::Obstacle::Rect { c: pa, hx: w / 2, hy: h / 2 },
+                            kind: 1, // SOLID_T
+                            net: nid,
+                            l0: li,
+                            l1: li,
+                        });
                     }
                 }
             }
-        }
-    }
-    // contour du board : murs sur toutes les couches (comme build_oracle_payload)
-    let bw = mm_to_nm(board["width_mm"].as_f64().unwrap_or(100.0));
-    let bh = mm_to_nm(board["height_mm"].as_f64().unwrap_or(100.0));
-    for li in 0..nl {
-        for (pa, pb) in [
-            (V2::new(0, 0), V2::new(bw, 0)),
-            (V2::new(bw, 0), V2::new(bw, bh)),
-            (V2::new(bw, bh), V2::new(0, bh)),
-            (V2::new(0, bh), V2::new(0, 0)),
-        ] {
-            obstacles.push((geom::Seg { a: pa, b: pb, width: mm_to_nm(0.2) }, li));
         }
     }
     if let Some(nets) = state["routing"]["nets"].as_object() {
@@ -127,54 +190,96 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
             if name == net {
                 continue;
             }
+            let nid = net_id(name, &mut net_ids);
+            if std::env::var("PNS_DEBUG").is_ok() {
+                eprintln!("DBG acc net={} segs={:?}", name, e["segments"]);
+            }
             if let Some(segs) = e["segments"].as_array() {
                 for s in segs {
                     // les résultats pns internes sont des tableaux [x1,y1,x2,y2,layer,width]
                     if s.is_array() {
+                        // résultats pns internes : tableaux [x1,y1,x2,y2,layer,width] en nm ENTIERS
                         let li = lidx(s[4].as_str().unwrap_or("top"));
-                        obstacles.push((geom::Seg {
-                            a: V2::new(mm_to_nm(s[0].as_f64().unwrap_or(0.0)),
-                                       mm_to_nm(s[1].as_f64().unwrap_or(0.0))),
-                            b: V2::new(mm_to_nm(s[2].as_f64().unwrap_or(0.0)),
-                                       mm_to_nm(s[3].as_f64().unwrap_or(0.0))),
-                            width: mm_to_nm(s[5].as_f64().unwrap_or(0.2)),
-                        }, li));
+                        obstacles.push(node::WorldObstacle {
+                            ob: geom::Obstacle::Seg(geom::Seg {
+                                a: V2::new(s[0].as_i64().unwrap_or(0), s[1].as_i64().unwrap_or(0)),
+                                b: V2::new(s[2].as_i64().unwrap_or(0), s[3].as_i64().unwrap_or(0)),
+                                width: s[5].as_i64().unwrap_or(200_000),
+                            }),
+                            kind: 8, // SEGMENT_T
+                            net: nid,
+                            l0: li,
+                            l1: li,
+                        });
                     } else {
                         let li = lidx(s["layer"].as_str().unwrap_or("top"));
-                        obstacles.push((geom::Seg {
-                            a: V2::new(mm_to_nm(s["from"][0].as_f64().unwrap_or(0.0)),
-                                       mm_to_nm(s["from"][1].as_f64().unwrap_or(0.0))),
-                            b: V2::new(mm_to_nm(s["to"][0].as_f64().unwrap_or(0.0)),
-                                       mm_to_nm(s["to"][1].as_f64().unwrap_or(0.0))),
-                            width: mm_to_nm(s["width_mm"].as_f64().unwrap_or(0.2)),
-                        }, li));
+                        obstacles.push(node::WorldObstacle {
+                            ob: geom::Obstacle::Seg(geom::Seg {
+                                a: V2::new(mm_to_nm(s["from"][0].as_f64().unwrap_or(0.0)),
+                                           mm_to_nm(s["from"][1].as_f64().unwrap_or(0.0))),
+                                b: V2::new(mm_to_nm(s["to"][0].as_f64().unwrap_or(0.0)),
+                                           mm_to_nm(s["to"][1].as_f64().unwrap_or(0.0))),
+                                width: mm_to_nm(s["width_mm"].as_f64().unwrap_or(0.2)),
+                            }),
+                            kind: 8,
+                            net: nid,
+                            l0: li,
+                            l1: li,
+                        });
                     }
                 }
             }
-            // vias des autres nets = obstacles (pad pleine couche)
+            // vias des autres nets = VIA pleine couche (SHAPE_CIRCLE diam/2, comme l'oracle)
             if let Some(vias) = e["vias"].as_array() {
                 for v in vias {
                     let (x, y, pad) = if v.is_array() {
-                        (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0),
-                         v.get(4).and_then(|p| p.as_f64()).unwrap_or(0.6))
+                        // vias pns internes : [x,y,layer_from,layer_to] en nm, pad en nm (v[4]) ou mm
+                        (v[0].as_i64().unwrap_or(0) as f64 / 1e6, v[1].as_i64().unwrap_or(0) as f64 / 1e6,
+                         v.get(4).and_then(|q| q.as_i64()).map(|q| q as f64 / 1e6)
+                            .unwrap_or(0.6))
                     } else {
                         (v["x"].as_f64().unwrap_or(0.0), v["y"].as_f64().unwrap_or(0.0),
                          v["pad_mm"].as_f64().unwrap_or(0.6))
                     };
                     let p = V2::new(mm_to_nm(x), mm_to_nm(y));
                     let w = mm_to_nm(pad);
-                    for li in 0..nl {
-                        obstacles.push((geom::Seg { a: p, b: p, width: w }, li));
-                    }
+                    obstacles.push(node::WorldObstacle {
+                        ob: geom::Obstacle::Circle { c: p, r: w / 2 },
+                        kind: 32, // VIA_T
+                        net: nid,
+                        l0: 0,
+                        l1: nl - 1,
+                    });
                 }
             }
         }
     }
+    // contour du board : murs sur toutes les couches (comme build_oracle_payload), en dernier
+    let bw = mm_to_nm(board["width_mm"].as_f64().unwrap_or(100.0));
+    let bh = mm_to_nm(board["height_mm"].as_f64().unwrap_or(100.0));
+    let board_net = net_ids.get("__BOARD__").copied().unwrap_or(0);
+    for li in 0..nl {
+        for (pa, pb) in [
+            (V2::new(0, 0), V2::new(bw, 0)),
+            (V2::new(bw, 0), V2::new(bw, bh)),
+            (V2::new(bw, bh), V2::new(0, bh)),
+            (V2::new(0, bh), V2::new(0, 0)),
+        ] {
+            obstacles.push(node::WorldObstacle {
+                ob: geom::Obstacle::Seg(geom::Seg { a: pa, b: pb, width: mm_to_nm(0.2) }),
+                kind: 8,
+                net: board_net,
+                l0: li,
+                l1: li,
+            });
+        }
+    }
+    let cur_net_id = net_ids.get(net).copied().unwrap_or(0);
 
     let path_blocked = |path: &geom::LineChain, layer: usize| -> bool {
         (0..path.segment_count()).any(|i| {
             let ps = geom::Seg { a: path.pts[i], b: path.pts[i + 1], width: width_nm };
-            obstacles.iter().any(|(ob, ol)| *ol == layer && geom::seg_seg_collide(ps, *ob, clearance))
+            obstacles.iter().any(|wo| wo.layer_contains(layer as i32) && geom::obstacle_collide(ps, wo.ob, clearance))
         })
     };
     let walk_layer = |a: V2, b: V2, layer: usize| -> geom::LineChain {
@@ -183,12 +288,21 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
             let mut collided = false;
             for i in 0..path.segment_count() {
                 let ps = geom::Seg { a: path.pts[i], b: path.pts[i + 1], width: width_nm };
-                for (ob, ol) in &obstacles {
-                    if *ol != layer {
+                for wo in &obstacles {
+                    if !wo.layer_contains(layer as i32) {
                         continue;
                     }
-                    if geom::seg_seg_collide(ps, *ob, clearance) {
-                        let hull = hull::segment_hull(*ob, clearance, width_nm);
+                    let ob = wo.ob;
+                    if geom::obstacle_collide(ps, ob, clearance) {
+                        let hull = match ob {
+                            geom::Obstacle::Seg(s) => hull::segment_hull(s, clearance, width_nm),
+                            geom::Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
+                                V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy),
+                                clearance + (width_nm + 1) / 2, 0), // BuildHullForPrimitiveShape SH_RECT
+                            geom::Obstacle::Circle { c, r } => hull::octagonal_hull(
+                                V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r),
+                                clearance + (width_nm + 1) / 2, 0),
+                        };
                         if let Some(np) = walkaround::walkaround(&path, &hull, true) {
                             path = np;
                             collided = true;
@@ -202,7 +316,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                 break;
             }
         }
-        let obs_l: Vec<geom::Seg> = obstacles.iter().filter(|(_, ol)| *ol == layer).map(|(s, _)| *s).collect();
+        let obs_l: Vec<geom::Obstacle> = obstacles.iter().filter(|wo| wo.layer_contains(layer as i32) && wo.net != cur_net_id).map(|wo| wo.ob).collect();
         optimizer::merge_full(&mut path, width_nm, &obs_l, clearance);
         path
     };
@@ -212,7 +326,21 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
     for p in &pads[1..] {
         let a = V2::new(mm_to_nm(p0.0), mm_to_nm(p0.1));
         let b = V2::new(mm_to_nm(p.0), mm_to_nm(p.1));
-        let mut path = walk_layer(a, b, 0);
+        // Routage via le LINE_PLACER porté (structure KiCad) ; repli walk_layer si échec
+        let mut path = {
+            let mut node = node::Node::new(clearance);
+            for wo in &obstacles {
+                node.add_world_obstacle(wo.ob, wo.kind, wo.net, wo.l0, wo.l1);
+            }
+            for (ob, ol) in &net_pads {
+                node.add_pad(*ob, *ol, cur_net_id);
+            }
+            let mut lp = line_placer::LinePlacer::new(&mut node, a, b, width_nm, 0, cur_net_id);
+            // comme LINE_PLACER::Move : on prend Trace() (tail+head) même si route() != aP
+            let _ok = lp.route(b);
+            let tr = lp.trace();
+            if tr.segment_count() > 0 { tr } else { walk_layer(a, b, 0) }
+        };
         let mut used_layer = 0usize;
         if path_blocked(&path, 0) && nl > 1 {
             // saut de couche : via au départ, route sur la couche libre, via au retour
@@ -229,6 +357,9 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
         }
         let seg_layer = &order[used_layer];
         for i in 0..path.segment_count() {
+            if path.pts[i] == path.pts[i + 1] {
+                continue;
+            }
             segments.push(json!([
                 nm_to_mm(path.pts[i].x), nm_to_mm(path.pts[i].y),
                 nm_to_mm(path.pts[i + 1].x), nm_to_mm(path.pts[i + 1].y),

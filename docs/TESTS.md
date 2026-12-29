@@ -408,6 +408,14 @@ courtyard, net-chain tuning, connection_width) marqués xfail avec la feature
 nommée.
 
 
+### C3. STM32 + anneau de LEDs (P3, hors CI) — `tests/test_stm32_ring_square.py`
+STM32 QFP48 + 16 LEDs chaînées en anneau (et variante carrée), 20 nets signaux,
+routés net par net via `route(engine=...)` sur **pns** et **kicad**, avec
+profiling (ms/net + total). Lancé uniquement avec `RUN_P3=1` (long, hors CI).
+Résultat (2026-12-29) : 20/20 nets routés sur les 4 combinaisons ; kicad 0
+erreur clearance (42–60 ms), pns plus rapide (29–37 ms) mais 5–11 erreurs
+de clearance sur le fan-out fine-pitch du QFP (limitation connue).
+
 ## C. Tests de scénarios (e2e, mêmes fonctions `route`/`unroute`/`drc_check`)
 | Scénario | Fichier | Objectif |
 |---|---|---|

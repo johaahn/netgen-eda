@@ -56,14 +56,16 @@ pub fn angle_between(a: Seg, b: Seg) -> Angle {
     }
 }
 
+/// COST_ESTIMATOR::CornerCost(aA, aB) — traduction 1:1 via DIRECTION_45::Angle strict.
 pub fn corner_cost(a: Seg, b: Seg) -> i64 {
-    match angle_between(a, b) {
-        Angle::Obtuse => 10,
-        Angle::Straight => 5,
-        Angle::Acute => 50,
-        Angle::Right => 30,
-        Angle::HalfFull => 60,
-        Angle::Other => 100,
+    use super::direction45::{angle_seg, AngleType};
+    match angle_seg(a, b) {
+        AngleType::AngObtuse => 10,
+        AngleType::AngStraight => 5,
+        AngleType::AngAcute => 50,
+        AngleType::AngRight => 30,
+        AngleType::AngHalfFull => 60,
+        _ => 100,
     }
 }
 
@@ -76,16 +78,17 @@ pub fn corner_cost_line(line: &LineChain) -> i64 {
 }
 
 /// obstacles pour le check de collision du bypass (segments autres nets)
-pub type Obstacles = Vec<Seg>;
+pub type Obstacles = Vec<super::geom::Obstacle>;
 
 fn collides(path: &LineChain, width: i64, obstacles: &Obstacles, clearance: i64) -> bool {
-    // distance segment-segment < clearance + demi-largeurs - epsilon (contact OK)
-    const EPS: i64 = 2000; // 2 µm : marge d'arrondi, comme le clearance epsilon de KiCad
+    // OPTIMIZER::checkColliding -> CheckColliding -> collideSimple (clearance + w/2 - 1, strict)
     for i in 0..path.segment_count() {
         let s = Seg { a: path.pts[i], b: path.pts[i + 1], width };
         for ob in obstacles {
-            let need = (clearance + s.width / 2 + ob.width / 2 - EPS).max(1);
-            if super::geom::seg_seg_dist(s, *ob) < need as f64 {
+            if super::geom::obstacle_collide(s, *ob, clearance) {
+                if std::env::var("OPT_DBG").is_ok() {
+                    eprintln!("OPT collide seg=({},{})->({},{}) ob={:?}", s.a.x, s.a.y, s.b.x, s.b.y, ob);
+                }
                 return true;
             }
         }
@@ -122,19 +125,19 @@ pub fn merge_step(path: &mut LineChain, step: usize, width: i64, obstacles: &Obs
         let mut p1: Option<LineChain> = None;
         for i in 0..2 {
             let bypass = build_initial_trace(s1.a, s2.b, i == 1, CornerMode::Mitered45);
+            // vendor: checkColliding(aLine, bypass) — collision du BYPASS seul
+            if collides(&bypass, width, obstacles, clearance) {
+                continue;
+            }
             let mut cand = path.clone();
             replace_range(&mut cand, n, n + step, &bypass);
             cand.simplify2();
-            if !collides(&cand, width, obstacles, clearance) {
-                let c = corner_cost_line(&cand);
-                if i == 0 { c0 = c; p0 = Some(cand); } else { c1 = c; p1 = Some(cand); }
-            }
+            let c = corner_cost_line(&cand);
+            if i == 0 { c0 = c; p0 = Some(cand); } else { c1 = c; p1 = Some(cand); }
         }
         if std::env::var("OPT_DBG").is_ok() {
-            eprintln!("step n={} n_segs={} cost_orig={} c0={} c1={} coll0={} coll1={}",
-                n, n_segs, cost_orig, c0, c1,
-                collides(&build_initial_trace(s1.a, s2.b, false, CornerMode::Mitered45), width, obstacles, clearance),
-                collides(&build_initial_trace(s1.a, s2.b, true, CornerMode::Mitered45), width, obstacles, clearance));
+            eprintln!("OPT n={} step={} cost_orig={} c0={} c1={} s1=({},{})->({},{}) s2b=({},{})",
+                n, step, cost_orig, c0, c1, s1.a.x, s1.a.y, s1.b.x, s1.b.y, s2.b.x, s2.b.y);
         }
         let chosen = if c0 < cost_orig && c0 < c1 {
             p0
@@ -200,7 +203,7 @@ mod opt_tests {
             b: V2::new(20_000_000, 18_000_000),
             width: 200_000,
         };
-        let obstacles = vec![wall];
+        let obstacles = vec![crate::pns::geom::Obstacle::Seg(wall)];
         let before = path.clone();
         merge_full(&mut path, 200_000, &obstacles, 200_000);
         println!("before: {:?}", before.pts);
@@ -226,4 +229,371 @@ mod dbg2 {
             println!("seg {} collide={}", i, seg_seg_collide(s, wall, 200_000));
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Port fidèle de pns_optimizer.cpp : mergeObtuse, mergeColinear, Optimize.
+// ---------------------------------------------------------------------------
+
+/// DIRECTION_45::IsObtuse entre deux segments — version stricte (direction45).
+pub fn is_obtuse(a: Seg, b: Seg) -> bool {
+    super::direction45::is_obtuse(super::direction45::dir_of_seg(a), super::direction45::dir_of_seg(b))
+}
+
+/// intersection des droites portant s1 et s2 (comme SEG::IntersectLines).
+pub fn intersect_lines(s1: Seg, s2: Seg) -> Option<V2> {
+    super::geom::seg_intersect_point(s1, s2)
+}
+
+/// OPTIMIZER::mergeObtuse (pns_optimizer.cpp)
+pub fn merge_obtuse(path: &mut LineChain, width: i64, obstacles: &Obstacles, clearance: i64) -> bool {
+    let segs_pre = path.segment_count();
+    let mut step = path.point_count() as i64 - 3;
+    if step < 0 {
+        return false;
+    }
+    let mut current = path.clone();
+    loop {
+        let n_segs = current.segment_count() as i64;
+        let max_step = n_segs - 2;
+        if step > max_step {
+            step = max_step;
+        }
+        if step < 2 {
+            *path = current;
+            return path.segment_count() < segs_pre;
+        }
+        let mut found = false;
+        let mut n = 0i64;
+        while n < n_segs - step {
+            let s1 = current.segment(n as usize);
+            let s2 = current.segment((n + step) as usize);
+            if is_obtuse(s1, s2) {
+                if let Some(ip) = intersect_lines(s1, s2) {
+                    let s1opt = Seg { a: s1.a, b: ip, width: s1.width };
+                    let s2opt = Seg { a: ip, b: s2.b, width: s2.width };
+                    if is_obtuse(s1opt, s2opt) {
+                        let mut opt = LineChain::from_pts(vec![s1opt.a, s1opt.b, s2opt.b]);
+                        let opt_segs: Vec<Seg> = (0..opt.segment_count())
+                            .map(|i| Seg { width, ..opt.segment(i) })
+                            .collect();
+                        let collides = opt_segs.iter().any(|ps| {
+                            obstacles.iter().any(|ob| super::geom::obstacle_collide(*ps, *ob, clearance - 2000))
+                        });
+                        if !collides {
+                            // Replace(s1.Index()+1, s2.Index(), ip)
+                            let mut pts = current.pts.clone();
+                            pts.truncate((n + 1) as usize);
+                            pts.push(ip);
+                            pts.extend_from_slice(&current.pts[((n + step) as usize + 1)..]);
+                            current.pts = pts;
+                            current.simplify2();
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            n += 1;
+        }
+        if !found {
+            if step <= 2 {
+                *path = current;
+                return path.segment_count() < segs_pre;
+            }
+            step -= 1;
+        }
+    }
+}
+
+/// OPTIMIZER::mergeColinear (pns_optimizer.cpp)
+pub fn merge_colinear(path: &mut LineChain) -> bool {
+    let n_segs = path.segment_count();
+    let mut i = 0;
+    while i + 1 < path.segment_count() {
+        let s1 = path.segment(i);
+        let s2 = path.segment(i + 1);
+        let len1 = (s1.b.x - s1.a.x) as i128 * (s1.b.x - s1.a.x) as i128
+            + (s1.b.y - s1.a.y) as i128 * (s1.b.y - s1.a.y) as i128;
+        let len2 = (s2.b.x - s2.a.x) as i128 * (s2.b.x - s2.a.x) as i128
+            + (s2.b.y - s2.a.y) as i128 * (s2.b.y - s2.a.y) as i128;
+        if len1 == 0 || len2 == 0 {
+            i += 1;
+            continue;
+        }
+        // colinéaire : cross == 0 et dot > 0
+        let cross = (s1.b.x - s1.a.x) as i128 * (s2.b.y - s2.a.y) as i128
+            - (s1.b.y - s1.a.y) as i128 * (s2.b.x - s2.a.x) as i128;
+        let dot = (s1.b.x - s1.a.x) as i128 * (s2.b.x - s2.a.x) as i128
+            + (s1.b.y - s1.a.y) as i128 * (s2.b.y - s2.a.y) as i128;
+        if cross == 0 && dot > 0 {
+            path.pts.remove(i + 1);
+        } else {
+            i += 1;
+        }
+    }
+    path.segment_count() < n_segs
+}
+
+pub const MERGE_SEGMENTS: u32 = 0x01;
+pub const SMART_PADS: u32 = 0x02;
+pub const MERGE_OBTUSE: u32 = 0x04;
+pub const FANOUT_CLEANUP: u32 = 0x08;
+pub const MERGE_COLINEAR: u32 = 0x80;
+
+/// Contexte pour les passes nécessitant le monde (SMART_PADS / FANOUT_CLEANUP).
+pub struct OptCtx<'a> {
+    pub node: &'a super::node::Node,
+    pub layer: i32,
+    pub net: u32,
+}
+
+/// OPTIMIZER::Optimize (dispatch fidèle pns_optimizer.cpp:684).
+pub fn optimize(path: &mut LineChain, width: i64, obstacles: &Obstacles, clearance: i64, effort: u32) -> bool {
+    optimize_ctx(path, width, obstacles, clearance, effort, None)
+}
+
+pub fn optimize_ctx(path: &mut LineChain, width: i64, obstacles: &Obstacles, clearance: i64, effort: u32, ctx: Option<OptCtx>) -> bool {
+    let mut changed = false;
+    if effort & MERGE_SEGMENTS != 0 {
+        changed |= merge_full(path, width, obstacles, clearance);
+    }
+    if effort & MERGE_OBTUSE != 0 {
+        changed |= merge_obtuse(path, width, obstacles, clearance);
+    }
+    if effort & MERGE_COLINEAR != 0 {
+        changed |= merge_colinear(path);
+    }
+    if let Some(c) = ctx {
+        if effort & SMART_PADS != 0 {
+            changed |= run_smart_pads(path, width, c.node, c.layer, c.net, obstacles, clearance);
+        }
+    }
+    changed
+}
+
+// ===========================================================================
+// Traduction stricte de OPTIMIZER::runSmartPads / smartPadsSingle /
+// computeBreakouts / rectBreakouts (pns_optimizer.cpp).
+// ===========================================================================
+
+use super::direction45::{angle, angle_seg, dir_of_seg, AngleType};
+use super::geom::{point_seg_dist_sq, seg_circle_dist_sq, seg_rect_dist_sq, Obstacle};
+use super::node::{CollisionSearchOptions, Node};
+
+/// Valeurs numériques de DIRECTION_45::AngleType (direction45.h).
+fn angle_val(a: AngleType) -> u32 {
+    match a {
+        AngleType::AngObtuse => 0x01,
+        AngleType::AngRight => 0x02,
+        AngleType::AngAcute => 0x04,
+        AngleType::AngStraight => 0x08,
+        AngleType::AngHalfFull => 0x10,
+        AngleType::AngUndefined => 0x20,
+    }
+}
+
+fn count_corners(line: &LineChain, forbidden_mask: u32) -> i64 {
+    let mut cc = 0i64;
+    for i in 0..line.segment_count().saturating_sub(1) {
+        if angle_val(angle_seg(line.segment(i), line.segment(i + 1))) & forbidden_mask != 0 {
+            cc += 1;
+        }
+    }
+    cc
+}
+
+fn chain2(a: V2, b: V2) -> LineChain {
+    LineChain::from_pts(vec![a, b])
+}
+
+fn chain3(a: V2, b: V2, c: V2) -> LineChain {
+    LineChain::from_pts(vec![a, b, c])
+}
+
+/// OPTIMIZER::rectBreakouts — traduction 1:1 (c = centre, sx/sy = pleine taille).
+fn rect_breakouts(width: i64, c: V2, sx: i64, sy: i64, permit_diagonal: bool) -> Vec<LineChain> {
+    let mut breakouts: Vec<LineChain> = Vec::with_capacity(12);
+    let mut d_offset = V2::new(0, 0);
+    if sx > sy {
+        d_offset.x = (sx - sy) / 2;
+    } else if sx < sy {
+        d_offset.y = (sy - sx) / 2;
+    }
+    let d_vert = V2::new(0, sy / 2 + width);
+    let d_horiz = V2::new(sx / 2 + width, 0);
+    breakouts.push(chain2(c, V2::new(c.x + d_horiz.x, c.y + d_horiz.y)));
+    breakouts.push(chain2(c, V2::new(c.x - d_horiz.x, c.y - d_horiz.y)));
+    breakouts.push(chain2(c, V2::new(c.x + d_vert.x, c.y + d_vert.y)));
+    breakouts.push(chain2(c, V2::new(c.x - d_vert.x, c.y - d_vert.y)));
+    if permit_diagonal {
+        let l = width + sx.min(sy) / 2;
+        if sx >= sy {
+            breakouts.push(chain3(c, V2::new(c.x + d_offset.x, c.y + d_offset.y), V2::new(c.x + d_offset.x + l, c.y + d_offset.y + l)));
+            breakouts.push(chain3(c, V2::new(c.x + d_offset.x, c.y + d_offset.y), V2::new(c.x + d_offset.x + l, c.y + d_offset.y - l)));
+            breakouts.push(chain3(c, V2::new(c.x - d_offset.x, c.y - d_offset.y), V2::new(c.x - d_offset.x - l, c.y - d_offset.y + l)));
+            breakouts.push(chain3(c, V2::new(c.x - d_offset.x, c.y - d_offset.y), V2::new(c.x - d_offset.x - l, c.y - d_offset.y - l)));
+        } else {
+            breakouts.push(chain3(c, V2::new(c.x + d_offset.x, c.y + d_offset.y), V2::new(c.x + d_offset.x + l, c.y + d_offset.y + l)));
+            breakouts.push(chain3(c, V2::new(c.x - d_offset.x, c.y - d_offset.y), V2::new(c.x - d_offset.x + l, c.y - d_offset.y - l)));
+            breakouts.push(chain3(c, V2::new(c.x + d_offset.x, c.y + d_offset.y), V2::new(c.x + d_offset.x - l, c.y + d_offset.y + l)));
+            breakouts.push(chain3(c, V2::new(c.x - d_offset.x, c.y - d_offset.y), V2::new(c.x - d_offset.x - l, c.y - d_offset.y - l)));
+        }
+    }
+    breakouts
+}
+
+/// OPTIMIZER::computeBreakouts — dispatch (formes supportées : Rect, Seg approximé).
+/// OPTIMIZER::circleBreakouts — traduction 1:1 (8 directions, v0 = (r*sqrt2, 0) tourné de -angle).
+fn circle_breakouts(width: i64, c: V2, r: i64, _permit_diagonal: bool) -> Vec<LineChain> {
+    let mut breakouts = Vec::with_capacity(8);
+    let v0x = kiround(r as f64 * std::f64::consts::SQRT_2);
+    for k in 0..8 {
+        let angle = -(k as f64) * 45.0_f64.to_radians();
+        let (ca, sa) = (angle.cos(), angle.sin());
+        let vx = kiround(v0x as f64 * ca);
+        let vy = kiround(v0x as f64 * sa);
+        breakouts.push(chain2(c, V2::new(c.x + vx, c.y + vy)));
+    }
+    let _ = width;
+    breakouts
+}
+
+fn kiround(x: f64) -> i64 {
+    (if x >= 0.0 { x + 0.5 } else { x - 0.5 }).floor() as i64
+}
+
+fn compute_breakouts(width: i64, ob: &Obstacle, permit_diagonal: bool) -> Vec<LineChain> {
+    match ob {
+        Obstacle::Circle { c, r } => circle_breakouts(width, *c, *r, permit_diagonal),
+        Obstacle::Rect { c, hx, hy } => rect_breakouts(width, *c, 2 * hx, 2 * hy, permit_diagonal),
+        Obstacle::Seg(s) => {
+            // ApproximateSegmentAsRect
+            let mx = (s.a.x + s.b.x) / 2;
+            let my = (s.a.y + s.b.y) / 2;
+            let dx = (s.b.x - s.a.x).abs();
+            let dy = (s.b.y - s.a.y).abs();
+            let (hx, hy) = if dx > dy { (dx / 2 + s.width / 2, s.width / 2) } else { (s.width / 2, dy / 2 + s.width / 2) };
+            rect_breakouts(width, V2::new(mx, my), 2 * hx, 2 * hy, permit_diagonal)
+        }
+    }
+}
+
+/// OPTIMIZER::smartPadsSingle — traduction 1:1. Retourne p_best ou -1.
+fn smart_pads_single(
+    path: &mut LineChain,
+    pad: &Obstacle,
+    a_end: bool,
+    a_end_vertex: i64,
+    width: i64,
+    node: &Node,
+    layer: i32,
+    net: u32,
+    obstacles: &Obstacles,
+    clearance: i64,
+) -> i64 {
+    const FORBIDDEN: u32 = 0x04 | 0x02 | 0x10 | 0x20; // ACUTE|RIGHT|HALF_FULL|UNDEFINED
+    let breakouts = compute_breakouts(width, pad, true);
+    let line = if a_end { path.reverse() } else { path.clone() };
+    let p_end = a_end_vertex.min(3).min(line.point_count() as i64 - 1);
+    let mut variants: Vec<(i64, i64, LineChain)> = Vec::new();
+
+    for p in 1..=p_end {
+        match pad {
+            Obstacle::Rect { c, hx, hy } => {
+                let seg = Seg { a: line.pts[0], b: line.pts[p as usize], width: 0 };
+                // SHAPE_RECT::Collide(seg, width/2) == false -> skip
+                if seg_rect_dist_sq(seg, *c, *hx, *hy) >= ((width / 2) as i128) * ((width / 2) as i128) {
+                    continue;
+                }
+            }
+            Obstacle::Circle { c, r } => {
+                let seg = Seg { a: line.pts[0], b: line.pts[p as usize], width: 0 };
+                if seg_circle_dist_sq(seg, *c, *r) >= ((width / 2) as i128) * ((width / 2) as i128) {
+                    continue;
+                }
+            }
+            Obstacle::Seg(_) => {}
+        }
+        for bk in &breakouts {
+            for diag in 0..2 {
+                let connect = build_initial_trace(bk.last(), line.pts[p as usize], diag == 0, CornerMode::Mitered45);
+                if connect.segment_count() == 0 {
+                    continue;
+                }
+                let dir_bkout = dir_of_seg(bk.segment(bk.segment_count() - 1));
+                let ang1 = angle_val(angle(dir_bkout, dir_of_seg(connect.segment(0))));
+                if ang1 & FORBIDDEN != 0 {
+                    continue;
+                }
+                if bk.length() > line.length() {
+                    continue;
+                }
+                let mut v = bk.clone();
+                v.append_chain(&connect);
+                for i in (p as usize + 1)..line.point_count() {
+                    v.pts.push(line.pts[i]);
+                }
+                if count_corners(&v, FORBIDDEN) == 0 {
+                    let mut vv = if a_end { v.reverse() } else { v };
+                    vv.simplify2();
+                    variants.push((p, bk.length(), vv));
+                }
+            }
+        }
+    }
+
+    let mut min_cost = corner_cost_line(path);
+    let mut max_length: i64 = 0;
+    let mut found = false;
+    let mut p_best: i64 = -1;
+    let mut l_best = LineChain::new();
+
+    for (p, len, vp) in &variants {
+        let cost = corner_cost_line(vp);
+        let blocked = (0..vp.segment_count()).any(|i| {
+            let ps = Seg { a: vp.pts[i], b: vp.pts[i + 1], width };
+            !node.query_colliding(ps, net, &CollisionSearchOptions { layer, ..Default::default() }).is_empty()
+        });
+        let _ = (obstacles, clearance);
+        if !blocked {
+            if cost < min_cost || (cost == min_cost && *len > max_length) {
+                l_best = vp.clone();
+                p_best = *p;
+                found = true;
+                if cost <= min_cost {
+                    max_length = max_length.max(*len);
+                }
+                min_cost = min_cost.min(cost);
+            }
+        }
+    }
+
+    if found {
+        *path = l_best;
+        return p_best;
+    }
+    -1
+}
+
+/// OPTIMIZER::runSmartPads — traduction 1:1.
+pub fn run_smart_pads(path: &mut LineChain, width: i64, node: &Node, layer: i32, net: u32, obstacles: &Obstacles, clearance: i64) -> bool {
+    if path.point_count() < 3 {
+        return false;
+    }
+    let p_start = path.pts[0];
+    let p_end = path.last();
+    let start_pad = node.find_pad_or_via(layer, net, p_start);
+    let end_pad = node.find_pad_or_via(layer, net, p_end);
+    let mut vtx: i64 = -1;
+    if let Some((ob, _, _)) = start_pad {
+        vtx = smart_pads_single(path, &ob, false, 3, width, node, layer, net, obstacles, clearance);
+    }
+    if let Some((ob, _, _)) = end_pad {
+        let pc = path.point_count() as i64;
+        let aev = if vtx < 0 { pc - 1 } else { pc - 1 - vtx };
+        smart_pads_single(path, &ob, true, aev, width, node, layer, net, obstacles, clearance);
+    }
+    path.simplify2();
+    true
 }

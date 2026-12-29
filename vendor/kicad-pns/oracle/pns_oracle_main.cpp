@@ -129,15 +129,17 @@ public:
     void AddItem( const ITEM* aItem, const KIGFX::COLOR4D&, int = 0, const wxString& aName = wxT(""), const SRC_LOCATION_INFO& = SRC_LOCATION_INFO()) override {
         if (!IsDebugEnabled()) return;
         const LINE* l = dynamic_cast<const LINE*>(aItem);
-        if (l && (aName.find("initial") != std::string::npos || aName.find("walk") != std::string::npos || aName.find("head") != std::string::npos)) {
+        if (l && (aName.find("initial") != std::string::npos || aName.find("walk") != std::string::npos || aName.find("wf-result") != std::string::npos || aName.find("head") != std::string::npos || aName.find("head") != std::string::npos)) {
             fprintf(stderr, "TRACE %s:", aName.c_str());
             for (int i = 0; i < l->CLine().PointCount(); i++)
                 fprintf(stderr, " (%d,%d)", l->CLine().CPoint(i).x, l->CLine().CPoint(i).y);
             fprintf(stderr, "\n");
+        } else if (aName.find("col-item") != std::string::npos) {
+            fprintf(stderr, "TRACE %s\n", aName.c_str());
         }
     }
     void AddShape( const SHAPE* aShape, const KIGFX::COLOR4D&, int = 0, const wxString& aName = wxT(""), const SRC_LOCATION_INFO& = SRC_LOCATION_INFO()) override {
-        if (!IsDebugEnabled() || aName.find("initial") == std::string::npos) return;
+        if (!IsDebugEnabled() || (aName.find("initial") == std::string::npos && aName.find("wh-result") == std::string::npos && aName.find("hug-target-line") == std::string::npos)) return;
         const SHAPE_LINE_CHAIN* lc = dynamic_cast<const SHAPE_LINE_CHAIN*>(aShape);
         if (!lc) return;
         fprintf(stderr, "SHAPE %s:", aName.c_str());

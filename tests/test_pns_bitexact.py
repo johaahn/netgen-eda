@@ -43,10 +43,18 @@ def scenario_crossing(uid):
     return st, ["B", "A"]
 
 
+def scenario_ring(uid):
+    """STM32 + anneau de LEDs (scénario test_stm32_ring_square, forme ring)."""
+    from test_stm32_ring_square import build_state
+    st, nets = build_state("ring", uid)
+    return st, nets
+
+
 SCENARIOS = {
     "direct": scenario_direct,
     "wall": scenario_wall,
     "crossing": scenario_crossing,
+    "ring": scenario_ring,
 }
 
 
@@ -94,6 +102,11 @@ class TestPnsBitExact(unittest.TestCase):
     def test_T03_bitexact_crossing(self):
         k = self._run("crossing", "kicad")
         p = self._run("crossing", "pns")
+        self.assertEqual(k, p)
+
+    def test_T04_bitexact_ring(self):
+        k = self._run("ring", "kicad")
+        p = self._run("ring", "pns")
         self.assertEqual(k, p)
 
 

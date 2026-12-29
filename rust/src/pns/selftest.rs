@@ -1,0 +1,108 @@
+// Selftest unitaire RUST : imprime les mêmes lignes canoniques que
+// vendor/kicad-pns/build/pns_selftest (oracle). Comparé par tests/compare_selftest.sh.
+// Lancé via : cargo test --release selftest_print -- --nocapture
+
+use super::direction45::{build_initial_trace, dir_of_seg, CornerMode, Dir45};
+use super::geom::{seg_intersect_point, LineChain, Seg, V2};
+use super::hull::{octagonal_hull, segment_hull};
+use super::mouse_trail_tracer::MouseTrailTracer;
+
+fn pline(key: &str, l: &LineChain) {
+    let pts: Vec<String> = l.pts.iter().map(|p| format!("({},{})", p.x, p.y)).collect();
+    println!("{}={}", key, pts.join(" "));
+}
+
+fn dir_name(d: Dir45) -> &'static str {
+    match d {
+        Dir45::N => "north",
+        Dir45::NE => "northeast",
+        Dir45::E => "east",
+        Dir45::SE => "southeast",
+        Dir45::S => "south",
+        Dir45::SW => "southwest",
+        Dir45::W => "west",
+        Dir45::NW => "northwest",
+        Dir45::Undefined => "undefined",
+    }
+}
+
+#[test]
+fn selftest_print() {
+    // --- SEG géométrie ---
+    let a = Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 200_000 };
+    let b = Seg { a: V2::new(5_000_000, -5_000_000), b: V2::new(5_000_000, 5_000_000), width: 200_000 };
+    let ip = seg_intersect_point(a, b);
+    println!("seg_intersect={} ip=({},{})", if ip.is_some() { 1 } else { 0 },
+        ip.map(|p| p.x).unwrap_or(-1), ip.map(|p| p.y).unwrap_or(-1));
+    let np = super::geom::point_seg_dist_sq(V2::new(3_000_000, 4_000_000), b); // placeholder
+    let _ = np;
+    let npp = nearest_point_pub(V2::new(3_000_000, 4_000_000), a);
+    println!("seg_nearest={},{}", npp.x, npp.y);
+    println!("seg_sqdist={}", super::mouse_trail_tracer::seg_seg_dist_sq(a, b));
+    // --- DIRECTION_45::BuildInitialTrace ---
+    pline("d45_straight", &build_initial_trace(V2::new(0, 0), V2::new(30_000_000, 8_400_000), false, CornerMode::Mitered45));
+    // dir E -> IsDiagonal false -> startDiagonal false ; dir NE -> true
+    pline("d45_diag", &build_initial_trace(V2::new(0, 0), V2::new(30_000_000, 8_400_000), true, CornerMode::Mitered45));
+    pline("d45_undef", &build_initial_trace(V2::new(0, 0), V2::new(30_000_000, 8_400_000), false, CornerMode::Mitered45));
+    let _ = dir_of_seg(a);
+    // --- hulls ---
+    pline("seg_hull", &segment_hull(Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 200_000 }, 300_000, 200_000));
+    pline("oct_hull", &octagonal_hull(V2::new(-200_000, -200_000), V2::new(400_000, 400_000), 300_000, 0));
+    // --- MOUSE_TRAIL_TRACER ---
+    let mut t = MouseTrailTracer::new();
+    t.set_tolerance(200_000);
+    t.set_default_directions(Dir45::N, Dir45::Undefined);
+    t.set_mouse_disabled(false);
+    t.add_trail_point(V2::new(0, 0));
+    t.add_trail_point(V2::new(1_000_000, 0));
+    t.add_trail_point(V2::new(2_000_000, 0));
+    println!("posture_straight={}", dir_name(t.get_posture(V2::new(5_000_000, 0))));
+    let mut t2 = MouseTrailTracer::new();
+    t2.set_tolerance(200_000);
+    t2.set_default_directions(Dir45::N, Dir45::Undefined);
+    println!("posture_notrail={}", dir_name(t2.get_posture(V2::new(5_000_000, 5_000_000))));
+    // --- Walkaround + cluster (mini-cas LED5) ---
+    {
+        use super::node::Node;
+        use super::topology::Topology;
+        use super::walkaround::walkaround;
+        let mut world = Node::new(200_000);
+        world.add_world_obstacle(
+            super::geom::Obstacle::Rect { c: V2::new(-1_000_000, 55_000_000), hx: 200_000, hy: 200_000 },
+            1, 2, 0, 3,
+        );
+        world.add_world_obstacle(
+            super::geom::Obstacle::Seg(Seg { a: V2::new(-1_000_000, 55_000_000), b: V2::new(-1_000_000, 51_413_374), width: 200_000 }),
+            8, 3, 0, 0,
+        );
+        let path = LineChain::from_pts(vec![
+            V2::new(-22_047_589, 50_813_374),
+            V2::new(-3_186_626, 50_813_374),
+            V2::new(1_000_000, 55_000_000),
+        ]);
+        let near = world.nearest_obstacle(&path, 200_000, 1, 0);
+        println!("nearest_dist={}", near.map(|(_, d)| d).unwrap_or(-1));
+        let hull = super::hull::segment_hull(
+            Seg { a: V2::new(-1_000_000, 55_000_000), b: V2::new(-1_000_000, 51_413_374), width: 200_000 },
+            200_000, 200_000,
+        );
+        let out_cw = walkaround(&path, &hull, true).unwrap();
+        print!("walk_cw=1 "); pline("walk_cw_out", &out_cw);
+        let out_ccw = walkaround(&path, &hull, false).unwrap();
+        print!("walk_ccw=1 "); pline("walk_ccw_out", &out_ccw);
+        let topo = Topology::new(&world);
+        let cl = topo.assemble_cluster(1, 0, 1, 600_000, 2048);
+        println!("cluster_n={}", cl.items.len());
+    }
+    // --- LongestCoveringSegment ---
+    {
+        let a = Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 0 };
+        let b = Seg { a: V2::new(0, 5_000_000), b: V2::new(10_000_000, 5_000_000), width: 0 };
+        let l = super::utils::longest_covering_segment(a, b);
+        println!("longest=({},{})->({},{})", l.a.x, l.a.y, l.b.x, l.b.y);
+    }
+}
+
+fn nearest_point_pub(p: V2, s: Seg) -> V2 {
+    super::line_placer::nearest_point_pub(p, s)
+}
