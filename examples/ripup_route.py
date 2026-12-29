@@ -22,6 +22,7 @@ from pcbc.board.state import BoardState
 from pcbc.board.router import connect_net, profile_failed_nets
 from pcbc.board.router_rust import reset_rust_routed
 from pcbc.board.drc import _pad_positions
+from pcbc.core.schematic import NC
 
 
 def main():
@@ -47,9 +48,9 @@ def main():
         for ref, e in st.data["placement"].items():
             for p in _pad_positions(ref, e):
                 n = p.get("net")
-                if n and n not in plane_nets and not nets.get(n, {}).get("segments"):
+                if n and n != NC and n not in plane_nets and not nets.get(n, {}).get("segments"):
                     out.add(n)
-        return sorted(n for n in out if pad_count[n] >= 2)  # mono-pad NC = non routable
+        return sorted(n for n in out if n != NC and pad_count[n] >= 2)  # NC/monopad = non routable
 
     for p in range(passes):
         todo = unrouted()
@@ -90,7 +91,7 @@ def main():
             break
 
     done = unrouted()
-    total = sum(1 for n, c in pad_count.items() if c >= 2 and n not in plane_nets)
+    total = sum(1 for n, c in pad_count.items() if c >= 2 and n != NC and n not in plane_nets)
     routed = total - len(done)
     print(f"FIN: {routed}/{total} nets routables routés, restants: {len(done)}", flush=True)
     json.dump(done, open(os.path.join(os.path.dirname(state_path),

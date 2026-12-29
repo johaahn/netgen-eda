@@ -130,6 +130,12 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     let idx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
     // base outline/cutouts : COMPUTED once for all (static BASE), key = cells
     let clr_cells = (p.clearance / p.grid).ceil().max(0.0) as i64;
+    // marge de demi-diagonale de cellule : tout point d'un segment entre deux
+    // centres de cellules libres (8-connexe) est à moins de hd_mm d'une extrémité,
+    // donc bloquer les cellules dont le centre est à moins de (seuil + hd_mm)
+    // de l'obstacle garantit qu'aucun segment tracé ne viole le DRC.
+    let hd_mm = p.grid * std::f64::consts::FRAC_1_SQRT_2;
+    let hd_cells = 1i64; // ceil(hd_mm / p.grid)
     let gkey = if p.grid_key.is_empty() { p.board_uid.clone() } else { p.grid_key.clone() };
     // base statique = grille prefill (GRID) : outline, cutouts, NPTH, keep-out (owner==1)
     // and components (owner>=2, offset of 1_000_000). COMPUTED ONCE by board (uid).
@@ -156,9 +162,9 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
             // pads with masque of layers : SMD -> its layer, PTH -> all the layers
             // plans (layer_boxes) : statiques -> in the base
             for &(x0, y0, x1, y1, l) in &p.layer_boxes {
-                let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
-                let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
-                let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
+                let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells - hd_cells).max(0);
+                let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells + hd_cells).min(nx - 1);
+                let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells - hd_cells).max(0);
                 let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
                 for x in ix0..=ix1 { for y in iy0..=iy1 { base[bidx(x, y, l as usize)] = 2; } }  // 2 = plan : interdit aux pistes, traversable en via (anti-pad)
             }
@@ -202,9 +208,9 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     let _ = (clr_cells,);
     // boxes (keepout out prefill) : widened of clearance, in cellules WHOLE, all layers
     for &(x0, y0, x1, y1) in &p.boxes {
-        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
-        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
-        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
+        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells - hd_cells).max(0);
+        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells + hd_cells).min(nx - 1);
+        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells - hd_cells).max(0);
         let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             for l in 0..nl { wr_own!(idx(x, y, l), 1); }
@@ -214,9 +220,9 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     // SMD not existe physiquement that on top or bottom ; otherwise a mur of packages
     // bloque all the layers internes and no path not existe)
     for &(x0, y0, x1, y1, bl) in &p.comp_boxes {
-        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
-        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
-        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
+        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells - hd_cells).max(0);
+        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells + hd_cells).min(nx - 1);
+        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells - hd_cells).max(0);
         let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
         let bl = (bl as usize).min(nl - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 {
@@ -233,7 +239,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
         // blocage OBB exact (rotation comprise) : une cellule est bloquée si son
         // centre est à moins de clearance + w/2 du pad — le DRC mesure la même
         // distance, donc l'A* ne peut plus passer dans un coin de pad tourné
-        let need = p.clearance + w_self / 2.0;
+        let need = p.clearance + w_self / 2.0 + hd_mm;
         let rr = prot.to_radians();
         let (ca, sa) = (rr.cos().abs(), rr.sin().abs());
         let ex = (pw * ca + ph * sa) / 2.0 + need;
@@ -260,7 +266,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     for &(x1, y1, x2, y2, l, w) in &p.segs {
         // corridor edge-to-edge comme segs_own : + demi-largeur du net en cours,
         // sinon la trace posée frôle à w_self/2 près la trace étrangère (DRC < clearance)
-        let r_cells = (((w / 2.0 + w_self / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
+        let r_cells = (((w / 2.0 + w_self / 2.0 + p.clearance + hd_mm) / p.grid).ceil() as i64).max(1);
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for s in 0..=steps {
@@ -284,7 +290,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     for &(x1, y1, x2, y2, l, w, owner) in &p.segs_own {
         // corridor edge-to-edge : + half-width of net IN PROGRESS (p.net_id)
         let w_self = p.net_widths.iter().find(|(n, _)| *n == p.net_id).map(|(_, w)| *w).unwrap_or(0.2);
-        let r_cells = (((w / 2.0 + w_self / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
+        let r_cells = (((w / 2.0 + w_self / 2.0 + p.clearance + hd_mm) / p.grid).ceil() as i64).max(1);
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for st in 0..=steps {
@@ -305,7 +311,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     }
     // vias of others nets (delta) : written directement in the grid ROUTED
     for &(cx, cy, r, mask) in &p.vias {
-        let r_cells = (((r / p.grid).ceil() as i64).max(1)) + clr_cells; // pad via + marge, in cellules
+        let r_cells = ((((r + hd_mm) / p.grid).ceil() as i64).max(1)) + clr_cells; // pad via + marge, in cellules
         let ccx = (cx / p.grid).round() as i64;
         let ccy = (cy / p.grid).round() as i64;
         let ix0 = (ccx - r_cells).max(0);
@@ -321,7 +327,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     }
     // segments "souples" (PathFinder) : penalty at place of blocage dur
     for &(x1, y1, x2, y2, l, w, pen0) in &p.soft_segs {
-        let r_cells = (((w / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
+        let r_cells = (((w / 2.0 + p.clearance + hd_mm) / p.grid).ceil() as i64).max(1);
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for s in 0..=steps {
@@ -362,9 +368,9 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     for &(x0, y0, x1, y1) in &p.unblock_boxes {
         // same marge that the boxes (clr_cells) : on undone the blocage complet,
         // EXCEPT pads of others nets (same component) which remain of interdits
-        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
-        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
-        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
+        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells - hd_cells).max(0);
+        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells + hd_cells).min(nx - 1);
+        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells - hd_cells).max(0);
         let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             for l in 0..nl {
@@ -379,7 +385,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     }
     for &(px, py, pr, pl) in &p.pad_pts {
         let (cx, cy) = cell(px, py);
-        let r_cells = (pr / p.grid).ceil().max(1.0) as i64; // radius of pad in cellules whole
+        let r_cells = ((pr + hd_mm) / p.grid).ceil().max(1.0) as i64; // radius of pad in cellules whole
         for x in (cx - r_cells).max(0)..=(cx + r_cells).min(nx - 1) {
             for y in (cy - r_cells).max(0)..=(cy + r_cells).min(ny - 1) {
                 let dx = x - cx; let dy = y - cy;
@@ -815,7 +821,7 @@ fn halo_mark(payload: &str) -> PyResult<String> {
     let clr = p.clearance;
     for &(x1, y1, x2, y2, w, l, nid) in &p.segs {
         // corridor bord-a-bord : w/2 (segment) + clearance + w/2 (piste a venir)
-        let r_cells = (((w + clr) / p.grid).ceil() as i64).max(1);
+        let r_cells = (((w + clr + p.grid * std::f64::consts::FRAC_1_SQRT_2) / p.grid).ceil() as i64).max(1);
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         let l = (l as usize).min(nl - 1);

@@ -20,6 +20,7 @@ import hackrf_scenarios as hs
 from pcbc.board.state import BoardState
 from pcbc.board.router import connect_net
 from pcbc.board.drc import _pad_positions
+from pcbc.core.schematic import NC
 
 
 def main():
@@ -46,7 +47,7 @@ def main():
         for ref, e in st.data["placement"].items():
             for p in _pad_positions(ref, e):
                 n = p.get("net")
-                if n and n not in plane_nets and not nets.get(n, {}).get("segments"):
+                if n and n != NC and n not in plane_nets and not nets.get(n, {}).get("segments"):
                     out.append(n)
         return sorted(set(out), key=lambda n: (prio.get(n, 10**9), n))
 
@@ -75,7 +76,7 @@ def main():
     done = unrouted()
     total = len({p.get("net") for ref, e in st.data["placement"].items()
                  for p in _pad_positions(ref, e)
-                 if p.get("net") and p["net"] not in plane_nets})
+                 if p.get("net") and p["net"] != NC and p["net"] not in plane_nets})
     routed = total - len(done)
     print(f"FIN: {routed}/{total} nets routés, restants: {len(done)}", flush=True)
     json.dump(done, open(os.path.join(os.path.dirname(state_path),

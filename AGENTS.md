@@ -153,7 +153,14 @@ génériques (aucun nom de carte/net/composant) :
    puis nets restants par HPWL croissant ; routage avec passage sur plans
    autorisé si blocage (pénalité dans l'A*), plans remplis à la fin (antipads
    auto), raccordement par vias de stitching si un plan est isolé.
-5. **Stratégie globale, pas gloutonne** : un A* séquentiel sature sur une
-   carte dense 2 couches signaux ; il faut des passes de rip-up/reroute /
-   congestion négociée, pas plus de budget par net.
-6. **Mesure** : DRC = 0 erreur en sortie de routage.
+5. **C'est la stratégie, pas l'algorithme** : l'humain route à la main
+   SANS rip-up/reroute — il atteint 100 % par la discipline (règles 1-4),
+   pas par des passes de rip-up. Ne pas ajouter de rip-up/reroute au routeur :
+   si un net bloque, c'est l'ordre/la stratégie qui est wrong, pas le budget.
+6. **Nets non routables** : une broche non connectée est rattachée à la
+   constante `NC` (obligation du langage, aucun pin oublié) ; les nets
+   monopad et le net `NC` ne comptent PAS dans les nets à router.
+7. **A* sans erreur DRC** : le blocage des obstacles est élargi d'une
+   demi-diagonale de cellule (marge de rastérisation) pour qu'aucun segment
+   tracé par l'A* ne puisse violer la clearance, quelle que soit la diagonale.
+8. **Mesure** : DRC = 0 erreur en sortie de routage.
