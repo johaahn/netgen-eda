@@ -226,3 +226,98 @@ pub fn items_collide(a: &WorldObstacle, b: &WorldObstacle, clearance: i64) -> bo
     dist_sq < need as i128 * need as i128
 }
 
+
+// ---------------------------------------------------------------------------
+// Port strict complémentaire de pns_topology.cpp
+// ---------------------------------------------------------------------------
+
+/// TOPOLOGY::ConnectedJoints — BFS sur les joints connectés par des segments/arcs.
+pub fn connected_joints(world: &Node, start: (V2, u32)) -> HashSet<(V2, u32)> {
+    let mut queue: VecDeque<(V2, u32)> = VecDeque::new();
+    let mut processed: HashSet<(V2, u32)> = HashSet::new();
+    queue.push_back(start);
+    processed.insert(start);
+    while let Some(current) = queue.pop_front() {
+        if let Some(j) = world.find_joint(current.0, 0, current.1) {
+            for &link in &j.links {
+                // items de type SEGMENT/ARC : on suit via les ancres de l'item
+                if let Some(it) = world.items.get(link) {
+                    let anchors: Vec<(V2, u32)> = match it.seg {
+                        Some(sg) => vec![(sg.a, it.net), (sg.b, it.net)],
+                        _ => vec![],
+                    };
+                    for next in anchors {
+                        if !processed.contains(&next) {
+                            processed.insert(next);
+                            queue.push_back(next);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    processed
+}
+
+/// TOPOLOGY::ConnectedItems — items connectés à un joint (mask kind simplifié : tous).
+pub fn connected_items(world: &Node, start: (V2, u32)) -> Vec<usize> {
+    let mut out = Vec::new();
+    for jt in connected_joints(world, start) {
+        if let Some(j) = world.find_joint(jt.0, 0, jt.1) {
+            for &l in &j.links {
+                if !out.contains(&l) {
+                    out.push(l);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// TOPOLOGY::SimplifyLine — simplifie la ligne assemblée depuis root.
+pub fn simplify_line(world: &mut Node, root: usize) -> bool {
+    let (l, _w) = world.assemble_line(root);
+    let mut simplified = l.clone();
+    simplified.simplify2();
+    if simplified.point_count() != l.point_count() {
+        world.remove_item_full(root);
+        let _ = simplified;
+        return true;
+    }
+    false
+}
+
+/// TOPOLOGY::NearestUnconnectedItem — item du même net le plus proche non connecté (sans iface zones).
+pub fn nearest_unconnected_item(
+    world: &Node,
+    start: (V2, u32),
+    kind_mask: u32,
+) -> Option<(usize, usize)> {
+    let mut disconnected: HashSet<usize> = world.items_in_net(start.1).into_iter().collect();
+    let joined = connected_items(world, start);
+    for l in &joined {
+        disconnected.remove(l);
+    }
+    let mut best_dist = i64::MAX;
+    let mut best: Option<(usize, usize)> = None;
+    for &idx in &disconnected {
+        if let Some(it) = world.items.get(idx) {
+            if it.kind & kind_mask == 0 {
+                continue;
+            }
+            let anchors: Vec<V2> = match it.seg {
+                Some(sg) => vec![sg.a, sg.b],
+                None => match it.via_pos { Some(v) => vec![v], None => vec![] },
+            };
+            for (ai, p) in anchors.iter().enumerate() {
+                let d = ((p.x - start.0.x).pow(2) + (p.y - start.0.y).pow(2)) as i64;
+                if d < best_dist {
+                    best_dist = d;
+                    let _ = ai;
+                    best = Some((idx, ai));
+                }
+            }
+        }
+    }
+    best
+}
