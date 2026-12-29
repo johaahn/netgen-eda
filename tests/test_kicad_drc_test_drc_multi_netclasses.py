@@ -13,7 +13,7 @@ class TestTestdrcmultinetclasses(unittest.TestCase):
         for b in boards:
             with self.subTest(board=b):
                 state = load_board(b)
-                viols = run_drc_target(state, ['DRCE_TRACK_WIDTH'])
+                viols = run_drc_target(state, err)
                 exp = counts.get(b) or counts.get(b.split('/')[-1])
                 if exp is not None:
                     self.assertEqual(len(viols), int(exp),

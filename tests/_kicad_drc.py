@@ -42,7 +42,7 @@ DRCE_MAP = {
     "DRCE_MICROVIA_CROSSES_CORE": ["via_type"],
     "DRCE_MALFORMED_MICROVIA_STACK_SPAN": ["via_type"],
     "DRCE_SKEW_OUT_OF_RANGE": ["diff_pair_skew"],
-    "DRCE_LENGTH_OUT_OF_RANGE": ["length_match"],
+    "DRCE_LENGTH_OUT_OF_RANGE": ["length_match", "length_range"],
     "DRCE_UNCONNECTED_ITEMS": ["unconnected", "unrouted"],
     "DRCE_INVALID_OUTLINE": ["board_outline"],
     "DRCE_COPPER_OUTSIDE_BOARD": ["board_outline"],

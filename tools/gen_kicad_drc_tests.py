@@ -109,7 +109,7 @@ def gen_file(path):
     lines.append("        for b in boards:")
     lines.append("            with self.subTest(board=b):")
     lines.append("                state = load_board(b)")
-    lines.append("                viols = run_drc_target(state, %r)" % err)
+    lines.append("                viols = run_drc_target(state, err)")
     lines.append("                exp = counts.get(b) or counts.get(b.split('/')[-1])")
     lines.append("                if exp is not None:")
     lines.append("                    self.assertEqual(len(viols), int(exp),")

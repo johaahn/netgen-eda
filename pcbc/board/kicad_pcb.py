@@ -627,4 +627,9 @@ def load_kicad_pcb(path, state=None):
             pname = f"zone:{name}" if len(cu_list) == 1 else f"zone:{name}:{cu}"
             state.add_plane(pname, name,
                             layer=_cu_to_pcbc(cu, nlayers), region=region)
+    # règles custom KiCad (.kicad_dru) embarquées à côté du board
+    dru = os.path.splitext(path)[0] + ".kicad_dru"
+    if os.path.isfile(dru):
+        from .kicad_dru import parse_kicad_dru, apply_dru_rules
+        apply_dru_rules(state, parse_kicad_dru(dru))
     return state

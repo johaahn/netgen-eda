@@ -2054,6 +2054,83 @@ def run_drc(state, expected_nets=None):
     _check_net_clearance(state, segs_by_net, board, violations)
     _check_planes(state, violations)
     violations.extend(_check_connectivity(state, expected_nets))
+    # skew de paires différentielles (règle .kicad_dru "skew" ou custom diff_pair_skew)
+    import re as _re
+    for rule in state.data["rules"].get("custom_rules", []):
+        if rule.get("kind") != "diff_pair_skew":
+            continue
+        tol = float(rule.get("tolerance_mm", 0.25))
+        nc = rule.get("netclass")
+        net_class_of = state.data["rules"].get("net_class_of", {})
+        candidates = [n for n in nets
+                      if n and (nc is None or not net_class_of
+                                or net_class_of.get(n) == nc)]
+        if rule.get("within_diff_pairs"):
+            by_base = {}
+            for n in candidates:
+                m = _re.match(r"^(.*?)[_.]?([+-PN])$", n)
+                if not m:
+                    continue
+                base = m.group(1)
+                sfx = m.group(2) or m.group(3)
+                by_base.setdefault(base, {})[sfx] = n
+            pairs = []
+            for base, d in by_base.items():
+                if "+" in d and "-" in d:
+                    pairs.append((d["+"], d["-"]))
+                elif "P" in d and "N" in d:
+                    pairs.append((d["P"], d["N"]))
+        else:
+            # skew de groupe : chaque net comparé au plus long du groupe
+            lens = {n: net_length_mm(state, n) for n in candidates if net_length_mm(state, n) > 0}
+            if len(lens) >= 2:
+                ref = max(lens, key=lens.get)
+                for n, ln in lens.items():
+                    if n != ref and abs(ln - lens[ref]) > tol + _EPS:
+                        violations.append(
+                            Violation(
+                                type="diff_pair_skew",
+                                message=f"skew {abs(ln - lens[ref]):.3f} mm > {tol} mm between {n} ({ln:.3f}) and {ref} ({lens[ref]:.3f})",
+                                rule="diff_pair_skew",
+                                net=n,
+                            )
+                        )
+                continue
+            pairs = []
+        for p, m in pairs:
+            lp, lm = net_length_mm(state, p), net_length_mm(state, m)
+            if lp > 0 and lm > 0 and abs(lp - lm) > tol + _EPS:
+                violations.append(
+                    Violation(
+                        type="diff_pair_skew",
+                        message=f"skew {abs(lp - lm):.3f} mm > {tol} mm between {p} ({lp:.3f}) and {m} ({lm:.3f})",
+                        rule="diff_pair_skew",
+                        net=p,
+                    )
+                )
+
+    # longueur cible par net (règle .kicad_dru "length" -> net_options)
+    for name, opt in state.data["rules"].get("net_options", {}).items():
+        if name not in nets:
+            continue
+        lo = opt.get("length_min_mm")
+        hi = opt.get("length_max_mm")
+        if lo is None and hi is None:
+            continue
+        ln = net_length_mm(state, name)
+        if ln <= 0:
+            continue
+        if (lo is not None and ln < float(lo) - _EPS) or (hi is not None and ln > float(hi) + _EPS):
+            violations.append(
+                Violation(
+                    type="length_range",
+                    message=f"net {name} : length {ln:.4f} mm hors [{lo}, {hi}] mm",
+                    rule="length_range",
+                    net=name,
+                )
+            )
+
+
     if _grid_drc is not None:
         # rules of placement proviennent of the grid of occupation pre-remplie
         violations = [v for v in violations
