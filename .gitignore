@@ -8,3 +8,11 @@ __pycache__/
 *.pyc
 /tmp/
 examples/out/
+# sorties de build / objets / caches (règle AGENTS.md 3b)
+*.o
+*.a
+*.so
+*.pyc
+__pycache__/
+build/
+*.err

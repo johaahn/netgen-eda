@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from pcbc.board import BoardState, run_drc
 from pcbc.board.drc import _pad_positions
 from pcbc.board.kicad_pcb import write_kicad_pcb
-from _rust_api import route_rust  # noqa: E402
+from _rust_api import route  # noqa: E402
 
 
 def _fp_rect():
@@ -126,7 +126,7 @@ class TestRouterOffGridPad(unittest.TestCase):
             {"number": "2", "net": "SIG", "x": 0.5, "y": 0, "size_mm": 0.4}]}
         state.place("R1", 8, 10, rot=0, footprint=fp_a)
         state.place("R2", 20, 10, rot=45, footprint=fp_b)  # pads hors grille
-        res = route_rust(state, ["SIG"], grid_mm=0.05)
+        res = route(state, ["SIG"], grid_mm=0.05)
         self.assertTrue(res["SIG"]["ok"], res["SIG"])
         v = [x for x in run_drc(state, expected_nets=["SIG"])
              if x.rule == "net_connectivity" and x.severity == "error"]

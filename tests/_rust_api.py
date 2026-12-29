@@ -23,7 +23,9 @@ def _normalize(state):
     b = d.setdefault("board", {})
     # uid unique par géométrie de board : la grille ROUTED Rust est globale et
     # dimensionnée au premier appel pour ce uid.
-    d["_board_uid"] = "test-%sx%s-%s" % (b.get("width_mm"), b.get("height_mm"), b.get("layers"))
+    # uid explicite prioritaire : sinon la grille ROUTED Rust (globale au
+    # processus) serait partagée entre tests de même géométrie.
+    d.setdefault("_board_uid", "test-%sx%s-%s" % (b.get("width_mm"), b.get("height_mm"), b.get("layers")))
     b.setdefault("design_rules", {"clearance_mm": 0.2, "trace_width_mm": 0.2,
                                   "via_pad_mm": 0.6, "via_drill_mm": 0.3,
                                   "min_trace_width_mm": 0.15, "min_via_drill_mm": 0.2})
@@ -42,14 +44,25 @@ def _normalize(state):
     return d
 
 
-def route_rust(state, nets, grid_mm=0.05):
-    """Route des nets via pcbc_rust.route (même entrée que les scénarios S1/S2/S3).
+def route(state, nets, grid_mm=0.05, engine="astar"):
+    """Route des nets via l'API unique (R14). 3 moteurs :
+    engine="astar" (défaut) -> A* Rust ; engine="pns" -> port PNS Rust (entiers nm,
+    bit-exact vs oracle, R17) ; engine="kicad" -> lib PNS KiCad vendor (pns_kicad).
     Applique les résultats dans state.data. Retourne le dict results {net: {...}}."""
+    assert engine in ("astar", "pns", "kicad"), f"engine inconnu: {engine}"
+    if engine == "kicad":
+        from pcbc.board.pns_kicad import route_kicad
+        if isinstance(state, dict):
+            from pcbc.board.state import BoardState
+            st = BoardState()
+            st.data = state
+            state = st
+        return route_kicad(state, nets, grid_mm=grid_mm)
     assert HAS_RUST, "extension Rust requise (R14)"
     d = _normalize(state)
     dr = d["board"]["design_rules"]
     out = json.loads(pcbc_rust.route(
-        json.dumps({"state": d, "route_nets": list(nets), "grid": grid_mm}), None))
+        json.dumps({"state": d, "route_nets": list(nets), "grid": grid_mm, "engine": engine}), None))
     results = out["results"]
     for net, r in results.items():
         if not r.get("ok"):
@@ -63,7 +76,7 @@ def route_rust(state, nets, grid_mm=0.05):
     return results
 
 
-def unroute_rust(state, nets):
+def unroute(state, nets):
     """Rip-up via pcbc_rust.unroute (même entrée que les scénarios)."""
     assert HAS_RUST, "extension Rust requise (R14)"
     d = _normalize(state)
