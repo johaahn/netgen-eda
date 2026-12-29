@@ -56,14 +56,16 @@ pub fn angle_between(a: Seg, b: Seg) -> Angle {
     }
 }
 
+/// COST_ESTIMATOR::CornerCost(aA, aB) — traduction 1:1 via DIRECTION_45::Angle strict.
 pub fn corner_cost(a: Seg, b: Seg) -> i64 {
-    match angle_between(a, b) {
-        Angle::Obtuse => 10,
-        Angle::Straight => 5,
-        Angle::Acute => 50,
-        Angle::Right => 30,
-        Angle::HalfFull => 60,
-        Angle::Other => 100,
+    use super::direction45::{angle_seg, AngleType};
+    match angle_seg(a, b) {
+        AngleType::AngObtuse => 10,
+        AngleType::AngStraight => 5,
+        AngleType::AngAcute => 50,
+        AngleType::AngRight => 30,
+        AngleType::AngHalfFull => 60,
+        _ => 100,
     }
 }
 
