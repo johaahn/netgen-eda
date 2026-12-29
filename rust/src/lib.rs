@@ -52,6 +52,7 @@ struct Payload {
     #[serde(default)] start: (f64, f64), #[serde(default)] goal: (f64, f64),
     #[serde(default)] start_layer: u8,
     #[serde(default)] goal_layer: Option<u8>, // layer of arrival (default = start_layer)
+    #[serde(default)] goal_r: f64, // rayon de la poche du pad but : atteindre N'IMPORTE quelle cellule dans ce rayon = succès (le centre du pad peut être occupé par un via d'un autre net)
     pad_pts: Vec<(f64, f64, f64, u8)>,         // x,y,pad_radius,layer (to unblock)
     #[serde(default)] vias: Vec<(f64, f64, f64, u32)>, // x,y,radius pad,masque layers (delta, written in ROUTED)
     soft_segs: Vec<(f64, f64, f64, f64, u8, f64, f64)>, // x1,y1,x2,y2,layer,width,penalty (PathFinder)
@@ -71,7 +72,10 @@ struct Payload {
     #[serde(default)] pad_layers: Vec<(f64, f64, f64, f64, f64, u32, u32)>, // pads (x,y,w,h,rot,nid,mask) : blocage OBB exact par cellule (like the DRC), SMD = its layer, PTH = all
     #[serde(default = "default_budget_ms")] time_budget_ms: f64, // TRUE deadline : checked in the boucle A*
     #[serde(default = "default_max_expansions")] max_expansions: usize, // cap dur of expansions
+    #[serde(default)] allow_plane_passage: bool, // cellules plan (base==2) passables en piste avec pénalité
+    #[serde(default = "default_plane_mult")] plane_mult: f64, // multiplicateur de coût sur couche plan
 }
+fn default_plane_mult() -> f64 { 10.0 }
 fn default_budget_ms() -> f64 { 2000.0 }
 fn default_max_expansions() -> usize { 200000 }
 fn default_nl() -> usize { 2 }
@@ -92,14 +96,17 @@ struct Via { x: f64, y: f64, from_layer: String, to_layer: String }
 #[pyfunction]
 fn astar_route(payload: &str) -> PyResult<String> {
     let p: Payload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
-    match astar_core(p) {
+    let nexp = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let nexp2 = nexp.clone();
+    match astar_core_dbg(p, &nexp2) {
         Err("timeout") => Ok(r#"{"timeout":true,"segments":[],"vias":[],"expansions":0}"#.to_string()),
-        Err(_) => Ok("null".to_string()),
+        Err(e) => Ok(format!(r#"{{"error":"{}","expansions":{}}}"#, e, nexp.load(std::sync::atomic::Ordering::SeqCst))),
         Ok(out) => Ok(serde_json::to_string(&out).unwrap()),
     }
 }
 
-fn astar_core(p: Payload) -> Result<Out, &'static str> {
+fn astar_core(p: Payload) -> Result<Out, &'static str> { astar_core_dbg(p, &std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0))) }
+fn astar_core_dbg(p: Payload, nexp: &std::sync::Arc<std::sync::atomic::AtomicUsize>) -> Result<Out, &'static str> {
     // NOT of window of search : the A* couvre the grid complete width×height,
     // in coordinates absolues (offx = offy = 0)
     let (offx, offy) = (0.0, 0.0);
@@ -127,6 +134,15 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     let idx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
     // base outline/cutouts : COMPUTED once for all (static BASE), key = cells
     let clr_cells = (p.clearance / p.grid).ceil().max(0.0) as i64;
+    // marge de demi-diagonale de cellule : tout point d'un segment entre deux
+    // centres de cellules libres (8-connexe) est à moins de hd_mm d'une extrémité,
+    // donc bloquer les cellules dont le centre est à moins de (seuil + hd_mm)
+    // de l'obstacle garantit qu'aucun segment tracé ne viole le DRC.
+    // Marge de rastérisation : la vérification exacte post-A* (Python) attrape
+    // les fuites de coin et re-route avec obstacle élargi, donc on garde une
+    // marge minimale ici (sinon les couloirs serrés type S1 seraient scellés).
+    let hd_mm = 1e-9;
+    let hd_cells = 1i64; // ceil(hd_mm / p.grid)
     let gkey = if p.grid_key.is_empty() { p.board_uid.clone() } else { p.grid_key.clone() };
     // base statique = grille prefill (GRID) : outline, cutouts, NPTH, keep-out (owner==1)
     // and components (owner>=2, offset of 1_000_000). COMPUTED ONCE by board (uid).
@@ -153,9 +169,9 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
             // pads with masque of layers : SMD -> its layer, PTH -> all the layers
             // plans (layer_boxes) : statiques -> in the base
             for &(x0, y0, x1, y1, l) in &p.layer_boxes {
-                let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
-                let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
-                let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
+                let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells - hd_cells).max(0);
+                let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells + hd_cells).min(nx - 1);
+                let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells - hd_cells).max(0);
                 let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
                 for x in ix0..=ix1 { for y in iy0..=iy1 { base[bidx(x, y, l as usize)] = 2; } }  // 2 = plan : interdit aux pistes, traversable en via (anti-pad)
             }
@@ -199,9 +215,9 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     let _ = (clr_cells,);
     // boxes (keepout out prefill) : widened of clearance, in cellules WHOLE, all layers
     for &(x0, y0, x1, y1) in &p.boxes {
-        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
-        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
-        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
+        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells - hd_cells).max(0);
+        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells + hd_cells).min(nx - 1);
+        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells - hd_cells).max(0);
         let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             for l in 0..nl { wr_own!(idx(x, y, l), 1); }
@@ -211,9 +227,9 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     // SMD not existe physiquement that on top or bottom ; otherwise a mur of packages
     // bloque all the layers internes and no path not existe)
     for &(x0, y0, x1, y1, bl) in &p.comp_boxes {
-        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
-        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
-        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
+        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells - hd_cells).max(0);
+        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells + hd_cells).min(nx - 1);
+        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells - hd_cells).max(0);
         let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
         let bl = (bl as usize).min(nl - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 {
@@ -230,7 +246,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
         // blocage OBB exact (rotation comprise) : une cellule est bloquée si son
         // centre est à moins de clearance + w/2 du pad — le DRC mesure la même
         // distance, donc l'A* ne peut plus passer dans un coin de pad tourné
-        let need = p.clearance + w_self / 2.0;
+        let need = p.clearance + w_self / 2.0 + hd_mm;
         let rr = prot.to_radians();
         let (ca, sa) = (rr.cos().abs(), rr.sin().abs());
         let ex = (pw * ca + ph * sa) / 2.0 + need;
@@ -257,7 +273,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     for &(x1, y1, x2, y2, l, w) in &p.segs {
         // corridor edge-to-edge comme segs_own : + demi-largeur du net en cours,
         // sinon la trace posée frôle à w_self/2 près la trace étrangère (DRC < clearance)
-        let r_cells = (((w / 2.0 + w_self / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
+        let r_cells = (((w / 2.0 + w_self / 2.0 + p.clearance + hd_mm) / p.grid).ceil() as i64).max(1);
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for s in 0..=steps {
@@ -281,7 +297,8 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     for &(x1, y1, x2, y2, l, w, owner) in &p.segs_own {
         // corridor edge-to-edge : + half-width of net IN PROGRESS (p.net_id)
         let w_self = p.net_widths.iter().find(|(n, _)| *n == p.net_id).map(|(_, w)| *w).unwrap_or(0.2);
-        let r_cells = (((w / 2.0 + w_self / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
+        let rf = ((w / 2.0 + w_self / 2.0 + p.clearance + hd_mm) / p.grid).max(0.5);
+        let r_cells = rf.ceil() as i64;
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for st in 0..=steps {
@@ -292,7 +309,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
             for x in (ccx - r_cells).max(0)..=(ccx + r_cells).min(nx - 1) {
                 for y in (ccy - r_cells).max(0)..=(ccy + r_cells).min(ny - 1) {
                     let dx = x - ccx; let dy = y - ccy;
-                    if dx * dx + dy * dy <= r_cells * r_cells {
+                    if (dx * dx + dy * dy) as f64 <= rf * rf {
                         let k = idx(x, y, l as usize);
                         if routed[k] == 0 { routed[k] = owner; }
                     }
@@ -302,7 +319,11 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     }
     // vias of others nets (delta) : written directement in the grid ROUTED
     for &(cx, cy, r, mask) in &p.vias {
-        let r_cells = (((r / p.grid).ceil() as i64).max(1)) + clr_cells; // pad via + marge, in cellules
+        // r vient du payload avec pad/2 + clearance + own_w/2 : ne PAS rajouter
+        // clr_cells (sinon clearance comptée deux fois -> cercle de via trop grand).
+        // rayon en flottant (pas de ceil) : le ceil ajoutait jusqu'à 1 cellule de blocage en trop
+        let rf = ((r + hd_mm) / p.grid).max(0.5);
+        let r_cells = rf.ceil() as i64;
         let ccx = (cx / p.grid).round() as i64;
         let ccy = (cy / p.grid).round() as i64;
         let ix0 = (ccx - r_cells).max(0);
@@ -311,14 +332,15 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
         let iy1 = (ccy + r_cells).min(ny - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             let dx = x - ccx; let dy = y - ccy;
-            if dx * dx + dy * dy <= r_cells * r_cells {
+            if (dx * dx + dy * dy) as f64 <= rf * rf {
                 for l in 0..nl { if mask & (1u32 << l) != 0 { wr_routed!(idx(x, y, l)); } }
             }
         }}
     }
     // segments "souples" (PathFinder) : penalty at place of blocage dur
     for &(x1, y1, x2, y2, l, w, pen0) in &p.soft_segs {
-        let r_cells = (((w / 2.0 + p.clearance) / p.grid).ceil() as i64).max(1);
+        let rf = ((w / 2.0 + p.clearance + hd_mm) / p.grid).max(0.5);
+        let r_cells = rf.ceil() as i64;
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         for s in 0..=steps {
@@ -332,7 +354,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
             let iy1 = (ccy + r_cells).min(ny - 1);
             for x in ix0..=ix1 { for y in iy0..=iy1 {
                 let dx = x - ccx; let dy = y - ccy;
-                if dx * dx + dy * dy <= r_cells * r_cells {
+                if (dx * dx + dy * dy) as f64 <= rf * rf {
                     let k = idx(x, y, l as usize);
                     let p0 = rd_pen_fx!(k);
                     wr_pen_fx!(k, p0.saturating_add((pen0 * PEN_SCALE).round() as u32));
@@ -359,9 +381,9 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     for &(x0, y0, x1, y1) in &p.unblock_boxes {
         // same marge that the boxes (clr_cells) : on undone the blocage complet,
         // EXCEPT pads of others nets (same component) which remain of interdits
-        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells).max(0);
-        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells).min(nx - 1);
-        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells).max(0);
+        let ix0 = ((x0 / p.grid).floor() as i64 - clr_cells - hd_cells).max(0);
+        let ix1 = ((x1 / p.grid).ceil() as i64 + clr_cells + hd_cells).min(nx - 1);
+        let iy0 = ((y0 / p.grid).floor() as i64 - clr_cells - hd_cells).max(0);
         let iy1 = ((y1 / p.grid).ceil() as i64 + clr_cells).min(ny - 1);
         for x in ix0..=ix1 { for y in iy0..=iy1 {
             for l in 0..nl {
@@ -376,11 +398,12 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     }
     for &(px, py, pr, pl) in &p.pad_pts {
         let (cx, cy) = cell(px, py);
-        let r_cells = (pr / p.grid).ceil().max(1.0) as i64; // radius of pad in cellules whole
+        let rf = ((pr + hd_mm) / p.grid).max(0.5);
+        let r_cells = rf.ceil() as i64; // radius of pad in cellules whole
         for x in (cx - r_cells).max(0)..=(cx + r_cells).min(nx - 1) {
             for y in (cy - r_cells).max(0)..=(cy + r_cells).min(ny - 1) {
                 let dx = x - cx; let dy = y - cy;
-                if dx * dx + dy * dy <= r_cells * r_cells {
+                if (dx * dx + dy * dy) as f64 <= rf * rf {
                     // not unblocks not the geometry of a other net (segments/vias)
                     let k = idx(x, y, pl as usize);
                     let o = rd_own!(k);
@@ -409,7 +432,8 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     let goal_l = p.goal_layer.unwrap_or(p.start_layer);
     macro_rules! blocked_at { ($l:expr, $x:expr, $y:expr) => {{
         let o = rd_own!(idx($x, $y, $l as usize));
-        o != 0 && o != p.net_id && !(o >= 1_000_000 && o - 1_000_000 == p.net_id)
+        (o != 0 && o != p.net_id && !(o >= 1_000_000 && o - 1_000_000 == p.net_id)
+         && !(o == 2 && p.allow_plane_passage))
     }} }
     let mut expansions = 0usize;
     let t0 = std::time::Instant::now(); // deadline réelle : time_budget_ms est un VRAI timeout
@@ -421,13 +445,15 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
                 let cx = (ci / nl) as i64 / ny;
                 let cy = (ci / nl) as i64 % ny;
                 let cl = (ci % nl) as u8;
-                if cx == gx && cy == gy && cl == goal_l { break (cx, cy, cl); }
+                if cl == goal_l { let gr = (p.goal_r / p.grid).ceil() as i64;
+                    if (cx - gx) * (cx - gx) + (cy - gy) * (cy - gy) <= gr * gr { break (cx, cy, cl); } }
                 let cc = cells[ci];
                 if cc.gen != gen { continue; }
                 if cc.g & G_CLOSED != 0 { continue; }
                 cells[ci].g = cc.g | G_CLOSED;
                 let g_cur = cc.g & G_MASK;
                 expansions += 1;
+                nexp.store(expansions, std::sync::atomic::Ordering::SeqCst);
                 if expansions >= p.max_expansions { return Err("timeout"); }
                 if expansions % 64 == 0
                     && t0.elapsed().as_secs_f64() * 1000.0 > p.time_budget_ms { return Err("timeout"); }
@@ -440,7 +466,8 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
 
                     let k2 = idx(jx, jy, cl as usize);
                     let pen_fx = if cells[k2].gen == gen { cells[k2].pen } else { 0 };
-                    let step_q = (cost * p.grid * (1.0 + pen_fx as f64 / PEN_SCALE) / q).round() as u32;
+                    let plane_fx = if p.allow_plane_passage && rd_own!(k2) == 2 { p.plane_mult } else { 1.0 };
+                    let step_q = (cost * p.grid * plane_fx * (1.0 + pen_fx as f64 / PEN_SCALE) / q).round() as u32;
                     let ng_q = g_cur + step_q;
                     let old = if cells[k2].gen == gen && cells[k2].g & G_VALID != 0 { cells[k2].g & G_MASK } else { u32::MAX };
                     if ng_q < old {
@@ -541,15 +568,29 @@ struct NetJob {
 #[derive(Deserialize)]
 struct AllPayload {
     #[serde(flatten)]
-    base: Payload,
-    nets: Vec<NetJob>,
+    base: serde_json::Value,
+    #[serde(default)] nets: Vec<NetJob>,
     #[serde(default)] budget_ms: f64, // budget total of la batch (0 = illimité)
+    // mode "state" : route() recoit le state brut + nets à router (vide = tous
+    // les routables) + remove = nets à enlever avant (rip-up)
+    #[serde(default)] state: Option<serde_json::Value>,
+    #[serde(default)] route_nets: Option<Vec<String>>,
+    #[serde(default)] remove: Vec<String>,
+    #[serde(default)] grid: f64,
 }
 
 #[pyfunction]
-fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
+fn route(payload: &str, progress: PyObject) -> PyResult<String> {
     let mut ap: AllPayload = serde_json::from_str(payload)
         .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    // mode state brut : tout le routage (plusieurs nets / un seul) se fait ici,
+    // via le même A* interne — aucune logique de routage côté Python
+    if let Some(st) = ap.state.take() {
+        return router::route_from_state(&st, ap.route_nets.as_deref(), &ap.remove, ap.grid);
+    }
+    let base_payload: Payload = serde_json::from_value(ap.base.clone())
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let mut ap_base = base_payload;
     let total = ap.nets.len();
     let mut results: Vec<serde_json::Value> = Vec::new();
     let t_batch = std::time::Instant::now();
@@ -560,7 +601,7 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
     // width propre by net : corridor of segments already routed = w/2 + w_self/2 + clearance
     let net_widths: std::collections::HashMap<u32, f64> = ap.nets.iter()
         .map(|j| (j.net_id, j.width.unwrap_or(0.2))).collect();
-    ap.base.net_widths = net_widths.iter().map(|(k, v)| (*k, *v)).collect();
+    ap_base.net_widths = net_widths.iter().map(|(k, v)| (*k, *v)).collect();
     for (i, job) in ap.nets.iter().enumerate() {
         let t0 = std::time::Instant::now();
         // budget total épuisé : the nets restants sont marqués en échec sans A*
@@ -583,7 +624,7 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
                 ok = false;
                 break;
             }
-            let mut p = ap.base.clone();
+            let mut p = ap_base.clone();
             p.start = (sx, sy);
             p.goal = (gx, gy);
             p.start_layer = sl;
@@ -595,7 +636,7 @@ fn route_all(payload: &str, progress: PyObject) -> PyResult<String> {
                     expansions += out.expansions;
                     for mut seg in out.segments {
                         seg.width_mm = w_job; // width real of net (not the default 0.2)
-                        let l = ap.base.layer_names.iter().position(|n| *n == seg.layer).unwrap_or(0) as u8;
+                        let l = ap_base.layer_names.iter().position(|n| *n == seg.layer).unwrap_or(0) as u8;
                         acc_segs.push((seg.from[0], seg.from[1], seg.to[0], seg.to[1], l, seg.width_mm, job.net_id));
                         segments.push(seg);
                     }
@@ -810,7 +851,8 @@ fn halo_mark(payload: &str) -> PyResult<String> {
     let clr = p.clearance;
     for &(x1, y1, x2, y2, w, l, nid) in &p.segs {
         // corridor bord-a-bord : w/2 (segment) + clearance + w/2 (piste a venir)
-        let r_cells = (((w + clr) / p.grid).ceil() as i64).max(1);
+        let rf = ((w + clr + p.grid * std::f64::consts::FRAC_1_SQRT_2) / p.grid).max(0.5);
+        let r_cells = rf.ceil() as i64;
         let len = ((x2 - x1).hypot(y2 - y1)).max(p.grid);
         let steps = (len / (p.grid / 2.0)).ceil() as i64;
         let l = (l as usize).min(nl - 1);
@@ -823,7 +865,7 @@ fn halo_mark(payload: &str) -> PyResult<String> {
                 for y in (ccy - r_cells).max(0)..=(ccy + r_cells).min(ny as i64 - 1) {
                     let dx = x - ccx;
                     let dy = y - ccy;
-                    if dx * dx + dy * dy > r_cells * r_cells { continue; }
+                    if (dx * dx + dy * dy) as f64 > rf * rf { continue; }
                     let i = idx(x, y, l);
                     if p.remove {
                         if cnt[i] > 0 { cnt[i] -= 1; }
@@ -844,6 +886,119 @@ fn halo_mark(payload: &str) -> PyResult<String> {
 #[pyfunction]
 fn halo_clear() -> PyResult<String> {
     *HALO.lock().unwrap() = None;
+    Ok("{}".to_string())
+}
+
+/// Vide la grille ROUTED si elle correspond au board_uid donné : le prochain
+/// appel astar recrée une grille vierge pour ce uid et le payload Python
+/// renvoie alors TOUS les segments courants (resend complet, voir
+/// router_rust._rust_routed_uid). Utilisé après un rip-up.
+/// Vérification EXACTE (géométrie continue) d'un chemin contre les obstacles
+/// du payload (pads OBB, segments, vias) — appelé post-A* pour garantir
+/// qu'aucun segment rendu ne viole la clearance. Retourne la liste des
+/// obstacles en violation [{kind, idx, miss}].
+#[pyfunction]
+fn verify_path(payload: &str) -> PyResult<String> {
+    #[derive(Deserialize)]
+    struct V { #[serde(default)] segments: Vec<(f64, f64, f64, f64, u8, f64)> } // x1,y1,x2,y2,layer,w
+    #[derive(Deserialize)]
+    struct P {
+        #[serde(default)] n_layers: usize,
+        #[serde(default)] clearance: f64,
+        pad_layers: Vec<(f64, f64, f64, f64, f64, u32, u32)>,
+        #[serde(default)] segs: Vec<(f64, f64, f64, f64, u8, f64)>,
+        #[serde(default)] vias: Vec<(f64, f64, f64, u32)>,
+        #[serde(default)] net_id: u32,
+        #[serde(default)] own_w: f64,
+        segments: Vec<(f64, f64, f64, f64, u8, f64)>,
+    }
+    #[derive(Serialize)]
+    struct Bad { kind: String, idx: usize, miss: f64 }
+    let mut p: P = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let clr = p.clearance;
+    let nl = p.n_layers.max(1);
+    let mut out: Vec<Bad> = Vec::new();
+    for (x1, y1, x2, y2, l, w) in &p.segments {
+        let l = (*l as usize).min(nl - 1);
+        let w = *w;
+        // pads
+        for (i, &(px, py, pw, ph, prot, nid, mask)) in p.pad_layers.iter().enumerate() {
+            if nid == p.net_id || mask & (1u32 << l) == 0 { continue; }
+            // distance segment-OBB par échantillonnage dense
+            let len = (*x2 - *x1).hypot(*y2 - *y1).max(1e-9);
+            let steps = ((len / 0.05).ceil() as i64).max(2);
+            let mut dmin = f64::INFINITY;
+            for k in 0..=steps {
+                let t = k as f64 / steps as f64;
+                let cx = *x1 + t * (*x2 - *x1);
+                let cy = *y1 + t * (*y2 - *y1);
+                let d = crate::drc::point_obb_dist(cx, cy, px, py, pw, ph, prot);
+                if d < dmin { dmin = d; }
+            }
+            let miss = w / 2.0 + clr - dmin;
+            if miss > 1e-9 { out.push(Bad { kind: "pad".into(), idx: i, miss }); }
+        }
+        // segments
+        for (i, &(ax, ay, bx, by, l2, w2)) in p.segs.iter().enumerate() {
+            if (l2 as usize) != l { continue; }
+            let d = seg_seg_dist(*x1, *y1, *x2, *y2, ax, ay, bx, by);
+            let miss = w / 2.0 + w2 / 2.0 + clr - d;
+            if miss > 1e-9 { out.push(Bad { kind: "seg".into(), idx: i, miss }); }
+        }
+        // vias
+        for (i, &(vx, vy, vr, _mask)) in p.vias.iter().enumerate() {
+            let d = point_seg_dist(vx, vy, *x1, *y1, *x2, *y2);
+            let miss = w / 2.0 + vr + clr - d;
+            if miss > 1e-9 { out.push(Bad { kind: "via".into(), idx: i, miss }); }
+        }
+    }
+    Ok(serde_json::to_string(&out).unwrap())
+}
+
+fn seg_seg_dist(x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64, x4: f64, y4: f64) -> f64 {
+    let d = |px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64| point_seg_dist(px, py, ax, ay, bx, by);
+    d(x1, y1, x3, y3, x4, y4)
+        .min(d(x2, y2, x3, y3, x4, y4))
+        .min(d(x3, y3, x1, y1, x2, y2))
+        .min(d(x4, y4, x1, y1, x2, y2))
+        .min(if segs_intersect(x1, y1, x2, y2, x3, y3, x4, y4) { 0.0 } else { f64::INFINITY })
+}
+
+fn point_seg_dist(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    let dx = bx - ax; let dy = by - ay;
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 <= 0.0 { 0.0 } else { (((px - ax) * dx + (py - ay) * dy) / l2).clamp(0.0, 1.0) };
+    (px - (ax + t * dx)).hypot(py - (ay + t * dy))
+}
+
+fn segs_intersect(x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64, x4: f64, y4: f64) -> bool {
+    let o = |ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64| (by - ay) * (cx - bx) - (bx - ax) * (cy - by);
+    let d1 = o(x3, y3, x4, y4, x1, y1);
+    let d2 = o(x3, y3, x4, y4, x2, y2);
+    let d3 = o(x1, y1, x2, y2, x3, y3);
+    let d4 = o(x1, y1, x2, y2, x4, y4);
+    ((d1 > 0.0) != (d2 > 0.0)) && ((d3 > 0.0) != (d4 > 0.0))
+}
+
+#[pyfunction]
+fn routed_debug() -> PyResult<String> {
+    let r = ROUTED.lock().unwrap();
+    match r.as_ref() {
+        Some((u, v)) => Ok(format!("{{\"uid\":\"{}\",\"cells\":{}}}", u, v.iter().filter(|&&x| x != 0).count())),
+        None => Ok("{\"uid\":null}".to_string()),
+    }
+}
+
+#[pyfunction]
+fn routed_reset(payload: &str) -> PyResult<String> {
+    #[derive(Deserialize)]
+    struct P { #[serde(default)] board_uid: String }
+    let p: P = serde_json::from_str(payload)
+        .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+    let mut r = ROUTED.lock().unwrap();
+    if r.as_ref().map(|(u, _)| u.as_str()) == Some(p.board_uid.as_str()) {
+        *r = None;
+    }
     Ok("{}".to_string())
 }
 
@@ -887,6 +1042,68 @@ fn grid_candidates() -> PyResult<String> {
 }
 
 pub mod drc;
+#[path = "route.rs"]
+pub mod router;
+
+pub fn point_seg_dist_pub(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    let dx = bx - ax; let dy = by - ay;
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 <= 0.0 { 0.0 } else { (((px - ax) * dx + (py - ay) * dy) / l2).clamp(0.0, 1.0) };
+    (px - (ax + t * dx)).hypot(py - (ay + t * dy))
+}
+
+pub fn seg_seg_dist_pub(x1: f64, y1: f64, x2: f64, y2: f64, x3: f64, y3: f64, x4: f64, y4: f64) -> f64 {
+    let d = |px: f64, py: f64| point_seg_dist_pub(px, py, x3, y3, x4, y4);
+    let mut best = d(x1, y1).min(d(x2, y2));
+    best = best.min(point_seg_dist_pub(x3, y3, x1, y1, x2, y2)).min(point_seg_dist_pub(x4, y4, x1, y1, x2, y2));
+    if best <= 0.0 { return 0.0; }
+    // intersection ?
+    let o = |ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64| (by - ay) * (cx - bx) - (bx - ax) * (cy - by);
+    let (d1, d2, d3, d4) = (o(x3,y3,x4,y4,x1,y1), o(x3,y3,x4,y4,x2,y2), o(x1,y1,x2,y2,x3,y3), o(x1,y1,x2,y2,x4,y4));
+    if ((d1 > 0.0) != (d2 > 0.0)) && ((d3 > 0.0) != (d4 > 0.0)) { return 0.0; }
+    best
+}
+
+/// Marque des segments dans ROUTED avec owner=nid (passables pour ce net).
+pub fn mark_own_routed(board_uid: &str, width: f64, height: f64, grid: f64, clearance: f64,
+                        own_w: f64, n_layers: usize, nid: u32, segs: &[(f64, f64, f64, f64, u8, f64)]) {
+    let nx = (width / grid).round() as i64 + 1;
+    let ny = (height / grid).round() as i64 + 1;
+    let nl = n_layers.max(1);
+    let mut g = ROUTED.lock().unwrap();
+    if g.as_ref().map(|(u, _)| u.as_str()) != Some(board_uid) {
+        *g = Some((board_uid.to_string(), vec![0u32; (nx * ny) as usize * nl]));
+    }
+    let routed = &mut g.as_mut().unwrap().1;
+    let idx = |x: i64, y: i64, l: usize| ((x * ny + y) as usize) * nl + l;
+    let w_self = if own_w > 0.0 { own_w } else { 0.2 };
+    for &(x1, y1, x2, y2, l, w) in segs {
+        let rf = ((w / 2.0 + w_self / 2.0 + clearance) / grid).max(0.5);
+        let r_cells = rf.ceil() as i64;
+        let len = ((x2 - x1).hypot(y2 - y1)).max(grid);
+        let steps = (len / (grid / 2.0)).ceil() as i64;
+        for st in 0..=steps {
+            let t = st as f64 / steps as f64;
+            let ccx = ((x1 + t * (x2 - x1)) / grid).round() as i64;
+            let ccy = ((y1 + t * (y2 - y1)) / grid).round() as i64;
+            for x in (ccx - r_cells).max(0)..=(ccx + r_cells).min(nx - 1) {
+                for y in (ccy - r_cells).max(0)..=(ccy + r_cells).min(ny - 1) {
+                    let dx = x - ccx; let dy = y - ccy;
+                    if (dx * dx + dy * dy) as f64 <= rf * rf {
+                        let k = idx(x, y, l as usize);
+                        if routed[k] == 0 { routed[k] = nid; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Vide ROUTED si uid correspond (rip-up) — le prochain route_nets resend tout.
+pub fn routed_reset_uid(uid: &str) {
+    let mut r = ROUTED.lock().unwrap();
+    if r.as_ref().map(|(u, _)| u.as_str()) == Some(uid) { *r = None; }
+}
 
 #[pymodule]
 fn pcbc_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -897,12 +1114,16 @@ fn pcbc_rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(drc::drc_extensions, m)?)?;
     m.add_function(wrap_pyfunction!(drc::drc_placement, m)?)?;
     m.add_function(wrap_pyfunction!(astar_route, m)?)?;
-    m.add_function(wrap_pyfunction!(route_all, m)?)?;
+    m.add_function(wrap_pyfunction!(route, m)?)?;
     m.add_function(wrap_pyfunction!(auto_place, m)?)?;
     m.add_function(wrap_pyfunction!(prefill_grid, m)?)?;
     m.add_function(wrap_pyfunction!(halo_mark, m)?)?;
     m.add_function(wrap_pyfunction!(halo_info, m)?)?;
     m.add_function(wrap_pyfunction!(halo_clear, m)?)?;
+    m.add_function(wrap_pyfunction!(routed_reset, m)?)?;
+    m.add_function(wrap_pyfunction!(routed_debug, m)?)?;
+    m.add_function(wrap_pyfunction!(verify_path, m)?)?;
+    m.add_function(wrap_pyfunction!(router::unroute, m)?)?;
     m.add_function(wrap_pyfunction!(grid_candidates, m)?)?;
     Ok(())
 }

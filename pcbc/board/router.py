@@ -42,7 +42,7 @@ ROUTE_STATS = {"calls": 0, "timeouts": 0, "failures": 0, "ms_total": 0.0, "per_n
 def astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid_mm=0.1,
                 allow_via=True, via_cost=5.0, max_expansions=200000,
                 soft=False, penalty=3.0, history=None, time_budget_ms=2000,
-                pth_multilayer=False):
+                pth_multilayer=False, allow_plane_passage=None, plane_mult=None):
     """Route A* (Rust) between deux points. Returns {"segments", "vias"} or None.
     All call is capped to TIME_BUDGET_CAP_MS (60 s) quoi that on request.
     soft=True : the traces of others nets not bloquent not, they coutent
@@ -55,7 +55,8 @@ def astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid
                          max_expansions=max_expansions * 10,
                          soft=soft, penalty=penalty, history=history,
                          time_budget_ms=time_budget_ms, goal_layer=goal_layer,
-                         pth_multilayer=pth_multilayer)
+                         pth_multilayer=pth_multilayer,
+                         allow_plane_passage=allow_plane_passage, plane_mult=plane_mult)
     dt = (_time.perf_counter() - t0) * 1000.0
     ROUTE_STATS["calls"] += 1
     ROUTE_STATS["ms_total"] += dt
@@ -251,6 +252,7 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
         via_grid.setdefault((int(px // CELL), int(py // CELL)), []).append((px, py, pr, pn))
     # segments of others nets (bbox) for the test of path
     from .drc import _seg_rect_dist as _srd
+    trace_w = float(rules.get("trace_width_mm", 0.2))
     seg_grid = {}
     for nm, e in state.data["routing"]["nets"].items():
         for sg in e.get("segments", []):
@@ -263,7 +265,6 @@ def escape_fanout_pass(state, grid_mm=None, fine_pitch_mm=1.0, max_dist_mm=4.0,
                     seg_grid.setdefault((gx, gy), []).append((x0, y0, x1b, y1b, nm))
 
     from .drc import _seg_rect_dist
-    trace_w = float(rules.get("trace_width_mm", 0.2))
 
     def _remember_via(x, y, net):
         # via posé pendant la passe : il bloque les escapes des autres nets suivants
@@ -549,8 +550,13 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
         others.sort(key=lambda t: t[0])
         routed = False
         # points of passage declared (ng.waypoint) : chained between a and b
-        wps = (state.data.get("rules", {}).get("net_options", {}).get(net, {})
-               .get("waypoints", []))
+        net_opt = state.data.get("rules", {}).get("net_options", {}).get(net, {})
+        wps = net_opt.get("waypoints", [])
+        # option par net : passage par les plans d'alim autorisé (coûteux,
+        # dernier recours si aucun chemin sinon — on creuse le plan)
+        plane_ok = bool(net_opt.get("allow_plane_passage",
+                        state.data.get("rules", {}).get("allow_plane_passage", False)))
+        plane_pen = float(net_opt.get("plane_mult", 50.0))  # cher : on revient sur signaux dès que possible
         for _dist, b in others:
             result = None
             chain = [(wp["x"], wp["y"], wp.get("layer", a["layer"])) for wp in wps] + \
@@ -564,7 +570,17 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
                                             soft=soft, penalty=penalty, history=history,
                                             max_expansions=max_expansions,
                                             time_budget_ms=time_budget_ms,
-                                            pth_multilayer=pth_multilayer)
+                                            pth_multilayer=pth_multilayer,
+                                            allow_plane_passage=plane_ok, plane_mult=plane_pen)
+                    if leg is None and not plane_ok:
+                        # dernier recours : on autorise à creuser les plans (pénalité forte)
+                        leg = _astar_no_timeout(state, (cur[0], cur[1]), (gx_, gy_),
+                                                net=net, layer=cur[2], goal_layer=gl, grid_mm=g,
+                                                soft=soft, penalty=penalty, history=history,
+                                                max_expansions=max_expansions,
+                                                time_budget_ms=time_budget_ms,
+                                                pth_multilayer=pth_multilayer,
+                                                allow_plane_passage=True, plane_mult=plane_pen)
                     if leg is None:
                         ok_chain = False
                         break
@@ -891,7 +907,7 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None, total_budget
         for p in pads[1:]:
             px, py = _escape_pt(net, p)
             pairs.append((ax, ay, px, py, a["layer"]))
-        nid = net_ids.setdefault(net, len(net_ids) + 2)
+        nid = net_ids.setdefault(net, len(net_ids) + 100)
         jobs.append((net, nid, pairs))
     if not jobs:
         return {n: True for n in nets}
@@ -930,3 +946,143 @@ def connect_nets_batch(state, nets, grid_mm=None, progress_cb=None, total_budget
             via["pad_mm"] = rules["via_pad_mm"]
             state.add_via(net, via)
     return out
+
+
+def profile_failed_nets(state, nets=None):
+    """Profiling of each net that failed to route : pourquoi il est bloqué.
+
+    Pour chaque pad du net, on sonde 16 directions jusqu'à 3 mm et on
+    classe le premier obstacle rencontré (pad/via/segment d'un autre net,
+    cellule de plan d'un autre net, hors board/keep-out). On évalue aussi
+    si un via d'échappement est possible à proximité (couche adjacente libre).
+    Retourne une liste de dicts (un par net), triée par sévérité.
+    Générique : aucun nom de net/composant en dur.
+    """
+    import math as _m
+    from .drc import _pad_positions, board_rules, layer_order, layer_index
+    from .geometry import inside_board
+    from .planes import plane_contains
+
+    board = state.data["board"]
+    rules = board_rules(board)
+    clr = float(rules.get("clearance_mm", 0.2))
+    via_pad = float(rules.get("via_pad_mm", 0.6))
+    order = layer_order(state)
+    planes = [p for p in state.data.get("planes", {}).values()]
+
+    all_nets = state.data["routing"]["nets"]
+    if nets is None:
+        nets = [n for n, e in all_nets.items() if not e.get("segments")]
+
+    # index spatial des obstacles des autres nets
+    pads_o, vias_o, segs_o = [], [], []
+    for ref, entry in state.data["placement"].items():
+        for p in _pad_positions(ref, entry):
+            pads_o.append((p["x"], p["y"], p.get("net"), p))
+    for nname, e in all_nets.items():
+        for v in e.get("vias", []):
+            vias_o.append((v["x"], v["y"], nname, v))
+        for s in e.get("segments", []):
+            segs_o.append((s["from"], s["to"], nname, s))
+
+    def _obstacle_at(x, y, net, layer):
+        """Premier obstacle à (x,y) sur `layer` pour un autre net, ou None."""
+        li = layer_index(state, layer) if layer in order else None
+        for (px, py, pnet, p) in pads_o:
+            if pnet == net or pnet is None:
+                continue
+            # pad bloque sa couche (SMD) ou toutes (PTH)
+            pl = p.get("layer", "top")
+            if p.get("drill_mm") or pl == layer or li is None:
+                w = float(p.get("w_mm", p.get("size_mm", 1.0)))
+                h = float(p.get("h_mm", w))
+                if abs(px - x) <= w / 2 + clr and abs(py - y) <= h / 2 + clr:
+                    return ("pad", pnet)
+        for (vx, vy, vnet, v) in vias_o:
+            if vnet == net:
+                continue
+            if _m.hypot(vx - x, vy - y) < float(v.get("pad_mm", 0.6)) / 2 + clr:
+                return ("via", vnet)
+        for (a, b, snet, s) in segs_o:
+            if snet == net:
+                continue
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            l2 = dx * dx + dy * dy
+            t = 0.0 if l2 == 0 else max(0.0, min(1.0, ((x - a[0]) * dx + (y - a[1]) * dy) / l2))
+            if _m.hypot(x - (a[0] + t * dx), y - (a[1] + t * dy)) < float(s.get("width_mm", 0.2)) / 2 + clr:
+                return ("segment", snet)
+        for pl in planes:
+            if pl.get("net") == net:
+                continue
+            if pl.get("layer") == layer and plane_contains(pl, board, x, y):
+                return ("plan", pl.get("net"))
+        if not inside_board(state, x, y, margin=clr):
+            return ("hors_board", None)
+        return None
+
+    reports = []
+    for net in nets:
+        pads = [p for ref, e in state.data["placement"].items()
+                for p in _pad_positions(ref, e) if p.get("net") == net]
+        if not pads:
+            continue
+        pad_reports = []
+        for p in pads:
+            counts = {"pad": 0, "via": 0, "segment": 0, "plan": 0, "hors_board": 0}
+            nearest = None
+            for k in range(16):
+                a = 2 * _m.pi * k / 16
+                ux, uy = _m.cos(a), _m.sin(a)
+                for r in (0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 2.5, 3.0):
+                    x, y = p["x"] + ux * r, p["y"] + uy * r
+                    ob = _obstacle_at(x, y, net, p.get("layer", "top"))
+                    if ob:
+                        counts[ob[0]] += 1
+                        if nearest is None or r < nearest[0]:
+                            nearest = (r, ob[0], ob[1])
+                        break
+            # via d'échappement possible ? (couche adjacente libre à < 2 mm)
+            li = order.index(p.get("layer", "top")) if p.get("layer", "top") in order else 0
+            escape = False
+            for dl in (1, 2):
+                for li2 in (li - dl, li + dl):
+                    if 0 <= li2 < len(order):
+                        lay2 = order[li2]
+                        for k in range(8):
+                            a = 2 * _m.pi * k / 8
+                            for r in (0.5, 1.0, 1.5, 2.0):
+                                x, y = p["x"] + _m.cos(a) * r, p["y"] + _m.sin(a) * r
+                                if _obstacle_at(x, y, net, lay2) is None:
+                                    escape = True
+                                    break
+                            if escape:
+                                break
+                    if escape:
+                        break
+                if escape:
+                    break
+            pad_reports.append({
+                "ref": p.get("ref"), "x": round(p["x"], 3), "y": round(p["y"], 3),
+                "layer": p.get("layer", "top"),
+                "obstacles_16dir": counts, "nearest": nearest, "escape_via_possible": escape,
+            })
+        # classification globale du blocage
+        tot = {k: sum(pr["obstacles_16dir"][k] for pr in pad_reports) for k in
+               ("pad", "via", "segment", "plan", "hors_board")}
+        dom = max(tot, key=tot.get) if any(tot.values()) else None
+        if dom == "pad":
+            cause = "champ de pads dense autour des pads du net (couloir < clearance)"
+        elif dom == "plan":
+            cause = "couche plan bloque le passage (remplissage/antipad ou allow_plane_passage)"
+        elif dom == "segment":
+            cause = "pistes d'autres nets déjà routées ferment le couloir (ordre de routage)"
+        elif dom == "via":
+            cause = "vias d'autres nets ferment le couloir"
+        elif dom == "hors_board":
+            cause = "pad proche du bord/hors outline"
+        else:
+            cause = "aucun obstacle proche : échec A* par budget/timeout, pas par blocage géométrique"
+        reports.append({"net": net, "pads": len(pads), "obstacles_total": tot,
+                        "cause_dominante": cause, "detail_pads": pad_reports})
+    reports.sort(key=lambda r: -sum(r["obstacles_total"].values()))
+    return reports

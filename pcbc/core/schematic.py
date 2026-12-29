@@ -8,6 +8,12 @@ class DRCError(Exception):
     pass
 
 
+# Constante de net pour les broches non connectées : toute pin de type
+# IOType.NC y est rattachée automatiquement (aucun pin oublié), et ce net
+# n'est jamais routé (il ne compte pas dans les nets à router).
+NC = "NC"
+
+
 _current = None
 
 
@@ -204,6 +210,12 @@ class Schematic:
         warnings = []
         mounted = [c for c in self.components if c.mounted]
 
+        # obligation du langage : une pin non connectée doit être de type NC,
+        # et est rattachée à la constante NC (aucun pin oublié, net non routé)
+        for c in mounted:
+            for p in c.pins:
+                if p.io.type == IOType.NC and p.net is None:
+                    self._attach(p, self.net(NC))
         for c in mounted:
             for p in c.pins:
                 if p.io.type != IOType.NC and p.net is None:

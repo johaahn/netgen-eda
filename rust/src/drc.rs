@@ -1340,6 +1340,63 @@ pub fn drc_routing(payload: &str) -> PyResult<String> {
             }
         }
     }
+    // clearance via <-> cuivre de nets différents (le pad du via couvre chaque layer de [lo, hi])
+    for (i, v) in p.vias.iter().enumerate() {
+        let r = v.pad / 2.0;
+        for s in &p.segs {
+            if s.net == v.net || !(v.lo <= s.layer && s.layer <= v.hi) {
+                continue;
+            }
+            let gap = seg_seg_dist(v.x, v.y, v.x, v.y, s.x1, s.y1, s.x2, s.y2) - r - s.w / 2.0;
+            if gap < p.clearance - 1e-4 {
+                out.push(Viol::new("net_clearance", v.net.clone(), v.x, v.y, format!(
+                    "clearance between via of {} and trace of {} : {:.3} mm < {:.3} mm required",
+                    v.net, s.net, gap, p.clearance)));
+            }
+        }
+        for pad in &p.pads {
+            if pad.net.is_empty() || pad.net == v.net {
+                continue;
+            }
+            if !(v.lo <= pad.layer && pad.layer <= v.hi) && pad.drill.is_none() {
+                continue;
+            }
+            let d = match pad.w {
+                Some(w) if is_capsule(pad) => {
+                    let (s1, s2) = capsule_spine(pad.x, pad.y, w, pad.h.unwrap_or(pad.size), pad.rot);
+                    seg_seg_dist(v.x, v.y, v.x, v.y, s1.0, s1.1, s2.0, s2.1)
+                        - w.min(pad.h.unwrap_or(pad.size)) / 2.0
+                }
+                Some(w) => point_obb_dist(v.x, v.y, pad.x, pad.y, w, pad.h.unwrap_or(pad.size), pad.rot),
+                None => (pad.x - v.x).hypot(pad.y - v.y) - pad.size / 2.0,
+            };
+            let gap = d - r;
+            if gap < p.clearance - 1e-4 {
+                out.push(Viol::new("net_clearance", v.net.clone(), v.x, v.y, format!(
+                    "clearance between via of {} and pad of {} ({}) : {:.3} mm < {:.3} mm required",
+                    v.net, pad.ref_, pad.net, gap, p.clearance)));
+            }
+            if let Some(hd) = pad.drill {
+                let gap_h = (pad.x - v.x).hypot(pad.y - v.y) - v.drill / 2.0 - hd / 2.0;
+                if gap_h < p.clearance - 1e-4 {
+                    out.push(Viol::new("hole_clearance", v.net.clone(), v.x, v.y, format!(
+                        "hole-to-hole clearance between via of {} and pad of {} ({}) : {:.3} mm < {:.3} mm required",
+                        v.net, pad.ref_, pad.net, gap_h, p.clearance)));
+                }
+            }
+        }
+        for (j, w) in p.vias.iter().enumerate() {
+            if j <= i || w.net == v.net || !(v.lo <= w.hi && w.lo <= v.hi) {
+                continue;
+            }
+            let gap = (v.x - w.x).hypot(v.y - w.y) - r - w.pad / 2.0;
+            if gap < p.clearance - 1e-4 {
+                out.push(Viol::new("net_clearance", v.net.clone(), v.x, v.y, format!(
+                    "clearance between via of {} and via of {} : {:.3} mm < {:.3} mm required",
+                    v.net, w.net, gap, p.clearance)));
+            }
+        }
+    }
     Ok(serde_json::to_string(&out).unwrap())
 }
 

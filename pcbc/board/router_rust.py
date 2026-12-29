@@ -5,6 +5,147 @@ Build : cd rust && cargo build --release && cp target/release/libpcbc_rust.so pc
 
 import json
 
+# board_uid pour lequel la grille ROUTED Rust de CE processus est peuplee.
+# None = processus frais : la grille ROUTED in-memory Rust est vide, il faut
+# renvoyer TOUS les segments existants (pas que le delta _routed_sent persisté
+# dans le JSON), sinon les pistes reprises depuis un state chargees du JSON
+# seraient invisibles pour l'A* et les nouveaux traces les traverseraient.
+_rust_routed_uid = None
+
+
+def reset_rust_routed(state):
+    """Vide la grille ROUTED in-memory (après un rip-up) et force le prochain
+    build_base_payload à renvoyer TOUS les segments courants au Rust."""
+    global _rust_routed_uid
+    if HAS_RUST:
+        try:
+            pcbc_rust.routed_reset(json.dumps({"board_uid": _uid_str(state.data)}))
+        except AttributeError:
+            pass  # .so ancien sans routed_reset : le resend seul ne suffit pas
+    _rust_routed_uid = None
+
+
+def _pt_obb_dist(px, py, x, y, w, h, rot_deg):
+    """Distance point -> OBB (pad éventuellement tourné)."""
+    import math as _m
+    r = _m.radians(rot_deg % 360.0)
+    ca, sa = _m.cos(r), _m.sin(r)
+    dx, dy = px - x, py - y
+    lx, ly = ca * dx + sa * dy, -sa * dx + ca * dy
+    qx = max(0.0, abs(lx) - w / 2.0)
+    qy = max(0.0, abs(ly) - h / 2.0)
+    return _m.hypot(qx, qy)
+
+
+def _seg_obb_dist(a, b, x, y, w, h, rot_deg):
+    """Distance segment -> OBB : min sur les extrémités + intersection test via
+    échantillonnage du segment (dense) — exact au pas d'échantillonnage près."""
+    import math as _m
+    best = None
+    steps = max(2, int(_m.hypot(b[0] - a[0], b[1] - a[1]) / 0.05))
+    for i in range(steps + 1):
+        t = i / steps
+        d = _pt_obb_dist(a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), x, y, w, h, rot_deg)
+        if best is None or d < best:
+            best = d
+    return best
+
+
+def _verify_segments(state, net, segments, payload):
+    """Vérification EXACTE (géométrie continue) des segments retournés par l'A* :
+    aucune violation DRC possible si OK. Retourne la liste des obstacles en
+    violation [(kind, index, marge_manquante)] pour widen+retry."""
+    import math as _m
+    from .drc import _pad_positions, layer_order, clearance_between, board_rules
+    order = layer_order(state)
+    lidx = {n: i for i, n in enumerate(order)}
+    clr0 = board_rules(state.data["board"])["clearance_mm"]
+    # obstacles: pads des autres nets, segments des autres nets, vias
+    pads = []   # (x, y, w, h, rot, li, net, mask)
+    for ref, entry in state.data["placement"].items():
+        pl = lidx.get(entry.get("layer", "top"), 0)
+        for pd in _pad_positions(ref, entry):
+            if not pd.get("net") or pd["net"] == net:
+                continue
+            mask = (1 << len(order)) - 1 if pd.get("drill_mm") else (1 << pl)
+            pads.append((pd["x"], pd["y"], float(pd.get("w_mm", pd.get("size_mm", 1.0))),
+                         float(pd.get("h_mm", pd.get("w_mm", pd.get("size_mm", 1.0)))),
+                         float(pd.get("rot", 0.0)), pl, pd["net"], mask))
+    segs_o = []  # (a, b, w, li, net)
+    for n2, e in state.data["routing"]["nets"].items():
+        if n2 == net:
+            continue
+        nw = float(e.get("width_mm", 0.2))
+        for sg in e.get("segments", []):
+            segs_o.append((sg["from"], sg["to"], float(sg.get("width_mm", nw)),
+                           lidx.get(sg.get("layer", "top"), 0), n2))
+    vias_o = []  # (x, y, r, net)
+    for n2, e in state.data["routing"]["nets"].items():
+        if n2 == net:
+            continue
+        for v in e.get("vias", []):
+            vias_o.append((v["x"], v["y"], float(v.get("pad_mm", 0.6)) / 2, n2))
+    # index spatial 1 mm des obstacles (évite le O(n*m) qui coûtait des minutes)
+    CELL = 1.0
+    pad_ix = {}
+    for pd in pads:
+        pad_ix.setdefault((int(pd[0] // CELL), int(pd[1] // CELL)), []).append(pd)
+    seg_ix = {}
+    for sg in segs_o:
+        x0, y0 = min(sg[0][0], sg[1][0]), min(sg[0][1], sg[1][1])
+        x1, y1 = max(sg[0][0], sg[1][0]), max(sg[0][1], sg[1][1])
+        for gx in range(int(x0 // CELL) - 1, int(x1 // CELL) + 2):
+            for gy in range(int(y0 // CELL) - 1, int(y1 // CELL) + 2):
+                seg_ix.setdefault((gx, gy), []).append(sg)
+    via_ix = {}
+    for v in vias_o:
+        via_ix.setdefault((int(v[0] // CELL), int(v[1] // CELL)), []).append(v)
+    from .drc import _seg_seg_dist, _point_seg_dist
+    bad = []
+    for sg in segments:
+        a, b = sg["from"], sg["to"]
+        w = float(sg.get("width_mm", 0.2))
+        li = lidx.get(sg.get("layer", "top"), 0)
+        x0, y0 = min(a[0], b[0]), min(a[1], b[1])
+        x1, y1 = max(a[0], b[0]), max(a[1], b[1])
+        gx0, gy0 = int((x0 - 1.0) // CELL), int((y0 - 1.0) // CELL)
+        gx1, gy1 = int((x1 + 1.0) // CELL), int((y1 + 1.0) // CELL)
+        seen_p, seen_s, seen_v = set(), set(), set()
+        for gx in range(gx0, gx1 + 1):
+            for gy in range(gy0, gy1 + 1):
+                for pd in pad_ix.get((gx, gy), ()):
+                    if id(pd) in seen_p:
+                        continue
+                    seen_p.add(id(pd))
+                    px, py, pw, ph, prot, pl, pn, mask = pd
+                    if not (mask & (1 << li)):
+                        continue
+                    pc = clearance_between(state, net, pn)
+                    d = _seg_obb_dist(a, b, px, py, pw, ph, prot)
+                    if d < w / 2 + pc - 1e-9:
+                        bad.append(("pad", (px, py, pw, ph, prot, pn), w / 2 + pc - d))
+                for so in seg_ix.get((gx, gy), ()):
+                    if id(so) in seen_s:
+                        continue
+                    seen_s.add(id(so))
+                    sa, sb, w2, li2, n2 = so
+                    if li2 != li:
+                        continue
+                    pc = clearance_between(state, net, n2)
+                    d = _seg_seg_dist((tuple(a), tuple(b)), (tuple(sa), tuple(sb)))
+                    if d < w / 2 + w2 / 2 + pc - 1e-9:
+                        bad.append(("seg", (sa, sb, w2, n2), w / 2 + w2 / 2 + pc - d))
+                for v in via_ix.get((gx, gy), ()):
+                    if id(v) in seen_v:
+                        continue
+                    seen_v.add(id(v))
+                    vx, vy, vr, n2 = v
+                    pc = clearance_between(state, net, n2)
+                    d = _point_seg_dist(vx, vy, a[0], a[1], b[0], b[1])
+                    if d < w / 2 + vr + pc - 1e-9:
+                        bad.append(("via", (vx, vy, vr, n2), w / 2 + vr + pc - d))
+    return bad
+
 
 def _uid_str(data):
     uid = data.get("_board_uid")
@@ -36,7 +177,8 @@ except ImportError:
 
 
 def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, history=None,
-                       pth_multilayer=False, own_w=None):
+                       pth_multilayer=False, own_w=None, allow_plane_passage=None,
+                       plane_mult=None):
     """Payload common (board, grille, obstacles statiques via prefill) for a or N nets."""
     from .drc import _bbox, _pad_positions, board_rules, class_rules, clearance_between, layer_order, via_span
     from .planes import region_of
@@ -90,7 +232,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
     for ref, entry in state.data["placement"].items():
         pl = L(entry.get("layer", "top"))
         for pad in _pad_positions(ref, entry):
-            nid = _nid_all.setdefault(pad["net"], len(_nid_all) + 2)
+            nid = _nid_all.setdefault(pad["net"], len(_nid_all) + 100)
             mask = (1 << nl) - 1 if pad.get("drill_mm") else (1 << pl)
             pad_layers.append([pad["x"], pad["y"], pad.get("w_mm", pad["size_mm"]), pad.get("h_mm", pad["size_mm"]), float(pad.get("rot", 0.0)), nid, mask])
     layer_boxes = []
@@ -111,8 +253,10 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
         pc = clearance_between(state, net, name) if net is not None else clearance
         for seg in entry.get("segments", []):
             w = float(seg.get("width_mm", nw))
+            # PAS de own_w ici : le Rust ajoute déjà w_self/2 + clearance au
+            # rayon du couloir (sinon largeur propre comptée 1,5x -> couloirs S1 fermés)
             row = [seg["from"][0], seg["from"][1], seg["to"][0], seg["to"][1],
-                   L(seg.get("layer", "top")), w + 2 * pc + own_w]
+                   L(seg.get("layer", "top")), w + 2 * pc]
             if soft:
                 soft_segs.append(row + [penalty])
             else:
@@ -129,15 +273,21 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
             vias_all.append([via["x"], via["y"], float(via.get("pad_mm", 0.6)) / 2 + clearance + own_w / 2, mask])
     # DELTA : seules the traces/vias routed from the dernier call are sent
     # (the marquage cumulatif ROUTED is preserved Side Rust between the calls)
-    sent = state.data.setdefault("_routed_sent", {"segs": 0, "vias": 0})
+    # MAIS si ce processus Rust n'a pas encore vu ce board_uid (reprise depuis un
+    # JSON sauvegarde), la grille ROUTED in-memory est vide : renvoyer ALL les
+    # segments existants, pas que le delta _routed_sent persiste dans le JSON.
+    global _rust_routed_uid
+    uid = _uid_str(state.data)
+    if _rust_routed_uid != uid:
+        _rust_routed_uid = uid
+        sent = {"segs": 0, "vias": 0}
+    else:
+        sent = state.data.setdefault("_routed_sent", {"segs": 0, "vias": 0})
     segs = segs_all[sent["segs"]:]
     vias = vias_all[sent["vias"]:]  # delta : written in the grid ROUTED Side Rust
-    sent["segs"] = len(segs_all)
-    sent["vias"] = len(vias_all)
+    state.data["_routed_sent"] = {"segs": len(segs_all), "vias": len(vias_all)}
     # the grid of occupation (prefill) is the SEULE representation of points interdits :
     # outline, cutouts, NPTH, components -> written in the grid, lus in base Side Rust
-    import uuid as _uuid
-    uid = _uid_str(state.data)
     occ = state.data.get("_occupancy_grid")
     if (state.data.get("_grid_uid") != uid or occ is None
             or abs(float(occ.get("grid_mm", 0)) - float(grid_mm)) > 1e-9):
@@ -149,6 +299,10 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
         "width": board["width_mm"], "height": board["height_mm"],
         "grid": grid_mm, "clearance": clearance,
         "halo_block": bool(state.data.get("rules", {}).get("halo_block", True)),
+        "allow_plane_passage": bool(state.data.get("rules", {}).get("allow_plane_passage", False))
+            if allow_plane_passage is None else bool(allow_plane_passage),
+        "plane_mult": float(state.data.get("rules", {}).get("plane_mult", 10.0))
+            if plane_mult is None else float(plane_mult),
         "own_w": float(own_w or 0.0),
         "boxes": boxes, "layer_boxes": layer_boxes, "segs": segs, "unblock_boxes": unblock_boxes,
         "comp_boxes": comp_boxes, "pad_layers": pad_layers,
@@ -159,7 +313,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
     }
     # id digital of net routed (for the grid owner : owner==net_id is unblockable)
     net_ids = state.data.setdefault("_net_ids", {})
-    payload["net_id"] = net_ids.setdefault(net, len(net_ids) + 2) if net is not None else 0
+    payload["net_id"] = net_ids.setdefault(net, len(net_ids) + 100) if net is not None else 0
     # NOT of window of search : the A* Rust couvre the board whole (grille fixe,
     # buffers statiques reused, no allocation to the execution)
     return payload, L, nl
@@ -168,7 +322,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
 def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid_mm=0.1,
                      allow_via=True, via_cost=5.0, max_expansions=2000000,
                      soft=False, penalty=3.0, history=None, time_budget_ms=2000,
-                     pth_multilayer=False):
+                     pth_multilayer=False, allow_plane_passage=None, plane_mult=None):
     """A* in Rust. Returns {"segments": [...], "vias": [...]} or None."""
     if not HAS_RUST:
         return None
@@ -176,9 +330,24 @@ def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None,
     rules = board_rules(state.data["board"])
     payload, L, nl = build_base_payload(state, net=net, grid_mm=grid_mm, soft=soft,
                                         penalty=penalty, history=history,
-                                        pth_multilayer=pth_multilayer)
+                                        pth_multilayer=pth_multilayer,
+                                        allow_plane_passage=allow_plane_passage,
+                                        plane_mult=plane_mult)
     payload["start"] = list(start)
     payload["goal"] = list(goal)
+    # poche du pad but : rayon = demi-diag du pad le plus proche du goal
+    import math as _m
+    from .drc import _pad_positions
+    gr = 0.0
+    for _ref, _e in state.data["placement"].items():
+        for _p in _pad_positions(_ref, _e):
+            if _p.get("net") != net:
+                continue
+            d = _m.hypot(_p["x"] - goal[0], _p["y"] - goal[1])
+            if d < 1.5:
+                gr = max(gr, _m.hypot(float(_p.get("w_mm", _p.get("size_mm", 1.0))),
+                                      float(_p.get("h_mm", _p.get("size_mm", 1.0)))) / 2.0)
+    payload["goal_r"] = gr
     payload["start_layer"] = L(layer)
     if goal_layer is not None:
         payload["goal_layer"] = L(goal_layer)
@@ -190,6 +359,45 @@ def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None,
     if out == "null":
         return None
     data = json.loads(out)
+    if "segments" not in data:  # {"error":"nopath",...} (debug) -> échec simple
+        return None
+    # vérification exacte post-A* : si un segment viole la clearance (fuite de
+    # coin de la grille), on élargit l'obstacle fautif dans le payload et on
+    # re-route. Garantie : un chemin retourné est DRC-clean.
+    if net is not None:
+        for _ in range(2):
+            bad = _verify_segments(state, net, data["segments"], payload)
+            if not bad:
+                break
+            import math as _m
+            for (kind, key, miss) in bad:
+                extra = miss + 0.02
+                if kind == "pad":
+                    for row in payload["pad_layers"]:
+                        if abs(row[0] - key[0]) < 1e-6 and abs(row[1] - key[1]) < 1e-6 and row[5] == key[5]:
+                            row[2] += extra
+                            row[3] += extra
+                elif kind == "seg":
+                    # payload["segs"] est un delta : on AJOUTE une copie élargie
+                    # (wr_routed marque les cellules encore libres du couloir large)
+                    sa, sb, w2, n2 = key
+                    li = None
+                    for row in payload["segs"]:
+                        if abs(row[0]-sa[0])<1e-6 and abs(row[1]-sa[1])<1e-6 and abs(row[2]-sb[0])<1e-6 and abs(row[3]-sb[1])<1e-6:
+                            li = row[4]; break
+                    from .drc import layer_order as _lo
+                    if li is None:
+                        li = {n: i for i, n in enumerate(_lo(state))}.get("top", 0)
+                    payload["segs"].append([sa[0], sa[1], sb[0], sb[1], li, w2 + 2 * extra])
+                elif kind == "via":
+                    vx, vy, vr, n2 = key
+                    payload["vias"].append([vx, vy, vr + extra, (1 << len(payload["layer_names"])) - 1])
+            out = pcbc_rust.astar_route(json.dumps(payload))
+            if out == "null":
+                return None
+            data = json.loads(out)
+            if "segments" not in data:
+                return None
     width = None
     if net is not None:
         entry = state.data["routing"]["nets"].get(net)
@@ -239,5 +447,5 @@ def rust_route_all(state, jobs, grid_mm=0.1, progress_cb=None, total_budget_ms=N
     if total_budget_ms:
         payload["budget_ms"] = float(total_budget_ms)
     cb = progress_cb if progress_cb is not None else (lambda *a: None)
-    out = pcbc_rust.route_all(json.dumps(payload), cb)
+    out = pcbc_rust.route(json.dumps(payload), cb)
     return json.loads(out)

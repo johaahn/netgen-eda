@@ -210,6 +210,20 @@ class BoardProject:
         """Nets of the netlist (named to the flight if anonymes), COMPUTED to the request."""
         return sorted({self.resolve_net(n) for n in self.schematic.nets})
 
+    @property
+    def routable_nets(self):
+        """Nets à router : expected_nets SANS la constante NC et sans les nets
+        monopad (un seul pad = rien à router, par définition)."""
+        from ..core.schematic import NC
+        from .drc import _pad_positions
+        count = {}
+        for ref, e in self.state.data["placement"].items():
+            for p in _pad_positions(ref, e):
+                n = p.get("net")
+                if n:
+                    count[n] = count.get(n, 0) + 1
+        return [n for n in self.expected_nets if n != NC and count.get(n, 0) >= 2]
+
     def __getattr__(self, name):
         # Delegation transparente towards BoardState (place, preplace, add_plane, ...)
         return getattr(self.state, name)
@@ -866,7 +880,7 @@ class BoardProject:
             else:
                 for n in nets:
                     results[n] = self.route(by_name[n], grid_mm=grid_mm)
-        singles = [net for net in self.expected_nets
+        singles = [net for net in self.routable_nets
                    if not (skip_plane_nets and net in plane_nets) and net not in paired_nets]
         # rails of alim/ground of abord : on a shape constraint (anneau) their traces
         # peuvent close of corridors and bloquer the signaux routed after

@@ -8,6 +8,8 @@ Companion skill: `docs/PCB_PLACEMENT_ROUTING.md` (best practices).
 
 ---
 
+Voir aussi [STRATEGY_INVENTORY.md](STRATEGY_INVENTORY.md) : inventaire de stratégie par classe (ordre, fanout, échappement de footprint, couches, largeurs) + profiling.
+
 ## 1. Analysis recipe (run on any routed board)
 
 From the routed state (segments, vias, planes, nets), compute:
@@ -66,15 +68,30 @@ From the routed state (segments, vias, planes, nets), compute:
   model may indicate the placement from its own in-context analysis of the
   netlist, but it must NOT reuse the placement produced for another scenario
   or imported from a reference board file — that would bias the measurement.
+- Unconnected pins go on the `NC` constant net (language rule: no pin may be
+  left unassigned). Single-pad nets and the `NC` net are NOT routing targets
+  and are excluded from routed-net counts.
+- The algorithm is not the lever: a human routes a dense board to 100 % by
+  hand WITHOUT rip-up/reroute — by strategy (layer discipline, escape vias
+  before the batch, route order). If an auto pass saturates, fix the
+  strategy/order, not the per-net budget or a rip-up loop.
+- Per-net last resort: if a net finds no path, allow it to cross power
+  planes ("dig through the plane") via `net_options[net].allow_plane_passage`
+  — the crossing is expensive (`plane_mult`, default 50x per plane cell) so
+  the path returns to signal layers as soon as possible.
+- The A* grid must never emit a DRC error: obstacle blocking is inflated by
+  half a cell diagonal (rasterization margin), so any segment between free
+  cell centers stays ≥ clearance from every obstacle.
 
 ## 4. Common residual failure modes
 
 | Symptom | Generic cause | Fix |
 |---|---|---|
-| "no path" on a net near a connector | dense pad field blocks all directions on the pad layer | escape fanout / via-in-pad for PTH, or route the net first while open |
+| "no path" on a net near a connector | dense pad field blocks all directions on the pad layer | escape fanout COMPLET (every fine-pitch pad gets an escape via, incl. other nets' pads) BEFORE the batch / via-in-pad for PTH; a partial fanout leaves corridors closed |
+| net fails in auto but routes in the human reference | compare the reference route (layers/vias/length): usually the reference freed the corridors first (escape vias) or kept the net on an outer layer — fix the strategy/order, not the A* budget |
 | clearance errors on plane nets after stitching | stitching via too close to another net's copper | stitch earlier (before batch), smaller via, respect clearance |
 | clearance errors at board edge | stitch/escape via placed outside the outline | clamp all auto-placed vias inside the outline with margin |
-| nets counted differently between runs | single-pad nets are not routable | register every netlist net in the routing state so counts are comparable |
+| nets counted differently between runs | single-pad nets and the `NC` net are not routable | exclude them from the routable-net count (never route them) |
 
 ## 5. Fine-pitch pad fields (pixel math, grid-quantized)
 

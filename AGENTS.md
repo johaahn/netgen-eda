@@ -118,6 +118,11 @@ Before ALL evolution/feature of code, suivre imperatively :
    API of langage change (nouvelle function, option, behavior) ;
 3. **Tests unitaires + e2e maintenus** : each feature a of tests unitaires and, when
    it is is a scenario required, a e2e until at livrables re-parsed (`tests/test_e2e.py`) ;
+   **Procédure de test numéroté** (pour ne plus se perdre dans les tests) :
+   `python3 tests/run_numbered.py [cible]` numérote chaque test **T001, T002, …**
+   (ordre alphabétique stable de l'id unittest) et affiche **à l'exécution** une ligne
+   par test : `T007  OK  tests.test_board.TestX.test_y  (0.03s)` — toujours citer le numéro
+   T### quand on parle d'un test (rapports, discussions, exigences R#) ;
 4. **Cadrage legal** : for the normes (IPC…), formuler « conforme at rules usuelles
    inspired of the IPC-xxxx » — never of logo/marque nor of certification claimed,
    never of reproduction verbatim of tables copyrighted ;
@@ -132,3 +137,47 @@ Before ALL evolution/feature of code, suivre imperatively :
    if a call bute on the 60 s, on investigue the SOURCE (obstacle, ordre of
    routing, escape manquant), not the budget. The runs longs vont in back-plan
    with output towards a file, and on not done that of lectures instantaneous then.
+
+## 5. Stratégie de routage apprise des cartes de référence (objectif : S3 à 100 %) — voir R11/R12/R13 dans docs/REQUIREMENTS.md
+
+S1 (référence routée à la main) et S2 (placement référence + routage auto)
+existent pour extraire la stratégie humaine ; à la fin seule S3 compte
+(placement + routage 100 % auto, sans référence). Règles extraites,
+génériques (aucun nom de carte/net/composant) :
+
+1. **Discipline de couches** : signaux uniquement sur les couches externes,
+   couches internes réservées aux plans ; changement de couche par un via
+   au croisement.
+2. **Diagonales 45°** : couloir diagonal entre rangées de pads ~p·√2/2, plus
+   large que le couloir droit.
+3. **Couloir = p − pad_travers − 2·clearance − w** : si ≤ 0, AUCUNE piste
+   droite ne tient entre les pads → **via d'échappement obligatoire par pad
+   fine-pitch, posé AVANT le batch** (passe d'escape fanout, via_in_pad pour
+   les PTH). La largeur de piste n'est PAS le levier quand la clearance domine.
+4. **Ordre** : escape fanout d'abord, puis nets fine-pitch (priorité), rails,
+   puis nets restants par HPWL croissant ; routage avec passage sur plans
+   autorisé si blocage (pénalité dans l'A*), plans remplis à la fin (antipads
+   auto), raccordement par vias de stitching si un plan est isolé.
+5. **C'est la stratégie, pas l'algorithme** : l'humain route à la main
+   SANS rip-up/reroute — il atteint 100 % par la discipline (règles 1-4),
+   pas par des passes de rip-up. Ne pas ajouter de rip-up/reroute au routeur :
+   si un net bloque, c'est l'ordre/la stratégie qui est wrong, pas le budget.
+6. **Nets non routables** : une broche non connectée est rattachée à la
+   constante `NC` (obligation du langage, aucun pin oublié) ; les nets
+   monopad et le net `NC` ne comptent PAS dans les nets à router.
+7. **A* sans erreur DRC** : le blocage des obstacles est élargi d'une
+   demi-diagonale de cellule (marge de rastérisation) pour qu'aucun segment
+   tracé par l'A* ne puisse violer la clearance, quelle que soit la diagonale.
+7. **Champ de pads dense = vias d'échappement OBLIGATOIRES et COMPLETS** :
+   quand un net est bloqué par un champ de pads (couloir < clearance), la
+   solution n'est pas plus de budget A* mais un via d'échappement sur CHAQUE
+   pad fine-pitch voisin (y compris ceux d'autres nets), posé AVANT le batch.
+   Un escape fanout partiel laisse les couloirs fermés : le rendre bloquant,
+   pas best-effort.
+8. **Exercice différentiel S1** (`examples/s1_reroute_one.py`) : rip chaque
+   net du routage de référence et re-route-le avec l'A* dans le contexte S1 ;
+   tout échec = bug routeur (le chemin est prouvé). Bugs trouvés/corrigés :
+   double comptage de la clearance sur les vias, double comptage de own_w
+   dans les couloirs de segments, arrondi ceil des rayons de couloir.
+   Score : 160 -> 246/315. Repli sur grille 0,05 si échec à 0,1.
+9. **Mesure** : DRC = 0 erreur en sortie de routage.

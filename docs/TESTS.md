@@ -351,3 +351,53 @@ Total: 210 tests
 
 ## tests.test_e2e.TestVoltageAttrE2E
 - `test_net_voltage_attr_and_pressure`
+
+---
+
+# Inventaire complet des tests et objectifs (à jour avec REQUIREMENTS.md)
+
+## A. Tests unitaires pcbc (329) — en cours de migration sur l'API Rust unique (R14)
+| Fichier | Nb | Objectif |
+|---|---|---|
+| `test_board.py` | 194 | state, persistance, historique, DRC board, export |
+| `test_netgen.py` | 23 | netlist, netgen |
+| `test_zone_filler.py` | 18 | remplissage de zones |
+| `test_pcbc_core.py` | 18 | cœur (schematic, composants, io) |
+| `test_object_rules.py` | 14 | règles par objet (net class, groupes, waivers) |
+| `test_kicad_interop.py` | 12 | interop KiCad (lecture .kicad_pcb/.kicad_mod) |
+| `test_rotation_degree.py` | 9 | rotations de pads/composants |
+| `test_misc_coverage.py` | 8 | couverture diverse |
+| `test_e2e.py` | 6 | **e2e purs** : passent par `route()`/`unroute()`/`drc_check` uniquement |
+| `test_kicad_roundtrip.py` | 5 | roundtrip kicad → pcbc → kicad |
+| `test_kicad_compat.py` | 5 | compat kicad |
+| `test_drc_regressions.py` | 4 | régressions DRC |
+| `test_complex_export.py` | 4 | export design complexe |
+| `test_drc_pad_clearance.py` | 3 | clearance pad (OBB) |
+| `test_kicad_realworld.py` | 2 | cartes réelles |
+| `test_jetson_scenarios.py` | 2 | scénarios Jetson |
+| `test_hackrf_scenarios.py` | 2 | scénarios HackRF |
+
+**Exigence R14 : tous ces tests devront appeler la même API Rust unique**
+(`route`, `unroute`, `drc_check`) — aucun appel direct à l'API Python de routage.
+
+## B. Tests DRC issus de KiCad (~300, P0/P1/P2) — à porter (R15)
+Objectif : couvrir la **correction du DRC** (clearance, court-circuits, trous,
+zones, drill, silk…) comme KiCad, chacun en e2e : state JSON → `drc_check` →
+assert des violations attendues. Plan : P0 (~50 critiques) d'abord, puis P1, P2.
+
+### B0. Fait — P0 en place (15/15 OK)
+`tests/test_kicad_drc_p0.py` : 15 cas P0 e2e via `run_drc` → `pcbc_rust.drc_check` /
+`drc_routing` / `drc_connectivity` (R14) — clearance seg-seg / seg-pad / via-seg /
+via-via / via-pad, trou de pad (hole_clearance), largeur min, hors-board,
+court-circuit, connectivité, NC. **Nouveau règle ajoutée côté Rust** :
+clearance via↔cuivre (seg/pad/via) et hole-to-hole dans `drc_routing`
+(rust/src/drc.rs) — absent avant, couvert par les tests ci-dessus.
+Reste : P1 (~100) puis P2 (~150).
+
+## C. Tests de scénarios (e2e, mêmes fonctions `route`/`unroute`/`drc_check`)
+| Scénario | Fichier | Objectif |
+|---|---|---|
+| S1 HackRF (différentiel) | `examples/s1_reroute_one.py` | chaque net de la référence re-routé seul par `route()` dans le contexte S1 → 315/315 (R11) |
+| S1 OrangeCrab | idem sur `orangecrab_full_upstream_layout.py` | idem, 2e carte de référence |
+| S2 HackRF | `examples/route_hackrf.py` + `resume_route.py` | placement référence + routage auto 100 %, DRC 0 (R6) |
+| S3 | scénarios auto placement (`auto_place`) + `route()` | 100 % auto sans référence (R12) |

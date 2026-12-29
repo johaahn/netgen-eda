@@ -50,11 +50,31 @@ def main():
     n_planes = len(ng.state.data.get("planes", {}))
     print(f"placement amont: {n_comp} composants, {n_nets} nets, {n_planes} plans", flush=True)
 
+    # méthodologie : largeur min par groupe (depuis S1), nets fine-pitch
+    # d'abord, passage sur plans si blocage (plans remplis à la fin,
+    # antipads auto au export gerber)
+    wg = hs.apply_reference_min_widths(ng)
+    ng.state.data["rules"]["allow_plane_passage"] = True
+    lg = hs.detect_and_apply_length_groups(ng)
+    fine_nets = hs.apply_routing_methodology(ng)
+    print(f"groupes length-matching: {[g['name'] for g in lg]}", flush=True)
+
+    # stratégie S1 appliquée : via d'échappement sur CHAQUE pad fine-pitch
+    # AVANT le batch (le couloir entre pads est négatif, la piste droite est
+    # impossible) ; via_in_pad pour les PTH. Best-effort (non bloquant).
+    try:
+        made = ng.escape_fanout(grid_mm=0.05, fine_pitch_mm=0.65, max_dist_mm=4.0,
+                                via_in_pad=True, nets=fine_nets)
+        print(f"escape fanout: {made} pads équipés d'un via d'échappement", flush=True)
+    except RuntimeError as e:
+        print(f"escape fanout partiel: {str(e)[:120]}", flush=True)
+    print(f"fine-pitch nets en priorité: {len(fine_nets)}, groupes de largeur: {wg}", flush=True)
+
     # --- routage 100% pcbc (aucune piste amont) ---
     t1 = time.perf_counter()
-    res = ng.route_all(grid_mm=hs.ROUTE_GRID, skip_plane_nets=True, strict=False,
-                       total_budget_ms=600_000, retry_max_total_ms=180_000,
-                       rescue_max_total_ms=180_000, time_budget_ms=5000)
+    res = ng.route_all(grid_mm=0.05, skip_plane_nets=True, strict=False,
+                       total_budget_ms=900_000, retry_max_total_ms=300_000,
+                       rescue_max_total_ms=300_000, time_budget_ms=15000)
     dt_route = time.perf_counter() - t1
     state = ng.state
     nets = state.data["routing"]["nets"]
@@ -92,6 +112,16 @@ def main():
     render_png(state, os.path.join(OUT, "hackrf_ratsnest.png"), scale=8.0, ratsnest=True)
     render_png(state, os.path.join(OUT, "hackrf_drc.png"), scale=8.0, show_violations=True,
                highlight_nets=failed)
+
+    # --- profiling des nets non routés : pourquoi ils sont bloqués ---
+    from pcbc.board.router import profile_failed_nets
+    prof = profile_failed_nets(state, nets=[n for n in ng.expected_nets
+                                            if not nets.get(n, {}).get("segments")])
+    with open(os.path.join(OUT, "failed_nets_profile.json"), "w", encoding="utf-8") as f:
+        json.dump(prof, f, indent=1, ensure_ascii=False, default=str)
+    from collections import Counter
+    print("causes dominantes:", Counter(r["cause_dominante"] for r in prof).most_common(5),
+          flush=True)
 
     summary = {
         "components": n_comp, "nets": n_nets, "planes": n_planes,
