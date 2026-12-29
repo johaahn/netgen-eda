@@ -521,6 +521,10 @@ fn euclidean_norm(a: V2, b: V2) -> i64 {
 }
 
 /// SEG::NearestPoint (projection de p sur le segment).
+pub fn nearest_point_pub(p: V2, s: Seg) -> V2 {
+    nearest_point(p, s)
+}
+
 fn nearest_point(p: V2, s: Seg) -> V2 {
     // SEG::NearestPoint (seg.cpp) — traduction 1:1 avec rescale arrondi
     use super::geom::rescale;

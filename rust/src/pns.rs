@@ -17,6 +17,7 @@ pub mod hull;
 pub mod optimizer;
 pub mod oracle_api;
 pub mod mouse_trail_tracer;
+pub mod selftest;
 
 pub use geom::{Seg, V2};
 
