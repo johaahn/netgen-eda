@@ -195,7 +195,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                             geom::Obstacle::Seg(s) => hull::segment_hull(*s, clearance, width_nm),
                             geom::Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
                                 V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy),
-                                clearance + width_nm / 2, (hull::kiround_pub((clearance + width_nm / 2) as f64 / 2.0))),
+                                clearance + (width_nm + 1) / 2, 0), // BuildHullForPrimitiveShape SH_RECT
                         };
                         if let Some(np) = walkaround::walkaround(&path, &hull, true) {
                             path = np;
@@ -221,6 +221,11 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
         let a = V2::new(mm_to_nm(p0.0), mm_to_nm(p0.1));
         let b = V2::new(mm_to_nm(p.0), mm_to_nm(p.1));
         let mut path = walk_layer(a, b, 0);
+        if std::env::var("PNS_DEBUG").is_ok() {
+            eprintln!("DBG net={} a=({},{}) b=({},{}) path0 blocked={} pts={:?}", net,
+                a.x, a.y, b.x, b.y, path_blocked(&path, 0),
+                path.pts.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>());
+        }
         let mut used_layer = 0usize;
         if path_blocked(&path, 0) && nl > 1 {
             // saut de couche : via au départ, route sur la couche libre, via au retour

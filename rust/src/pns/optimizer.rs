@@ -199,7 +199,7 @@ mod opt_tests {
             b: V2::new(20_000_000, 18_000_000),
             width: 200_000,
         };
-        let obstacles = vec![wall];
+        let obstacles = vec![crate::pns::geom::Obstacle::Seg(wall)];
         let before = path.clone();
         merge_full(&mut path, 200_000, &obstacles, 200_000);
         println!("before: {:?}", before.pts);
