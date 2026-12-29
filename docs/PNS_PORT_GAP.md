@@ -77,9 +77,10 @@ Portés et vérifiés bit-exact (entiers nm) :
 - tailles de pad alignées sur `_pad_positions` + `build_oracle_payload` (sans `shape` -> carré max(w,h))
 - `mergeStep` : collision testée sur le BYPASS seul (vendor), pas sur le chemin candidat
 
-État tests : T01/T02/T03 bitexact OK ; parité pns+kicad 8/8 ; T04 ring : 9/20 nets bit-exact
-(LED1-4, LED9-10, LED12-13, LED_DIN, + GPIO1-3 exact en isolé). Restant : LED5-8, 11, 14-15, GPIO0
-en ring — cause racine restante : splits parasites sur les bords de hull lors des overlaps
-colinéaires dans `LINE::Walkaround` (points à 0.1/0.2 mm le long des arêtes) qui changent
-ensuite le clip de cursorDistMinimum. Piste : fidélité de `SEG::Intersect` cas colinéaire /
-`Find(p, threshold)` dans `intersect_strict`/`find_strict` (geom.rs).
+État tests (après fix seg_intersect_strict borné aux segments) : T01/T02/T03 bitexact OK ;
+parité pns+kicad 8/8 ; **20/20 nets bit-exact en isolé** ; T04 ring : **10/20** bit-exact.
+Restant en ring : LED5-8, 11, 14-15, GPIO1-3 — cause racine : divergence de la queue du
+walkaround près du but (projection inLast / clip cursorDistMinimum) quand des segments
+accumulés d'autres nets sont présents, ex. LED5 job B : notre ligne CCW finit en
+(-0.5,55.5) vs vendor (-0.4,55). Piste : fidélité du walk vertex-graph autour du hull
+octogonal de segment accumulé (dernier step avant le but).

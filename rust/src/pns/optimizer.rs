@@ -132,6 +132,10 @@ pub fn merge_step(path: &mut LineChain, step: usize, width: i64, obstacles: &Obs
             let c = corner_cost_line(&cand);
             if i == 0 { c0 = c; p0 = Some(cand); } else { c1 = c; p1 = Some(cand); }
         }
+        if std::env::var("OPT_DBG").is_ok() {
+            eprintln!("OPT n={} step={} cost_orig={} c0={} c1={} s1=({},{})->({},{}) s2b=({},{})",
+                n, step, cost_orig, c0, c1, s1.a.x, s1.a.y, s1.b.x, s1.b.y, s2.b.x, s2.b.y);
+        }
         let chosen = if c0 < cost_orig && c0 < c1 {
             p0
         } else if c1 < cost_orig {
