@@ -222,7 +222,14 @@ pub fn obstacle_collide(ps: Seg, ob: Obstacle, clearance: i64) -> bool {
 /// rescale (math/util.h) : aNumerator*aValue/aDenominator, division entière
 /// tronquée vers zéro (comme C++ sur i128).
 pub fn rescale(num: i64, val: i64, den: i64) -> i64 {
-    ((num as i128 * val as i128) / den as i128) as i64
+    // kimath util.cpp rescale(int64): (num*val + den/2)/den, signe géré (arrondi half-away-from-zero)
+    let n = (num as i128) * (val as i128);
+    let d = den as i128;
+    if (n < 0) ^ (d < 0) {
+        ((n - d / 2) / d) as i64
+    } else {
+        ((n + d / 2) / d) as i64
+    }
 }
 
 /// SEG::SquaredDistance exact (ecoord i128).
@@ -564,12 +571,13 @@ impl LineChain {
     pub fn append(&mut self, p: V2) { self.pts.push(p); }
     /// SHAPE_LINE_CHAIN::Slice(aStart, aEnd) — aEnd négatif = depuis la fin.
     pub fn slice(&self, a_start: i64, a_end: i64) -> LineChain {
+        // SHAPE_LINE_CHAIN::Slice — indices inclusifs des deux côtés (shape_line_chain.cpp)
         let n = self.pts.len() as i64;
         let s = if a_start < 0 { n + a_start } else { a_start };
         let e = if a_end < 0 { n + a_end } else { a_end };
-        let s = s.clamp(0, n) as usize;
-        let e = e.clamp(s as i64, n) as usize;
-        LineChain::from_pts(self.pts[s..e].to_vec())
+        let s = s.clamp(0, n - 1).max(0) as usize;
+        let e = e.clamp(s as i64, n - 1) as usize;
+        LineChain::from_pts(self.pts[s..=e].to_vec())
     }
     pub fn append_chain(&mut self, o: &LineChain) { for p in &o.pts { self.pts.push(*p); } }
     pub fn segment(&self, i: usize) -> Seg {

@@ -333,19 +333,23 @@ pub fn merge_colinear(path: &mut LineChain) -> bool {
     path.segment_count() < n_segs
 }
 
-pub const MERGE_SEGMENTS: u32 = 1;
-pub const MERGE_OBTUSE: u32 = 2;
-pub const FANOUT_CLEANUP: u32 = 4;
+pub const MERGE_SEGMENTS: u32 = 0x01;
+pub const SMART_PADS: u32 = 0x02;
+pub const MERGE_OBTUSE: u32 = 0x04;
+pub const FANOUT_CLEANUP: u32 = 0x08;
+pub const MERGE_COLINEAR: u32 = 0x80;
 
 /// OPTIMIZER::Optimize (dispatch fidèle, sans fanout/smartPads pour l'instant).
 pub fn optimize(path: &mut LineChain, width: i64, obstacles: &Obstacles, clearance: i64, effort: u32) -> bool {
     let mut changed = false;
-    if effort & MERGE_OBTUSE != 0 {
-        changed |= merge_obtuse(path, width, obstacles, clearance);
-    }
     if effort & MERGE_SEGMENTS != 0 {
         changed |= merge_full(path, width, obstacles, clearance);
     }
-    merge_colinear(path);
+    if effort & MERGE_OBTUSE != 0 {
+        changed |= merge_obtuse(path, width, obstacles, clearance);
+    }
+    if effort & MERGE_COLINEAR != 0 {
+        changed |= merge_colinear(path);
+    }
     changed
 }

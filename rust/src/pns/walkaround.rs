@@ -378,18 +378,23 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
 }
 
 fn nearest_point_on_seg(p: V2, s: Seg) -> V2 {
-    let abx = s.b.x - s.a.x;
-    let aby = s.b.y - s.a.y;
-    let len_sq = (abx as i128) * (abx as i128) + (aby as i128) * (aby as i128);
+    // SEG::NearestPoint — rescale arrondi (comme line_placer::nearest_point)
+    use super::geom::rescale;
+    let dx = (s.b.x - s.a.x) as i128;
+    let dy = (s.b.y - s.a.y) as i128;
+    let len_sq = dx * dx + dy * dy;
     if len_sq == 0 {
         return s.a;
     }
-    let t = (((p.x - s.a.x) as i128 * abx as i128 + (p.y - s.a.y) as i128 * aby as i128)
-        .clamp(0, len_sq))
-        / len_sq;
+    let t = (p.x - s.a.x) as i128 * dx + (p.y - s.a.y) as i128 * dy;
+    if t < 0 {
+        return s.a;
+    } else if t > len_sq {
+        return s.b;
+    }
     V2::new(
-        s.a.x + (abx as i128 * t / len_sq) as i64,
-        s.a.y + (aby as i128 * t / len_sq) as i64,
+        s.a.x + rescale(t as i64, dx as i64, len_sq as i64),
+        s.a.y + rescale(t as i64, dy as i64, len_sq as i64),
     )
 }
 
@@ -449,6 +454,7 @@ pub struct Walkaround<'a> {
     pub layer: i32,
     pub net: u32,
     pub iteration_limit: i32,
+    pub goal: V2,
     pub length_expansion_factor: f64,
     pub enabled: [bool; MAX_WALK_POLICIES],
     pub initial_length: i64,
@@ -457,15 +463,15 @@ pub struct Walkaround<'a> {
 }
 
 impl<'a> Walkaround<'a> {
-    pub fn new(world: &'a Node, initial: &LineChain, width: i64, layer: i32, net: u32) -> Self {
+    pub fn new(world: &'a Node, initial: &LineChain, width: i64, layer: i32, net: u32, goal: V2) -> Self {
         Self {
             world,
             width,
             clearance: world.clearance,
             layer,
             net,
-            iteration_limit: 50,
-            length_expansion_factor: 2.0,
+            iteration_limit: 40,
+            length_expansion_factor: 10.0,
             enabled: [true, true],
             initial_length: initial.length(),
             current: WalkResult {
@@ -473,6 +479,7 @@ impl<'a> Walkaround<'a> {
                 lines: [initial.clone(), initial.clone()],
             },
             iteration: 0,
+            goal,
         }
     }
 

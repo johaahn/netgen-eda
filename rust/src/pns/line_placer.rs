@@ -57,78 +57,100 @@ impl<'a> LinePlacer<'a> {
 
     /// rhWalkBase : boucle walkaround CW/CCW (port simplifié fidèle au flux).
     fn rh_walk_base(&mut self, p: V2) -> Option<Line> {
-        // buildInitialLine + initTrack = tail + l1 (pns_line_placer.cpp rhWalkBase)
-        let l1 = self.build_initial_line(p, false); // KiCad sans tail: startDiagonal=false
+        // LINE_PLACER::rhWalkBase (pns_line_placer.cpp) — traduction 1:1 (round unique, pas de via)
+        let l1 = self.build_initial_line(p, false);
         let mut init = self.tail.line.clone();
         init.append_chain(&l1.line);
         init.simplify2();
-        // WALKAROUND::Route UNE SEULE FOIS (2 policies en lockstep, comme le vendor)
-        let wr = super::walkaround::Walkaround::new(self.node, &init, self.width, self.layer, self.net).route(&init);
-        // sélection rhWalkBase : distCw/distCcw = distance euclidienne du dernier
-        // point au but ; CW si distCw < distCcw et non STUCK, sinon CCW
-        let dist = |l: &LineChain| -> i64 {
-            if l.point_count() > 0 {
-                let last = l.last();
-                let dx = (p.x - last.x) as i128;
-                let dy = (p.y - last.y) as i128;
-                ((dx * dx + dy * dy) as f64).sqrt().round() as i64
+
+        let initial_length = init.length();
+        // Settings().WalkaroundHugLengthThreshold() = 1.5 (pns_routing_settings.cpp:54)
+        let hug_threshold = (initial_length as f64 * 1.5).round() as i64;
+        let hug_threshold_complete = (2.0 * initial_length as f64 * 1.5).round() as i64;
+
+        let wr = super::walkaround::Walkaround::new(self.node, &init, self.width, self.layer, self.net, p).route(&init);
+
+        if std::env::var("PNS_DEBUG").is_ok() {
+            eprintln!("DBG wr cw={:?} pts={:?}", wr.status[super::walkaround::WP_CW], wr.lines[super::walkaround::WP_CW].pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
+            eprintln!("DBG wr ccw={:?} pts={:?}", wr.status[super::walkaround::WP_CCW], wr.lines[super::walkaround::WP_CCW].pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
+        }
+        let obs = self.node_obstacles_on_layer(self.layer);
+
+        let len_of = |i: usize| -> i64 {
+            if wr.status[i] != super::walkaround::WalkStatus::Stuck {
+                wr.lines[i].length()
             } else {
                 i64::MAX
             }
         };
-        let st_cw = wr.status[super::walkaround::WP_CW];
-        let st_ccw = wr.status[super::walkaround::WP_CCW];
-        let env_ccw = std::env::var("PNS_FORCE_CCW").is_ok();
-        let mut path = if env_ccw {
-            if st_ccw != super::walkaround::WalkStatus::Stuck {
-                wr.lines[super::walkaround::WP_CCW].clone()
-            } else {
-                wr.lines[super::walkaround::WP_CW].clone()
-            }
-        } else if st_cw != super::walkaround::WalkStatus::Stuck
-            && (st_ccw == super::walkaround::WalkStatus::Stuck
-                || dist(&wr.lines[super::walkaround::WP_CW]) <= dist(&wr.lines[super::walkaround::WP_CCW]))
-        {
-            wr.lines[super::walkaround::WP_CW].clone()
-        } else if st_ccw != super::walkaround::WalkStatus::Stuck {
-            wr.lines[super::walkaround::WP_CCW].clone()
-        } else {
-            init.clone()
-        };
-        // optimize merge (MERGE_SEGMENTS, comme rhWalkOnly OE_MEDIUM)
-        let obs = self.node_obstacles_on_layer(self.layer);
-        optimizer::optimize(&mut path, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS);
-        // repli SHOVE si encore bloqué
-        let mut cand = Line::new(path, self.width, self.layer, self.net);
-        if self.path_blocked(&cand.line) {
-            let mut sh = super::shove::Shove::new(self.node, self.width, self.layer, self.net);
-            sh.add_head(cand.clone(), super::shove::SHP_SHOVE);
-            if sh.run() == super::shove::ShoveStatus::Ok && !sh.heads.is_empty() {
-                cand.line = sh.heads[0].orig_head.line.clone();
+        let mut len_cw = len_of(super::walkaround::WP_CW);
+        let mut len_ccw = len_of(super::walkaround::WP_CCW);
+
+        // politique ST_DONE : optimize MERGE_SEGMENTS + splitHeadTail + re-optimize du head
+        let mut best_line: Option<LineChain> = None;
+        if wr.status[super::walkaround::WP_CW] == super::walkaround::WalkStatus::Done {
+            let mut l = wr.lines[super::walkaround::WP_CW].clone();
+            optimizer::optimize(&mut l, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS);
+            let mut tmp_head = l.clone();
+            split_head_tail(&mut l, &self.tail.line);
+            // splitHeadTail: newTail/Head ; tail vide ici -> head = l, tail = vide
+            optimizer::optimize(&mut tmp_head, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS);
+            l = tmp_head;
+            len_cw = l.length();
+            best_line = Some(l);
+        }
+        if wr.status[super::walkaround::WP_CCW] == super::walkaround::WalkStatus::Done {
+            let mut l = wr.lines[super::walkaround::WP_CCW].clone();
+            optimizer::optimize(&mut l, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS);
+            let mut tmp_head = l.clone();
+            split_head_tail(&mut l, &self.tail.line);
+            optimizer::optimize(&mut tmp_head, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS);
+            l = tmp_head;
+            len_ccw = l.length();
+            if len_ccw < len_cw {
+                best_line = Some(l);
             }
         }
-        // splitHeadTail (tail vide ici -> garde le chemin), puis tronque au point
-        // le plus proche du but et raccorde au but exact
-        split_head_tail(&mut cand.line, &self.tail.line);
-        if cand.line.pts.len() >= 2 {
-            let (pos, _d) = cand.line.pts.iter().enumerate()
-                .map(|(i, q)| (i, q.squared_distance(p)))
-                .min_by_key(|(_, d)| *d)
-                .unwrap();
-            if pos + 1 < cand.line.pts.len() {
-                cand.line.pts.truncate(pos + 1);
-            }
-            if let Some(last) = cand.line.pts.last_mut() {
-                if *last != p {
-                    *last = p;
+
+        let best_length = len_cw.min(len_ccw);
+        let walk_full: LineChain;
+        if best_length < hug_threshold_complete && best_line.is_some() {
+            walk_full = best_line.unwrap();
+        } else {
+            let mut valid_cw = false;
+            let mut valid_ccw = false;
+            let mut dist_cw = i64::MAX;
+            let mut dist_ccw = i64::MAX;
+            let mut l_cw = LineChain::new();
+            let mut l_ccw = LineChain::new();
+            if wr.status[super::walkaround::WP_CW] != super::walkaround::WalkStatus::Stuck {
+                if let Some(out) = cursor_dist_minimum(&wr.lines[super::walkaround::WP_CW], p, hug_threshold, self.node, self.width, self.net, self.layer) {
+                    valid_cw = true;
+                    dist_cw = euclidean_norm(p, out.last());
+                    l_cw = out;
                 }
             }
+            if wr.status[super::walkaround::WP_CCW] != super::walkaround::WalkStatus::Stuck {
+                if let Some(out) = cursor_dist_minimum(&wr.lines[super::walkaround::WP_CCW], p, hug_threshold, self.node, self.width, self.net, self.layer) {
+                    valid_ccw = true;
+                    dist_ccw = euclidean_norm(p, out.last());
+                    l_ccw = out;
+                }
+            }
+            if dist_cw < dist_ccw && valid_cw {
+                walk_full = l_cw;
+            } else if valid_ccw {
+                walk_full = l_ccw;
+            } else {
+                return None;
+            }
         }
-        if !self.path_blocked(&cand.line) {
-            Some(cand)
-        } else {
-            None
+        if std::env::var("PNS_DEBUG").is_ok() {
+            eprintln!("DBG rh_walk_base p=({},{}) st_cw={:?} st_ccw={:?} walk_full={:?}",
+                p.x, p.y, wr.status[super::walkaround::WP_CW], wr.status[super::walkaround::WP_CCW],
+                walk_full.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
         }
+        Some(Line::new(walk_full, self.width, self.layer, self.net))
     }
 
     fn node_obstacle_for(&self, ps: Seg, hits: &[super::node::ObstacleHit]) -> Option<LineChain> {
@@ -180,32 +202,36 @@ impl<'a> LinePlacer<'a> {
     }
 
     /// LINE_PLACER::route — traduction 1:1 de la boucle routeStep.
+    /// LINE_PLACER::routeStep + route (pns_line_placer.cpp) — traduction 1:1.
+    /// FollowMouse()=true (défaut), Mode()=RM_Walkaround -> rhWalkOnly.
     pub fn route(&mut self, p: V2) -> bool {
-        let mut n_iter = 1i32;
-        let mut go_back = false;
         let mut fail = false;
-        let mut i = 0;
+        let mut go_back = false;
+        let mut n_iter = 1i32;
+        let mut i = 0i32;
         while i < n_iter {
             let prev_tail = self.tail.clone();
             let prev_head = self.head.clone();
-            match self.rh_walk_base(p) {
-                Some(l) => {
-                    self.head = l;
-                    self.tail = Line::new(LineChain::new(), self.width, self.layer, self.net);
+            if !go_back {
+                self.reduce_tail(p);
+            }
+            go_back = false;
+            let mut new_head = Line::new(LineChain::new(), self.width, self.layer, self.net);
+            let mut new_tail = Line::new(LineChain::new(), self.width, self.layer, self.net);
+            if !self.rh_walk_only(p, &mut new_head, &mut new_tail) {
+                self.tail = prev_tail;
+                self.head = prev_head;
+                if self.tail.point_count() == 0 {
+                    self.tail.line.pts.push(self.current_start);
+                    self.tail.line.pts.push(self.current_start);
                 }
-                None => {
-                    self.tail = prev_tail;
-                    self.head = prev_head;
-                    if self.tail.point_count() == 0 {
-                        self.tail.line.pts.push(self.current_start);
-                        self.tail.line.pts.push(self.current_start);
-                    }
-                    fail = true;
-                }
+                fail = true;
             }
             if fail {
                 break;
             }
+            self.head = new_head;
+            self.tail = new_tail;
             if handle_self_intersections(&mut self.head.line, &mut self.tail.line, true) {
                 n_iter += 1;
                 go_back = true;
@@ -215,15 +241,168 @@ impl<'a> LinePlacer<'a> {
                 self.head.line.pts.clear();
                 go_back = true;
             }
-            go_back = false;
             i += 1;
         }
-        let last = if self.head.point_count() > 0 {
-            self.head.clast_point()
-        } else {
-            self.tail.clast_point()
+        if !fail {
+            if !self.optimize_tail_head_transition() {
+                self.merge_head();
+            }
+        }
+        let last_line = if self.head.point_count() > 0 { &self.head } else { &self.tail };
+        if last_line.point_count() == 0 {
+            return false;
+        }
+        last_line.clast_point() == p
+    }
+
+    /// LINE::Trace() = tail + head.
+    pub fn trace(&self) -> LineChain {
+        let mut t = self.tail.line.clone();
+        t.append_chain(&self.head.line);
+        t
+    }
+
+    /// LINE_PLACER::routeHead (RM_Walkaround) -> rhWalkOnly — traduction 1:1.
+    fn rh_walk_only(&mut self, p: V2, new_head: &mut Line, new_tail: &mut Line) -> bool {
+        let walk_full = match self.rh_walk_base(p) {
+            Some(l) => l,
+            None => return false,
         };
-        !fail && last == p
+        // effort = MERGE_SEGMENTS | SMART_PADS (OptimizerEffort OE_MEDIUM + SmartPads=true)
+        if self.path_blocked(&walk_full.line) {
+            return false;
+        }
+        let (h, t) = split_head_tail_full(&walk_full.line, &self.tail.line);
+        let mut h = h;
+        let obs = self.node_obstacles_on_layer(self.layer);
+        optimizer::optimize(&mut h, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS | optimizer::SMART_PADS);
+        new_head.line = h;
+        new_tail.line = t;
+        true
+    }
+
+    /// LINE_PLACER::reduceTail — traduction 1:1 (FollowMouse).
+    fn reduce_tail(&mut self, a_end: V2) -> bool {
+        use super::direction45::{build_initial_trace, dir_of_seg, CornerMode};
+        if self.head.line.segment_count() < 1 || self.tail.line.segment_count() < 2 {
+            return false;
+        }
+        let n = self.tail.line.segment_count() as i64;
+        let mut reduce_index: i64 = -1;
+        let mut new_start = V2::new(0, 0);
+        let mut i = n - 1;
+        while i >= 0 {
+            let s = self.tail.line.segment(i as usize);
+            let dir = dir_of_seg(s);
+            let replacement = build_initial_trace(s.a, a_end, false, CornerMode::Mitered45);
+            if replacement.segment_count() < 1 {
+                i -= 1;
+                continue;
+            }
+            let blocked = (0..replacement.segment_count()).any(|k| {
+                let ps = Seg { a: replacement.pts[k], b: replacement.pts[k + 1], width: self.tail.width };
+                !self.node.query_colliding(ps, self.net, &super::node::CollisionSearchOptions { layer: self.layer, ..Default::default() }).is_empty()
+            });
+            if blocked {
+                break;
+            }
+            if dir_of_seg(replacement.segment(0)) == dir {
+                new_start = s.a;
+                reduce_index = i;
+            }
+            i -= 1;
+        }
+        if reduce_index >= 0 {
+            let _ = new_start;
+            self.tail.line.pts.truncate(reduce_index as usize + 1);
+            self.head.line.pts.clear();
+            return true;
+        }
+        false
+    }
+
+    /// LINE_PLACER::optimizeTailHeadTransition — traduction 1:1 (tail vide dans notre flux).
+    fn optimize_tail_head_transition(&mut self) -> bool {
+        let obs = self.node_obstacles_on_layer(self.layer);
+        let mut linetmp = self.trace();
+        if optimizer::optimize(&mut linetmp, self.width, &obs, self.clearance, optimizer::FANOUT_CLEANUP) {
+            if linetmp.segment_count() < 1 {
+                return false;
+            }
+            self.head.line = linetmp;
+            self.tail.line.pts.clear();
+            return true;
+        }
+        if self.tail.line.segment_count() < 3 {
+            return false;
+        }
+        false
+    }
+
+    /// LINE_PLACER::mergeHead — traduction 1:1.
+    fn merge_head(&mut self) -> bool {
+        use super::direction45::{angle, angle_seg, dir_of_seg, AngleType};
+        self.head.line.simplify2();
+        self.tail.line.simplify2();
+        let n_head = self.head.line.segment_count();
+        let n_tail = self.tail.line.segment_count();
+        if n_head < 3 {
+            return false;
+        }
+        if n_tail > 0 && self.head.line.pts[0] != self.tail.line.last() {
+            return false;
+        }
+        let forbidden = |a: AngleType| matches!(a, AngleType::AngAcute | AngleType::AngHalfFull | AngleType::AngUndefined);
+        for i in 0..n_head.saturating_sub(1) {
+            if forbidden(angle_seg(self.head.line.segment(i), self.head.line.segment(i + 1))) {
+                return false;
+            }
+        }
+        let dir_head = dir_of_seg(self.head.line.segment(0));
+        if n_tail > 0 {
+            let dir_tail = dir_of_seg(self.tail.line.segment(n_tail - 1));
+            if forbidden(angle(dir_head, dir_tail)) {
+                return false;
+            }
+        }
+        self.tail.line.append_chain(&self.head.line);
+        self.tail.line.simplify2();
+        self.head.line.pts.clear();
+        self.tail.line.simplify2();
+        true
+    }
+}
+
+/// LINE_PLACER::splitHeadTail — version 4 voies fidèle (retourne (newHead, newTail)).
+pub fn split_head_tail_full(new_line: &LineChain, old_tail: &LineChain) -> (LineChain, LineChain) {
+    use super::geom::{find_strict, point_on_edge_strict, split_strict};
+    let mut l2 = new_line.clone();
+    let n = l2.point_count();
+    if n > 1 && old_tail.point_count() > 1 {
+        let tail_last = old_tail.last();
+        if point_on_edge_strict(&l2, tail_last) {
+            split_strict(&mut l2, tail_last);
+        }
+        let mut i: i64 = 0;
+        let mut found = false;
+        for k in 0..old_tail.point_count() {
+            if find_strict(&l2, old_tail.point(k), 0) < 0 {
+                found = true;
+                break;
+            }
+            i = k as i64;
+        }
+        if !found {
+            i -= 1;
+        }
+        if i >= l2.point_count() as i64 {
+            i = l2.point_count() as i64 - 1;
+        }
+        let new_tail = if i == 0 { LineChain::new() } else { l2.slice(0, i) };
+        let new_head = l2.slice(i, -1);
+        (new_head, new_tail)
+    } else {
+        (l2, LineChain::new())
     }
 }
 
@@ -277,14 +456,23 @@ fn euclidean_norm(a: V2, b: V2) -> i64 {
 
 /// SEG::NearestPoint (projection de p sur le segment).
 fn nearest_point(p: V2, s: Seg) -> V2 {
-    let abx = s.b.x - s.a.x;
-    let aby = s.b.y - s.a.y;
-    let len_sq = (abx as i128) * (abx as i128) + (aby as i128) * (aby as i128);
+    // SEG::NearestPoint (seg.cpp) — traduction 1:1 avec rescale arrondi
+    use super::geom::rescale;
+    let dx = (s.b.x - s.a.x) as i128;
+    let dy = (s.b.y - s.a.y) as i128;
+    let len_sq = dx * dx + dy * dy;
     if len_sq == 0 {
         return s.a;
     }
-    let t = (((p.x - s.a.x) as i128 * abx as i128 + (p.y - s.a.y) as i128 * aby as i128).clamp(0, len_sq)) / len_sq;
-    V2::new(s.a.x + (abx as i128 * t / len_sq) as i64, s.a.y + (aby as i128 * t / len_sq) as i64)
+    let t = (p.x - s.a.x) as i128 * dx + (p.y - s.a.y) as i128 * dy;
+    if t < 0 {
+        return s.a;
+    } else if t > len_sq {
+        return s.b;
+    }
+    let xp = rescale(t as i64, dx as i64, len_sq as i64);
+    let yp = rescale(t as i64, dy as i64, len_sq as i64);
+    V2::new(s.a.x + xp, s.a.y + yp)
 }
 
 /// LINE_PLACER::clipAndCheckCollisions (pns_line_placer.cpp) — traduction 1:1.
@@ -312,7 +500,11 @@ pub fn clip_and_check_collisions(
     // CheckColliding(ctest) : collision du segment tronqué
     let blocked = (0..l2.segment_count()).any(|i| {
         let ps = Seg { a: l2.pts[i], b: l2.pts[i + 1], width: head_width };
-        !node.query_colliding(ps, head_net, &super::node::CollisionSearchOptions { layer, ..Default::default() }).is_empty()
+        let hits = node.query_colliding(ps, head_net, &super::node::CollisionSearchOptions { layer, ..Default::default() });
+        if std::env::var("PNS_DEBUG").is_ok() && !hits.is_empty() {
+            eprintln!("DBG clip-block seg=({},{})->({},{}) hits={:?}", ps.a.x, ps.a.y, ps.b.x, ps.b.y, hits.iter().map(|h| (h.item_index, h.clearance, h.dist)).collect::<Vec<_>>());
+        }
+        !hits.is_empty()
     });
     if blocked {
         rv = false;
@@ -390,8 +582,17 @@ pub fn cursor_dist_minimum(
     // fixme du vendor : global preferred
     let preferred = min_p_glob;
     let mut threshold_dist = 0i64;
+    if std::env::var("PNS_DEBUG").is_ok() {
+        eprintln!("DBG cdm dists={:?} pts={:?}", dists, pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
+    }
     if let Some((out, d)) = clip_and_check_collisions(pts[preferred as usize], l, node, head_width, head_net, layer, threshold_dist) {
+        if std::env::var("PNS_DEBUG").is_ok() {
+            eprintln!("DBG cdm preferred=({},{}) ok d={} out={:?}", pts[preferred as usize].x, pts[preferred as usize].y, d, out.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
+        }
         return Some(out);
+    }
+    if std::env::var("PNS_DEBUG").is_ok() {
+        eprintln!("DBG cdm preferred=({},{}) FAILED", pts[preferred as usize].x, pts[preferred as usize].y);
     }
     threshold_dist = 0;
     let mut ok = None;

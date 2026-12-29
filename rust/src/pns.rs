@@ -230,10 +230,10 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                 node.add_obstacle(*ob, *ol);
             }
             let mut lp = line_placer::LinePlacer::new(&mut node, a, b, width_nm, 0, 1);
-            match lp.route(b) {
-                true => lp.head.line.clone(),
-                false => walk_layer(a, b, 0),
-            }
+            // comme LINE_PLACER::Move : on prend Trace() (tail+head) même si route() != aP
+            let _ok = lp.route(b);
+            let tr = lp.trace();
+            if tr.segment_count() > 0 { tr } else { walk_layer(a, b, 0) }
         };
         let mut used_layer = 0usize;
         if path_blocked(&path, 0) && nl > 1 {
@@ -251,6 +251,9 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
         }
         let seg_layer = &order[used_layer];
         for i in 0..path.segment_count() {
+            if path.pts[i] == path.pts[i + 1] {
+                continue;
+            }
             segments.push(json!([
                 nm_to_mm(path.pts[i].x), nm_to_mm(path.pts[i].y),
                 nm_to_mm(path.pts[i + 1].x), nm_to_mm(path.pts[i + 1].y),
