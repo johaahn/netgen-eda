@@ -69,6 +69,14 @@ pub fn seg_seg_intersect_exact(a: Seg, b: Seg) -> Option<(i128, i128, i128, i128
     let den = r.cross(s);
     let qp = b.a - a.a;
     if den == 0 {
+        // segment a dégénéré (point) : intersecte ssi le point est sur b
+        if r.x == 0 && r.y == 0 {
+            return if point_on_seg(a.a, b) { Some((0, 1, 0, 1)) } else { None };
+        }
+        // segment b dégénéré (point) : intersecte ssi le point est sur a
+        if s.x == 0 && s.y == 0 {
+            return if point_on_seg(b.a, a) { Some((0, 1, 0, 1)) } else { None };
+        }
         // parallèles : colinéaires ?
         if qp.cross(r) != 0 {
             return None;
@@ -243,7 +251,13 @@ pub fn obstacle_collide(ps: Seg, ob: Obstacle, clearance: i64) -> bool {
             if need < 0 {
                 return false;
             }
-            if seg_seg_intersect_exact(ps, b).is_some() {
+            // vraie distance seg-seg : 0 si intersection propre ou chevauchement
+            // colinéaire, sinon min des 4 distances point-segment
+            let intersects = seg_intersect_strict(ps, b).is_some()
+                || (seg_collinear(ps, b)
+                    && (seg_contains(ps, b.a) || seg_contains(ps, b.b)
+                        || seg_contains(b, ps.a) || seg_contains(b, ps.b)));
+            if intersects {
                 return true;
             }
             let d = point_seg_dist_sq(ps.a, b)
@@ -468,24 +482,72 @@ pub fn simplify2_strict(chain: &mut LineChain, remove_colinear: bool) {
         i = j;
     }
     let mut np2 = unique.len();
-    // stage 2 : colinéaire (seulement si remove_colinear)
+    // stage 2 : colinéaire (seulement si remove_colinear) — traduction 1:1 de
+    // SHAPE_LINE_CHAIN::Simplify2 stage 2 (shape_line_chain.cpp:3175) :
+    // SEG(p0, pts[n+2]).LineDistance(pts[n+1]) <= 1 || .Collinear(SEG(p0, pts[n+1]))
     if remove_colinear {
-        let mut i = 0;
-        while i + 2 < np2 {
+        let mut out: Vec<V2> = Vec::with_capacity(np2);
+        let mut i = 0usize;
+        while i < np2 - 2 {
             let p0 = unique[i];
-            let p1 = unique[i + 1];
-            let p2 = unique[i + 2];
-            let cross = (p1.x - p0.x) as i128 * (p2.y - p1.y) as i128
-                - (p1.y - p0.y) as i128 * (p2.x - p1.x) as i128;
-            if cross == 0 {
-                unique.remove(i + 1);
-                np2 -= 1;
-            } else {
-                i += 1;
+            let mut n = i;
+            while n < np2 - 2
+                && (seg_line_distance(V2::new(p0.x, p0.y), unique[n + 2], unique[n + 1]) <= 1
+                    || seg_collinear_le1(unique[n + 2], p0, unique[n + 1]))
+            {
+                n += 1;
             }
+            out.push(p0);
+            if n > i {
+                i = n;
+            }
+            if n == np2 - 2 {
+                out.push(unique[np2 - 1]);
+                chain.pts = out;
+                return;
+            }
+            i += 1;
         }
+        if np2 > 1 {
+            out.push(unique[np2 - 2]);
+        }
+        out.push(unique[np2 - 1]);
+        chain.pts = out;
+        return;
     }
     chain.pts = unique;
+}
+
+/// SEG::LineDistance (seg.cpp:756) : rescale(det,det,l) puis isqrt, en i128.
+fn seg_line_distance(a: V2, b: V2, p: V2) -> i64 {
+    let qa = (a.y - b.y) as i128;
+    let qb = (b.x - a.x) as i128;
+    let qc = -qa * a.x as i128 - qb * a.y as i128;
+    let l = qa * qa + qb * qb;
+    let det = qa * p.x as i128 + qb * p.y as i128 + qc;
+    let dist_sq = if l > 0 { rescale128(det, det, l) } else { 0 };
+    isqrt128(dist_sq).abs() as i64
+}
+
+/// SEG::Collinear (seg.h:283) : |det| <= 1 pour les deux extrémités de aSeg
+/// évaluées avec les coefs canoniques de la droite (p0 -> p2).
+fn seg_collinear_le1(p2: V2, p0: V2, p1: V2) -> bool {
+    let qa = (p0.y - p2.y) as i128;
+    let qb = (p2.x - p0.x) as i128;
+    let qc = -qa * p0.x as i128 - qb * p0.y as i128;
+    let d1 = (p0.x as i128 * qa + p0.y as i128 * qb + qc).abs();
+    let d2 = (p1.x as i128 * qa + p1.y as i128 * qb + qc).abs();
+    d1 <= 1 && d2 <= 1
+}
+
+/// rescale (util.cpp:96) en i128 : division arrondie au plus proche (half away from zero).
+fn rescale128(num: i128, val: i128, den: i128) -> i128 {
+    let numerator = num * val;
+    if (numerator < 0) ^ (den < 0) {
+        (numerator - den / 2) / den
+    } else {
+        (numerator + den / 2) / den
+    }
 }
 
 /// SEG::Intersect exact (comme kimath) : point d'intersection ou None.
@@ -771,21 +833,7 @@ impl LineChain {
         if self.closed && self.pts.len() >= 2 && self.pts.last() == self.pts.first() {
             self.pts.pop();
         }
-        if self.pts.len() < 3 { return; }
-        let mut out = vec![self.pts[0]];
-        for k in 1..self.pts.len() {
-            let a = *out.last().unwrap();
-            let b = self.pts[k];
-            if a == b { continue; }
-            if out.len() >= 2 {
-                let p0 = out[out.len() - 2];
-                let cross = (a.x - p0.x) as i128 * (b.y - a.y) as i128
-                          - (a.y - p0.y) as i128 * (b.x - a.x) as i128;
-                if cross == 0 { out.pop(); }
-            }
-            out.push(b);
-        }
-        self.pts = out;
+        simplify2_strict(self, true);
     }
 }
 
@@ -836,4 +884,40 @@ pub fn segment_hull(s: Seg, clearance: i64, walk_thickness: i64) -> LineChain {
         V2::new(x1, y1),
         V2::new(x0, y1),
     ])
+}
+
+#[cfg(test)]
+mod probe_geom {
+    use super::*;
+    #[test]
+    fn probe_dists() {
+        let p = V2::new(-20047589, 50813374);
+        let wall = Seg { a: V2::new(0, 0), b: V2::new(130000000, 0), width: 200000 };
+        eprintln!("point_seg_dist_sq(p, wall) = {}", point_seg_dist_sq(p, wall));
+        let dseg = Seg { a: p, b: p, width: 0 };
+        eprintln!("intersect_exact(dseg, wall) = {:?}", seg_seg_intersect_exact(dseg, wall).is_some());
+        eprintln!("seg_rect_dist_sq(dseg, wall) = {}", seg_rect_dist_sq(dseg, V2::new(0,0), 0, 0));
+        let led4 = Seg { a: V2::new(-1000000, 55000000), b: V2::new(-1000000, 51413374), width: 200000 };
+        eprintln!("point_seg_dist_sq(p, led4) = {}", point_seg_dist_sq(p, led4));
+        eprintln!("intersect_exact(dseg, led4) = {:?}", seg_seg_intersect_exact(dseg, led4).is_some());
+    }
+}
+
+#[cfg(test)]
+mod probe_simp {
+    use super::*;
+    #[test]
+    fn probe_simplify() {
+        let pts = vec![
+            (-22047589i64, 50813374i64), (-20547589, 50813374), (-20547589, 50313374),
+            (-19547589, 50313374), (-19547589, 50813374), (-3186626, 50813374),
+            (-1400000, 52600000), (-1400000, 51579060), (-1400000, 51247689),
+            (-1400000, 51247688), (-1165685, 51013374), (-565686, 50413374),
+            (-234314, 50413374), (0, 50647688), (0, 50979060), (-600000, 51579060),
+            (-600000, 53400000), (1000000, 55000000),
+        ];
+        let mut c = LineChain::from_pts(pts.iter().map(|&(x, y)| V2::new(x, y)).collect());
+        simplify2_strict(&mut c, true);
+        eprintln!("simplified: {:?}", c.pts.iter().map(|q| (q.x, q.y)).collect::<Vec<_>>());
+    }
 }

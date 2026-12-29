@@ -389,7 +389,7 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
     }
     simplify2_strict(&mut out, false);
     if std::env::var("PNS_DEBUG").is_ok() {
-        eprintln!("DBG wa-out={:?}", out.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
+        eprintln!("DBG wa-out cw={} {:?}", cw, out.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
     }
     Some(out)
 }
@@ -569,7 +569,8 @@ impl<'a> Walkaround<'a> {
         // (ADVANCED_CFG shim m_PNSProcessClusterTimeout = 0 -> abort dès que elapsed > 0 ms).
         // En cas de timeout, la ligne garde les walks déjà faits et status -> ST_STUCK.
         let start_time = std::time::Instant::now();
-        let timeout_ms: i64 = 0;
+        // miroir du shim : m_PNSProcessClusterTimeout = 3600000 (jamais déclenché -> déterministe)
+        let timeout_ms: i64 = 3_600_000;
         for &ci in &cluster {
             let elapsed = start_time.elapsed().as_millis() as i64;
             if elapsed > timeout_ms {
@@ -583,6 +584,10 @@ impl<'a> Walkaround<'a> {
                 eprintln!("DBG hull={:?}", h.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
             }
             path.simplify2(); // vendor : aLine.Line().Simplify2() avant chaque Walkaround
+            let wa_in_dbg = std::env::var("PNS_DEBUG").is_ok();
+            if wa_in_dbg {
+                eprintln!("DBG wa-in pol={} cw={} path={:?}", pol, cw, path.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
+            }
             match walkaround(&path, &h, cw) {
                 Some(np) => path = np,
                 None => {

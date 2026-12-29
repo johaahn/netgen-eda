@@ -242,10 +242,12 @@ impl<'a> LinePlacer<'a> {
     }
 
     fn node_obstacles_on_layer(&self, layer: i32) -> Vec<super::geom::Obstacle> {
+        // CheckColliding: differentNetsOnly=true par défaut -> les items du même net
+        // ne collisionnent jamais (clearance -1 dans collideSimple).
         self.node
             .obstacles
             .iter()
-            .filter(|wo| wo.layer_contains(layer))
+            .filter(|wo| wo.layer_contains(layer) && wo.net != self.net)
             .map(|wo| wo.ob)
             .collect()
     }

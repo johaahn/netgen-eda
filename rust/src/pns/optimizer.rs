@@ -86,6 +86,9 @@ fn collides(path: &LineChain, width: i64, obstacles: &Obstacles, clearance: i64)
         let s = Seg { a: path.pts[i], b: path.pts[i + 1], width };
         for ob in obstacles {
             if super::geom::obstacle_collide(s, *ob, clearance) {
+                if std::env::var("OPT_DBG").is_ok() {
+                    eprintln!("OPT collide seg=({},{})->({},{}) ob={:?}", s.a.x, s.a.y, s.b.x, s.b.y, ob);
+                }
                 return true;
             }
         }

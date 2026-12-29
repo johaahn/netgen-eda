@@ -316,7 +316,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                 break;
             }
         }
-        let obs_l: Vec<geom::Obstacle> = obstacles.iter().filter(|wo| wo.layer_contains(layer as i32)).map(|wo| wo.ob).collect();
+        let obs_l: Vec<geom::Obstacle> = obstacles.iter().filter(|wo| wo.layer_contains(layer as i32) && wo.net != cur_net_id).map(|wo| wo.ob).collect();
         optimizer::merge_full(&mut path, width_nm, &obs_l, clearance);
         path
     };
