@@ -35,6 +35,7 @@ impl Default for CollisionSearchOptions {
 pub struct Node {
     pub items: Vec<Item>,
     pub obstacles: Vec<(Obstacle, usize)>, // (forme, layer) — obstacles purs (pads/vias/murs)
+    pub pads: Vec<(Obstacle, usize, u32)>, // (forme, layer, net) — pads du net routé (smart pads)
     pub clearance: i64,
     pub visitor_clearance: i64,
 }
@@ -44,9 +45,43 @@ impl Node {
         Self {
             items: Vec::new(),
             obstacles: Vec::new(),
+            pads: Vec::new(),
             clearance,
             visitor_clearance: clearance,
         }
+    }
+
+    pub fn add_pad(&mut self, ob: Obstacle, layer: usize, net: u32) {
+        self.pads.push((ob, layer, net));
+    }
+
+    /// OPTIMIZER::findPadOrVia — pad du net à la position p sur la couche.
+    pub fn find_pad_or_via(&self, layer: i32, net: u32, p: V2) -> Option<(Obstacle, usize, u32)> {
+        for (ob, l, n) in &self.pads {
+            if *n != net {
+                continue;
+            }
+            if *l as i32 != layer && *l != usize::MAX {
+                continue;
+            }
+            let inside = match ob {
+                Obstacle::Rect { c, hx, hy } => {
+                    p.x >= c.x - hx && p.x <= c.x + hx && p.y >= c.y - hy && p.y <= c.y + hy
+                }
+                Obstacle::Seg(s) => {
+                    super::geom::point_seg_dist_sq(p, *s) <= (s.width / 2) as i128 * (s.width / 2) as i128
+                }
+                Obstacle::Circle { c, r } => {
+                    let dx = (p.x - c.x) as i128;
+                    let dy = (p.y - c.y) as i128;
+                    dx * dx + dy * dy <= (*r as i128) * (*r as i128)
+                }
+            };
+            if inside {
+                return Some((*ob, *l, *n));
+            }
+        }
+        None
     }
 
     pub fn add_item(&mut self, it: Item) -> usize {
@@ -83,6 +118,10 @@ impl Node {
                 Obstacle::Rect { c, hx, hy } => {
                     let r = clr + head.width / 2;
                     (c.x - hx - r, c.y - hy - r, c.x + hx + r, c.y + hy + r)
+                }
+                Obstacle::Circle { c, r } => {
+                    let rr = r + clr + head.width / 2;
+                    (c.x - rr, c.y - rr, c.x + rr, c.y + rr)
                 }
             }
         };
@@ -160,9 +199,15 @@ impl Node {
             if *l as i32 != layer {
                 continue;
             }
+            // HULL_ROUNDING_TOLERANCE_IU=5 ne s'applique qu'aux SEGMENT_T (pns_item.cpp:246) :
+            // collisionClearance = max(0, clr - 5 + 1), puis -1 dans collideSimple -> net clr-5 pour Seg.
+            let clr = match ob {
+                Obstacle::Seg(_) => self.visitor_clearance - 4,
+                _ => self.visitor_clearance,
+            };
             let hit = (0..path.segment_count()).any(|i| {
                 let ps = Seg { a: path.pts[i], b: path.pts[i + 1], width: head_width };
-                super::geom::obstacle_collide(ps, *ob, self.visitor_clearance - 5) // hullRoundingTolerance=5
+                super::geom::obstacle_collide(ps, *ob, clr)
             });
             if hit {
                 obstacles.push((*ob, *l));
@@ -179,9 +224,13 @@ impl Node {
             };
             if let Some(ob) = ob {
                 if it.layers.start as i32 == layer {
+                    let clr = match ob {
+                        Obstacle::Seg(_) => self.visitor_clearance - 4,
+                        _ => self.visitor_clearance,
+                    };
                     let hit = (0..path.segment_count()).any(|i| {
                         let ps = Seg { a: path.pts[i], b: path.pts[i + 1], width: head_width };
-                        super::geom::obstacle_collide(ps, ob, self.visitor_clearance - 5)
+                        super::geom::obstacle_collide(ps, ob, clr)
                     });
                     if hit {
                         obstacles.push((ob, it.layers.start as usize));
@@ -200,6 +249,8 @@ impl Node {
                 Obstacle::Seg(s) => super::hull::segment_hull(*s, clr, 0),
                 Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
                     V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr, 0),
+                Obstacle::Circle { c, r } => super::hull::octagonal_hull(
+                    V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), clr, 0),
             };
             // HullIntersection(hull, linePath) avec filtre de coins (comme pns_utils)
             let raw = intersect_strict(&hull, path, false);
@@ -283,6 +334,9 @@ impl Node {
                     }
                     (Obstacle::Rect { c, hx, hy }, Obstacle::Seg(b)) => {
                         super::geom::seg_rect_dist_sq(*b, c, hx, hy) < (margin as i128) * (margin as i128)
+                    }
+                    (Obstacle::Circle { .. }, _) | (_, Obstacle::Circle { .. }) => {
+                        false
                     }
                 }
             };

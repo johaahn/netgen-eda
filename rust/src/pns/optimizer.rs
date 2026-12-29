@@ -81,12 +81,11 @@ pub fn corner_cost_line(line: &LineChain) -> i64 {
 pub type Obstacles = Vec<super::geom::Obstacle>;
 
 fn collides(path: &LineChain, width: i64, obstacles: &Obstacles, clearance: i64) -> bool {
-    // distance segment-segment < clearance + demi-largeurs - epsilon (contact OK)
-    const EPS: i64 = 2000; // 2 µm : marge d'arrondi, comme le clearance epsilon de KiCad
+    // OPTIMIZER::checkColliding -> CheckColliding -> collideSimple (clearance + w/2 - 1, strict)
     for i in 0..path.segment_count() {
         let s = Seg { a: path.pts[i], b: path.pts[i + 1], width };
         for ob in obstacles {
-            if super::geom::obstacle_collide(s, *ob, clearance - EPS) {
+            if super::geom::obstacle_collide(s, *ob, clearance) {
                 return true;
             }
         }
@@ -339,8 +338,19 @@ pub const MERGE_OBTUSE: u32 = 0x04;
 pub const FANOUT_CLEANUP: u32 = 0x08;
 pub const MERGE_COLINEAR: u32 = 0x80;
 
-/// OPTIMIZER::Optimize (dispatch fidèle, sans fanout/smartPads pour l'instant).
+/// Contexte pour les passes nécessitant le monde (SMART_PADS / FANOUT_CLEANUP).
+pub struct OptCtx<'a> {
+    pub node: &'a super::node::Node,
+    pub layer: i32,
+    pub net: u32,
+}
+
+/// OPTIMIZER::Optimize (dispatch fidèle pns_optimizer.cpp:684).
 pub fn optimize(path: &mut LineChain, width: i64, obstacles: &Obstacles, clearance: i64, effort: u32) -> bool {
+    optimize_ctx(path, width, obstacles, clearance, effort, None)
+}
+
+pub fn optimize_ctx(path: &mut LineChain, width: i64, obstacles: &Obstacles, clearance: i64, effort: u32, ctx: Option<OptCtx>) -> bool {
     let mut changed = false;
     if effort & MERGE_SEGMENTS != 0 {
         changed |= merge_full(path, width, obstacles, clearance);
@@ -351,5 +361,236 @@ pub fn optimize(path: &mut LineChain, width: i64, obstacles: &Obstacles, clearan
     if effort & MERGE_COLINEAR != 0 {
         changed |= merge_colinear(path);
     }
+    if let Some(c) = ctx {
+        if effort & SMART_PADS != 0 {
+            changed |= run_smart_pads(path, width, c.node, c.layer, c.net, obstacles, clearance);
+        }
+    }
     changed
+}
+
+// ===========================================================================
+// Traduction stricte de OPTIMIZER::runSmartPads / smartPadsSingle /
+// computeBreakouts / rectBreakouts (pns_optimizer.cpp).
+// ===========================================================================
+
+use super::direction45::{angle, angle_seg, dir_of_seg, AngleType};
+use super::geom::{point_seg_dist_sq, seg_circle_dist_sq, seg_rect_dist_sq, Obstacle};
+use super::node::{CollisionSearchOptions, Node};
+
+/// Valeurs numériques de DIRECTION_45::AngleType (direction45.h).
+fn angle_val(a: AngleType) -> u32 {
+    match a {
+        AngleType::AngObtuse => 0x01,
+        AngleType::AngRight => 0x02,
+        AngleType::AngAcute => 0x04,
+        AngleType::AngStraight => 0x08,
+        AngleType::AngHalfFull => 0x10,
+        AngleType::AngUndefined => 0x20,
+    }
+}
+
+fn count_corners(line: &LineChain, forbidden_mask: u32) -> i64 {
+    let mut cc = 0i64;
+    for i in 0..line.segment_count().saturating_sub(1) {
+        if angle_val(angle_seg(line.segment(i), line.segment(i + 1))) & forbidden_mask != 0 {
+            cc += 1;
+        }
+    }
+    cc
+}
+
+fn chain2(a: V2, b: V2) -> LineChain {
+    LineChain::from_pts(vec![a, b])
+}
+
+fn chain3(a: V2, b: V2, c: V2) -> LineChain {
+    LineChain::from_pts(vec![a, b, c])
+}
+
+/// OPTIMIZER::rectBreakouts — traduction 1:1 (c = centre, sx/sy = pleine taille).
+fn rect_breakouts(width: i64, c: V2, sx: i64, sy: i64, permit_diagonal: bool) -> Vec<LineChain> {
+    let mut breakouts: Vec<LineChain> = Vec::with_capacity(12);
+    let mut d_offset = V2::new(0, 0);
+    if sx > sy {
+        d_offset.x = (sx - sy) / 2;
+    } else if sx < sy {
+        d_offset.y = (sy - sx) / 2;
+    }
+    let d_vert = V2::new(0, sy / 2 + width);
+    let d_horiz = V2::new(sx / 2 + width, 0);
+    breakouts.push(chain2(c, V2::new(c.x + d_horiz.x, c.y + d_horiz.y)));
+    breakouts.push(chain2(c, V2::new(c.x - d_horiz.x, c.y - d_horiz.y)));
+    breakouts.push(chain2(c, V2::new(c.x + d_vert.x, c.y + d_vert.y)));
+    breakouts.push(chain2(c, V2::new(c.x - d_vert.x, c.y - d_vert.y)));
+    if permit_diagonal {
+        let l = width + sx.min(sy) / 2;
+        if sx >= sy {
+            breakouts.push(chain3(c, V2::new(c.x + d_offset.x, c.y + d_offset.y), V2::new(c.x + d_offset.x + l, c.y + d_offset.y + l)));
+            breakouts.push(chain3(c, V2::new(c.x + d_offset.x, c.y + d_offset.y), V2::new(c.x + d_offset.x + l, c.y + d_offset.y - l)));
+            breakouts.push(chain3(c, V2::new(c.x - d_offset.x, c.y - d_offset.y), V2::new(c.x - d_offset.x - l, c.y - d_offset.y + l)));
+            breakouts.push(chain3(c, V2::new(c.x - d_offset.x, c.y - d_offset.y), V2::new(c.x - d_offset.x - l, c.y - d_offset.y - l)));
+        } else {
+            breakouts.push(chain3(c, V2::new(c.x + d_offset.x, c.y + d_offset.y), V2::new(c.x + d_offset.x + l, c.y + d_offset.y + l)));
+            breakouts.push(chain3(c, V2::new(c.x - d_offset.x, c.y - d_offset.y), V2::new(c.x - d_offset.x + l, c.y - d_offset.y - l)));
+            breakouts.push(chain3(c, V2::new(c.x + d_offset.x, c.y + d_offset.y), V2::new(c.x + d_offset.x - l, c.y + d_offset.y + l)));
+            breakouts.push(chain3(c, V2::new(c.x - d_offset.x, c.y - d_offset.y), V2::new(c.x - d_offset.x - l, c.y - d_offset.y - l)));
+        }
+    }
+    breakouts
+}
+
+/// OPTIMIZER::computeBreakouts — dispatch (formes supportées : Rect, Seg approximé).
+/// OPTIMIZER::circleBreakouts — traduction 1:1 (8 directions, v0 = (r*sqrt2, 0) tourné de -angle).
+fn circle_breakouts(width: i64, c: V2, r: i64, _permit_diagonal: bool) -> Vec<LineChain> {
+    let mut breakouts = Vec::with_capacity(8);
+    let v0x = kiround(r as f64 * std::f64::consts::SQRT_2);
+    for k in 0..8 {
+        let angle = -(k as f64) * 45.0_f64.to_radians();
+        let (ca, sa) = (angle.cos(), angle.sin());
+        let vx = kiround(v0x as f64 * ca);
+        let vy = kiround(v0x as f64 * sa);
+        breakouts.push(chain2(c, V2::new(c.x + vx, c.y + vy)));
+    }
+    let _ = width;
+    breakouts
+}
+
+fn kiround(x: f64) -> i64 {
+    (if x >= 0.0 { x + 0.5 } else { x - 0.5 }).floor() as i64
+}
+
+fn compute_breakouts(width: i64, ob: &Obstacle, permit_diagonal: bool) -> Vec<LineChain> {
+    match ob {
+        Obstacle::Circle { c, r } => circle_breakouts(width, *c, *r, permit_diagonal),
+        Obstacle::Rect { c, hx, hy } => rect_breakouts(width, *c, 2 * hx, 2 * hy, permit_diagonal),
+        Obstacle::Seg(s) => {
+            // ApproximateSegmentAsRect
+            let mx = (s.a.x + s.b.x) / 2;
+            let my = (s.a.y + s.b.y) / 2;
+            let dx = (s.b.x - s.a.x).abs();
+            let dy = (s.b.y - s.a.y).abs();
+            let (hx, hy) = if dx > dy { (dx / 2 + s.width / 2, s.width / 2) } else { (s.width / 2, dy / 2 + s.width / 2) };
+            rect_breakouts(width, V2::new(mx, my), 2 * hx, 2 * hy, permit_diagonal)
+        }
+    }
+}
+
+/// OPTIMIZER::smartPadsSingle — traduction 1:1. Retourne p_best ou -1.
+fn smart_pads_single(
+    path: &mut LineChain,
+    pad: &Obstacle,
+    a_end: bool,
+    a_end_vertex: i64,
+    width: i64,
+    node: &Node,
+    layer: i32,
+    net: u32,
+    obstacles: &Obstacles,
+    clearance: i64,
+) -> i64 {
+    const FORBIDDEN: u32 = 0x04 | 0x02 | 0x10 | 0x20; // ACUTE|RIGHT|HALF_FULL|UNDEFINED
+    let breakouts = compute_breakouts(width, pad, true);
+    let line = if a_end { path.reverse() } else { path.clone() };
+    let p_end = a_end_vertex.min(3).min(line.point_count() as i64 - 1);
+    let mut variants: Vec<(i64, i64, LineChain)> = Vec::new();
+
+    for p in 1..=p_end {
+        match pad {
+            Obstacle::Rect { c, hx, hy } => {
+                let seg = Seg { a: line.pts[0], b: line.pts[p as usize], width: 0 };
+                // SHAPE_RECT::Collide(seg, width/2) == false -> skip
+                if seg_rect_dist_sq(seg, *c, *hx, *hy) >= ((width / 2) as i128) * ((width / 2) as i128) {
+                    continue;
+                }
+            }
+            Obstacle::Circle { c, r } => {
+                let seg = Seg { a: line.pts[0], b: line.pts[p as usize], width: 0 };
+                if seg_circle_dist_sq(seg, *c, *r) >= ((width / 2) as i128) * ((width / 2) as i128) {
+                    continue;
+                }
+            }
+            Obstacle::Seg(_) => {}
+        }
+        for bk in &breakouts {
+            for diag in 0..2 {
+                let connect = build_initial_trace(bk.last(), line.pts[p as usize], diag == 0, CornerMode::Mitered45);
+                if connect.segment_count() == 0 {
+                    continue;
+                }
+                let dir_bkout = dir_of_seg(bk.segment(bk.segment_count() - 1));
+                let ang1 = angle_val(angle(dir_bkout, dir_of_seg(connect.segment(0))));
+                if ang1 & FORBIDDEN != 0 {
+                    continue;
+                }
+                if bk.length() > line.length() {
+                    continue;
+                }
+                let mut v = bk.clone();
+                v.append_chain(&connect);
+                for i in (p as usize + 1)..line.point_count() {
+                    v.pts.push(line.pts[i]);
+                }
+                if count_corners(&v, FORBIDDEN) == 0 {
+                    let mut vv = if a_end { v.reverse() } else { v };
+                    vv.simplify2();
+                    variants.push((p, bk.length(), vv));
+                }
+            }
+        }
+    }
+
+    let mut min_cost = corner_cost_line(path);
+    let mut max_length: i64 = 0;
+    let mut found = false;
+    let mut p_best: i64 = -1;
+    let mut l_best = LineChain::new();
+
+    for (p, len, vp) in &variants {
+        let cost = corner_cost_line(vp);
+        let blocked = (0..vp.segment_count()).any(|i| {
+            let ps = Seg { a: vp.pts[i], b: vp.pts[i + 1], width };
+            !node.query_colliding(ps, net, &CollisionSearchOptions { layer, ..Default::default() }).is_empty()
+        });
+        let _ = (obstacles, clearance);
+        if !blocked {
+            if cost < min_cost || (cost == min_cost && *len > max_length) {
+                l_best = vp.clone();
+                p_best = *p;
+                found = true;
+                if cost <= min_cost {
+                    max_length = max_length.max(*len);
+                }
+                min_cost = min_cost.min(cost);
+            }
+        }
+    }
+
+    if found {
+        *path = l_best;
+        return p_best;
+    }
+    -1
+}
+
+/// OPTIMIZER::runSmartPads — traduction 1:1.
+pub fn run_smart_pads(path: &mut LineChain, width: i64, node: &Node, layer: i32, net: u32, obstacles: &Obstacles, clearance: i64) -> bool {
+    if path.point_count() < 3 {
+        return false;
+    }
+    let p_start = path.pts[0];
+    let p_end = path.last();
+    let start_pad = node.find_pad_or_via(layer, net, p_start);
+    let end_pad = node.find_pad_or_via(layer, net, p_end);
+    let mut vtx: i64 = -1;
+    if let Some((ob, _, _)) = start_pad {
+        vtx = smart_pads_single(path, &ob, false, 3, width, node, layer, net, obstacles, clearance);
+    }
+    if let Some((ob, _, _)) = end_pad {
+        let pc = path.point_count() as i64;
+        let aev = if vtx < 0 { pc - 1 } else { pc - 1 - vtx };
+        smart_pads_single(path, &ob, true, aev, width, node, layer, net, obstacles, clearance);
+    }
+    path.simplify2();
+    true
 }

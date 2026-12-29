@@ -77,9 +77,46 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
         return Ok((json!([]), json!([])));
     }
     let p0 = pads[0].clone();
+    let lidx = |ln: &str| -> usize { order.iter().position(|o| o == ln).unwrap_or(0) };
+
+    // pads du net courant (pour findPadOrVia / smart pads) : (forme, layer)
+    let mut net_pads: Vec<(geom::Obstacle, usize)> = Vec::new();
+    if let Some(pl) = state["placement"].as_object() {
+        for (_ref, e) in pl {
+            let ex = e["x"].as_f64().unwrap_or(0.0);
+            let ey = e["y"].as_f64().unwrap_or(0.0);
+            let rot = e["rot"].as_f64().unwrap_or(0.0);
+            let pl_layer = e["layer"].as_str().unwrap_or("top").to_string();
+            if let Some(fp) = e["footprint"].as_object() {
+                if let Some(ps) = fp["pads"].as_array() {
+                    for p in ps {
+                        if p["net"].as_str() != Some(net) {
+                            continue;
+                        }
+                        let lx = p["x"].as_f64().unwrap_or(0.0);
+                        let ly = p["y"].as_f64().unwrap_or(0.0);
+                        let (dx, dy) = if rot == 0.0 {
+                            (lx, ly)
+                        } else {
+                            let r = rot.to_radians();
+                            (lx * r.cos() - ly * r.sin(), lx * r.sin() + ly * r.cos())
+                        };
+                        let pa = V2::new(mm_to_nm(ex + dx), mm_to_nm(ey + dy));
+                        let w = mm_to_nm(p.get("w_mm").and_then(|v| v.as_f64())
+                            .or_else(|| p.get("size_mm").and_then(|v| v.as_f64()))
+                            .unwrap_or(1.0));
+                        let h = mm_to_nm(p.get("h_mm").and_then(|v| v.as_f64())
+                            .or_else(|| p.get("size_mm").and_then(|v| v.as_f64()))
+                            .unwrap_or(1.0));
+                        let _ = (w, h);
+                        net_pads.push((geom::Obstacle::Circle { c: pa, r: 500_000 }, usize::MAX));
+                    }
+                }
+            }
+        }
+    }
 
     // obstacles des autres nets : pads + segments, avec leur couche
-    let lidx = |ln: &str| -> usize { order.iter().position(|o| o == ln).unwrap_or(0) };
     let mut obstacles: Vec<(geom::Obstacle, usize)> = Vec::new();
     if let Some(pl) = state["placement"].as_object() {
         for (_ref, e) in pl {
@@ -199,6 +236,9 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                             geom::Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
                                 V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy),
                                 clearance + (width_nm + 1) / 2, 0), // BuildHullForPrimitiveShape SH_RECT
+                            geom::Obstacle::Circle { c, r } => hull::octagonal_hull(
+                                V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r),
+                                clearance + (width_nm + 1) / 2, 0),
                         };
                         if let Some(np) = walkaround::walkaround(&path, &hull, true) {
                             path = np;
@@ -228,6 +268,9 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
             let mut node = node::Node::new(clearance);
             for (ob, ol) in &obstacles {
                 node.add_obstacle(*ob, *ol);
+            }
+            for (ob, ol) in &net_pads {
+                node.add_pad(*ob, *ol, 1);
             }
             let mut lp = line_placer::LinePlacer::new(&mut node, a, b, width_nm, 0, 1);
             // comme LINE_PLACER::Move : on prend Trace() (tail+head) même si route() != aP

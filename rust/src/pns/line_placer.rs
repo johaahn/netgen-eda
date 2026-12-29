@@ -68,6 +68,9 @@ impl<'a> LinePlacer<'a> {
         let hug_threshold = (initial_length as f64 * 1.5).round() as i64;
         let hug_threshold_complete = (2.0 * initial_length as f64 * 1.5).round() as i64;
 
+        if std::env::var("PNS_DEBUG").is_ok() {
+            eprintln!("DBG init p=({},{}) l1={:?}", p.x, p.y, l1.line.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
+        }
         let wr = super::walkaround::Walkaround::new(self.node, &init, self.width, self.layer, self.net, p).route(&init);
 
         if std::env::var("PNS_DEBUG").is_ok() {
@@ -90,21 +93,21 @@ impl<'a> LinePlacer<'a> {
         let mut best_line: Option<LineChain> = None;
         if wr.status[super::walkaround::WP_CW] == super::walkaround::WalkStatus::Done {
             let mut l = wr.lines[super::walkaround::WP_CW].clone();
-            optimizer::optimize(&mut l, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS);
+            optimizer::optimize_ctx(&mut l, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS, Some(optimizer::OptCtx { node: &*self.node, layer: self.layer, net: self.net }));
             let mut tmp_head = l.clone();
             split_head_tail(&mut l, &self.tail.line);
             // splitHeadTail: newTail/Head ; tail vide ici -> head = l, tail = vide
-            optimizer::optimize(&mut tmp_head, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS);
+            optimizer::optimize_ctx(&mut tmp_head, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS, Some(optimizer::OptCtx { node: &*self.node, layer: self.layer, net: self.net }));
             l = tmp_head;
             len_cw = l.length();
             best_line = Some(l);
         }
         if wr.status[super::walkaround::WP_CCW] == super::walkaround::WalkStatus::Done {
             let mut l = wr.lines[super::walkaround::WP_CCW].clone();
-            optimizer::optimize(&mut l, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS);
+            optimizer::optimize_ctx(&mut l, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS, Some(optimizer::OptCtx { node: &*self.node, layer: self.layer, net: self.net }));
             let mut tmp_head = l.clone();
             split_head_tail(&mut l, &self.tail.line);
-            optimizer::optimize(&mut tmp_head, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS);
+            optimizer::optimize_ctx(&mut tmp_head, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS, Some(optimizer::OptCtx { node: &*self.node, layer: self.layer, net: self.net }));
             l = tmp_head;
             len_ccw = l.length();
             if len_ccw < len_cw {
@@ -165,6 +168,12 @@ impl<'a> LinePlacer<'a> {
                             super::geom::Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
                                 V2::new(c.x - hx, c.y - hy),
                                 V2::new(2 * hx, 2 * hy),
+                                self.clearance + (self.width + 1) / 2,
+                                0,
+                            ),
+                            super::geom::Obstacle::Circle { c, r } => hull::octagonal_hull(
+                                V2::new(c.x - r, c.y - r),
+                                V2::new(2 * r, 2 * r),
                                 self.clearance + (self.width + 1) / 2,
                                 0,
                             ),
@@ -275,7 +284,7 @@ impl<'a> LinePlacer<'a> {
         let (h, t) = split_head_tail_full(&walk_full.line, &self.tail.line);
         let mut h = h;
         let obs = self.node_obstacles_on_layer(self.layer);
-        optimizer::optimize(&mut h, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS | optimizer::SMART_PADS);
+        optimizer::optimize_ctx(&mut h, self.width, &obs, self.clearance, optimizer::MERGE_SEGMENTS | optimizer::SMART_PADS, Some(optimizer::OptCtx { node: &*self.node, layer: self.layer, net: self.net }));
         new_head.line = h;
         new_tail.line = t;
         true
@@ -325,7 +334,7 @@ impl<'a> LinePlacer<'a> {
     fn optimize_tail_head_transition(&mut self) -> bool {
         let obs = self.node_obstacles_on_layer(self.layer);
         let mut linetmp = self.trace();
-        if optimizer::optimize(&mut linetmp, self.width, &obs, self.clearance, optimizer::FANOUT_CLEANUP) {
+        if optimizer::optimize_ctx(&mut linetmp, self.width, &obs, self.clearance, optimizer::FANOUT_CLEANUP, Some(optimizer::OptCtx { node: &*self.node, layer: self.layer, net: self.net })) {
             if linetmp.segment_count() < 1 {
                 return false;
             }

@@ -81,6 +81,20 @@ fn shapes_touch(a: Obstacle, b: Obstacle, margin: i64) -> bool {
         (Obstacle::Rect { c: c1, hx: h1x, hy: h1y }, Obstacle::Rect { c: c2, hx: h2x, hy: h2y }) => {
             (c1.x - c2.x).abs() <= h1x + h2x + margin && (c1.y - c2.y).abs() <= h1y + h2y + margin
         }
+        (Obstacle::Circle { c, r }, Obstacle::Seg(s)) | (Obstacle::Seg(s), Obstacle::Circle { c, r }) => {
+            super::geom::seg_circle_dist_sq(s, c, r + margin) == 0
+        }
+        (Obstacle::Circle { c: c1, r: r1 }, Obstacle::Circle { c: c2, r: r2 }) => {
+            let dx = (c1.x - c2.x) as i128;
+            let dy = (c1.y - c2.y) as i128;
+            super::geom::isqrt128(dx * dx + dy * dy) <= (r1 + r2 + margin) as i128
+        }
+        (Obstacle::Circle { c, r }, Obstacle::Rect { c: c2, hx, hy }) => {
+            super::geom::seg_rect_dist_sq(Seg { a: c, b: c, width: 0 }, c2, hx + r + margin, hy + r + margin) == 0
+        }
+        (Obstacle::Rect { c: c2, hx, hy }, Obstacle::Circle { c, r }) => {
+            super::geom::seg_rect_dist_sq(Seg { a: c, b: c, width: 0 }, c2, hx + r + margin, hy + r + margin) == 0
+        }
     }
 }
 
@@ -89,6 +103,7 @@ pub fn obstacle_center(ob: Obstacle) -> V2 {
     match ob {
         Obstacle::Seg(s) => V2::new((s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2),
         Obstacle::Rect { c, .. } => c,
+        Obstacle::Circle { c, .. } => c,
     }
 }
 
@@ -104,6 +119,7 @@ pub fn cluster_order_key(ob: &Obstacle) -> (i64, i64, i64, i64, i64, i64, i64, i
             (8, x0, y0, w, h)
         }
         Obstacle::Rect { c, hx, hy } => (1, c.x - hx, c.y - hy, 2 * hx, 2 * hy),
+        Obstacle::Circle { c, r } => (1, c.x - r, c.y - r, 2 * r, 2 * r),
     };
     (kind, 0, 0, 0, x, y, w, h)
 }

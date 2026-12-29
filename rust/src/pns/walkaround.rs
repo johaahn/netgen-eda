@@ -21,11 +21,15 @@ struct Vertex {
     visited: bool,
 }
 
-fn are_neighbours(a: i64, b: i64, n: usize) -> bool {
-    if a < 0 || b < 0 {
-        return false;
+fn are_neighbours(x: i64, y: i64, max: i64) -> bool {
+    // pns_line.cpp:233 — traduction 1:1 (pas de borne sur y, x=-1 autorisé)
+    if x > 0 && x - 1 == y {
+        return true;
     }
-    (a - b).abs() == 1 && (a as usize) < n && (b as usize) < n
+    if x < max - 1 && x + 1 == y {
+        return true;
+    }
+    false
 }
 
 /// côté du point p par rapport au segment s (>0 = gauche), comme SEG::Side.
@@ -210,6 +214,10 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
         }
     }
 
+    if std::env::var("PNS_DEBUG").is_ok() {
+        eprintln!("DBG wa-pnew={:?}", pnew.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
+        eprintln!("DBG wa-hnew={:?}", hnew.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
+    }
     let hnew = if !cw { hnew.reverse() } else { hnew };
 
     let mut vts: Vec<Vertex> = Vec::new();
@@ -286,6 +294,9 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
             break;
         }
         out.append(vts[vi].pos);
+        if std::env::var("PNS_DEBUG").is_ok() {
+            eprintln!("DBG wa-visit ip={} ih={} type={:?} pos=({},{})", vts[vi].indexp, vts[vi].indexh, vts[vi].vtype, vts[vi].pos.x, vts[vi].pos.y);
+        }
         let mut v_next: Option<usize> = None;
 
         match vts[vi].vtype {
@@ -293,7 +304,7 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
                 out.append(vts[vi].pos);
                 let mut fallback: Option<usize> = None;
                 for &vn in vts[vi].neighbours.clone().iter() {
-                    if are_neighbours(vts[vn].indexp, vts[vi].indexp, pnew.point_count())
+                    if are_neighbours(vts[vn].indexp, vts[vi].indexp, pnew.point_count() as i64)
                         && vts[vn].vtype != VertexType::Inside
                     {
                         if !vts[vn].visited {
@@ -322,7 +333,7 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
                     for &vn in vts[vi].neighbours.clone().iter() {
                         if vts[vn].vtype == VertexType::OnEdge
                             && !vts[vn].is_hull
-                            && are_neighbours(vts[vn].indexp, vts[vi].indexp, pnew.point_count())
+                            && are_neighbours(vts[vn].indexp, vts[vi].indexp, pnew.point_count() as i64)
                             && vts[vn].indexh == (vts[vi].indexh + 1).rem_euclid(hn as i64)
                         {
                             v_next = Some(vn);
@@ -367,6 +378,9 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
 
         vts[vi].visited = true;
         v_prev = Some(vi);
+        if std::env::var("PNS_DEBUG").is_ok() {
+            if let Some(nv) = v_next { eprintln!("DBG wa-next ({},{})", vts[nv].pos.x, vts[nv].pos.y); }
+        }
         vi = v_next?;
     }
 
@@ -374,6 +388,9 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
         out.append(vts[vi].pos);
     }
     simplify2_strict(&mut out, false);
+    if std::env::var("PNS_DEBUG").is_ok() {
+        eprintln!("DBG wa-out={:?}", out.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
+    }
     Some(out)
 }
 
@@ -492,6 +509,12 @@ impl<'a> Walkaround<'a> {
                 self.clearance + (self.width + 1) / 2,
                 0,
             ),
+            Obstacle::Circle { c, r } => hull::octagonal_hull(
+                V2::new(c.x - r, c.y - r),
+                V2::new(2 * r, 2 * r),
+                self.clearance + (self.width + 1) / 2,
+                0,
+            ),
         }
     }
 
@@ -503,13 +526,22 @@ impl<'a> Walkaround<'a> {
         let line = self.current.lines[pol].clone();
         // HULL_ROUNDING_TOLERANCE_IU = 5 (pns_walkaround.h) : marge d'arrondi du hull
         let near = self.world.nearest_obstacle(&line, self.width, self.net, self.layer);
+        if std::env::var("PNS_DEBUG").is_ok() {
+            if let Some((ob, _l, d)) = &near {
+                eprintln!("DBG step pol={} line0={:?} obs={:?} d={}", pol, line.pts.first().map(|q|(q.x,q.y)), match ob { super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y), super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,*hx,*hy), super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,*r,*r) }, d);
+            }
+        }
         let Some((ob, _l, _d)) = near else {
             self.current.status[pol] = WalkStatus::Done;
             return;
         };
+        let clr = match ob {
+            super::geom::Obstacle::Seg(_) => self.clearance - 4, // net -5 (hullRounding 5, -1 collideSimple)
+            _ => self.clearance,
+        };
         let collides = (0..line.segment_count()).any(|i| {
             let ps = Seg { a: line.pts[i], b: line.pts[i + 1], width: self.width };
-            super::geom::obstacle_collide(ps, ob, self.clearance - 5) // HULL_ROUNDING_TOLERANCE_IU
+            super::geom::obstacle_collide(ps, ob, clr)
         });
         if !collides {
             self.current.status[pol] = WalkStatus::Done;
@@ -523,6 +555,9 @@ impl<'a> Walkaround<'a> {
         path.simplify2();
         for cl_item in cluster {
             let h = self.hull_of(cl_item);
+            if std::env::var("PNS_DEBUG").is_ok() {
+                eprintln!("DBG hull={:?}", h.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
+            }
             match walkaround(&path, &h, cw) {
                 Some(np) => path = np,
                 None => {

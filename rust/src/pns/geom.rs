@@ -158,6 +158,37 @@ pub fn point_seg_dist_sq(p: V2, s: Seg) -> i128 {
 pub enum Obstacle {
     Seg(Seg),
     Rect { c: V2, hx: i64, hy: i64 }, // centre + demi-tailles
+    Circle { c: V2, r: i64 },        // ancre pad (oracle : SHAPE_CIRCLE r=500000 nm)
+}
+
+pub fn obstacle_bbox(o: &Obstacle, pad: i64) -> (i64, i64, i64, i64) {
+    match o {
+        Obstacle::Seg(s) => (
+            s.a.x.min(s.b.x) - s.width / 2 - pad,
+            s.a.y.min(s.b.y) - s.width / 2 - pad,
+            s.a.x.max(s.b.x) + s.width / 2 + pad,
+            s.a.y.max(s.b.y) + s.width / 2 + pad,
+        ),
+        Obstacle::Rect { c, hx, hy } => (c.x - hx - pad, c.y - hy - pad, c.x + hx + pad, c.y + hy + pad),
+        Obstacle::Circle { c, r } => (c.x - r - pad, c.y - r - pad, c.x + r + pad, c.y + r + pad),
+    }
+}
+
+/// distance au carré segment-cercle.
+pub fn seg_circle_dist_sq(s: Seg, c: V2, r: i64) -> i128 {
+    let d = point_seg_dist_sq(c, s);
+    let rr = r as i128;
+    let dd = isqrt128(d);
+    let diff = dd - rr;
+    if diff <= 0 { 0 } else { diff * diff }
+}
+
+pub fn isqrt128(x: i128) -> i128 {
+    if x <= 0 { return 0; }
+    let mut r = (x as f64).sqrt() as i128;
+    while r * r > x { r -= 1; }
+    while (r + 1) * (r + 1) <= x { r += 1; }
+    r
 }
 
 /// distance au carré segment-rectangle (0 si intersection).
@@ -204,11 +235,36 @@ pub fn seg_rect_dist_sq(s: Seg, c: V2, hx: i64, hy: i64) -> i128 {
 }
 
 pub fn obstacle_collide(ps: Seg, ob: Obstacle, clearance: i64) -> bool {
+    // ITEM::collideSimple : collide si dist < clearance + lineWidthH + lineWidthI - 1
+    // (SHAPE_SEGMENT ajoute sa propre width/2 ; SEG/RECT::Collide : dist_sq < aClearance^2 strict)
     match ob {
-        Obstacle::Seg(b) => seg_seg_collide(ps, b, clearance),
+        Obstacle::Seg(b) => {
+            let need = clearance + ps.width / 2 + b.width / 2 - 1;
+            if need < 0 {
+                return false;
+            }
+            if seg_seg_intersect_exact(ps, b).is_some() {
+                return true;
+            }
+            let d = point_seg_dist_sq(ps.a, b)
+                .min(point_seg_dist_sq(ps.b, b))
+                .min(point_seg_dist_sq(b.a, ps))
+                .min(point_seg_dist_sq(b.b, ps));
+            d < (need as i128) * (need as i128)
+        }
         Obstacle::Rect { c, hx, hy } => {
-            let need = clearance + ps.width / 2;
+            let need = clearance + ps.width / 2 - 1;
+            if need < 0 {
+                return false;
+            }
             seg_rect_dist_sq(ps, c, hx, hy) < (need as i128) * (need as i128)
+        }
+        Obstacle::Circle { c, r } => {
+            let need = clearance + ps.width / 2 + r - 1;
+            if need < 0 {
+                return false;
+            }
+            seg_circle_dist_sq(ps, c, r) < (need as i128) * (need as i128)
         }
     }
 }

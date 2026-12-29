@@ -89,6 +89,12 @@ impl<'a> Shove<'a> {
                         self.clearance + (self.width + 1) / 2,
                         0,
                     ),
+                    Obstacle::Circle { c, r } => super::hull::octagonal_hull(
+                        V2::new(c.x - r, c.y - r),
+                        V2::new(2 * r, 2 * r),
+                        self.clearance + (self.width + 1) / 2,
+                        0,
+                    ),
                 };
                 match super::walkaround::walkaround(&cur, &h, true) {
                     Some(np) => cur = np,
