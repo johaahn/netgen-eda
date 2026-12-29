@@ -565,11 +565,21 @@ pub(crate) fn route_from_state(state: &Value, only: Option<&[String]>, remove: &
         }
     };
     let mut results = serde_json::Map::new();
+    // état mutable : chaque net routé dans le batch devient obstacle pour les suivants
+    let mut dyn_state = state.clone();
     for net in nets {
         if engine == "pns" {
             // Moteur PNS Rust (port push-and-shove, entiers nm, bit-exact vs oracle kicad, R17)
-            match crate::pns::route_net_pns(&ctx.state, &net) {
+            match crate::pns::route_net_pns(&dyn_state, &net) {
                 Ok((segs, vias)) => {
+                    // réinjecte le net routé dans l'état -> obstacle pour le net suivant
+                    if let Some(nets) = dyn_state["routing"]["nets"].as_object_mut() {
+                        let e = nets.entry(net.clone()).or_insert(json!({}));
+                        if let Some(o) = e.as_object_mut() {
+                            o.insert("segments".into(), segs.clone());
+                            o.insert("vias".into(), vias.clone());
+                        }
+                    }
                     results.insert(net.clone(), json!({
                         "ok": true,
                         "segments": segs,

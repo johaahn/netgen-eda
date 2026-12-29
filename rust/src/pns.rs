@@ -74,11 +74,41 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
         return Ok((json!([]), json!([])));
     }
     let p0 = pads[0].clone();
-    let lname = order[0].clone();
 
-    // obstacles des autres nets (segments), avec leur couche
+    // obstacles des autres nets : pads + segments, avec leur couche
     let lidx = |ln: &str| -> usize { order.iter().position(|o| o == ln).unwrap_or(0) };
     let mut obstacles: Vec<(geom::Seg, usize)> = Vec::new();
+    if let Some(pl) = state["placement"].as_object() {
+        for (_ref, e) in pl {
+            let ex = e["x"].as_f64().unwrap_or(0.0);
+            let ey = e["y"].as_f64().unwrap_or(0.0);
+            let rot = e["rot"].as_f64().unwrap_or(0.0);
+            let pl_layer = e["layer"].as_str().unwrap_or("top").to_string();
+            if let Some(fp) = e["footprint"].as_object() {
+                if let Some(ps) = fp["pads"].as_array() {
+                    for p in ps {
+                        let pnet = p["net"].as_str().unwrap_or("");
+                        if pnet == net || pnet.is_empty() {
+                            continue;
+                        }
+                        let lx = p["x"].as_f64().unwrap_or(0.0);
+                        let ly = p["y"].as_f64().unwrap_or(0.0);
+                        let (dx, dy) = if rot == 0.0 {
+                            (lx, ly)
+                        } else {
+                            let r = rot.to_radians();
+                            (lx * r.cos() - ly * r.sin(), lx * r.sin() + ly * r.cos())
+                        };
+                        let pa = V2::new(mm_to_nm(ex + dx), mm_to_nm(ey + dy));
+                        let w = mm_to_nm(p.get("w_mm").and_then(|v| v.as_f64())
+                            .or_else(|| p.get("size_mm").and_then(|v| v.as_f64()))
+                            .unwrap_or(1.0));
+                        obstacles.push((geom::Seg { a: pa, b: pa, width: w }, lidx(&pl_layer)));
+                    }
+                }
+            }
+        }
+    }
     // contour du board : murs sur toutes les couches (comme build_oracle_payload)
     let bw = mm_to_nm(board["width_mm"].as_f64().unwrap_or(100.0));
     let bh = mm_to_nm(board["height_mm"].as_f64().unwrap_or(100.0));
@@ -99,14 +129,43 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
             }
             if let Some(segs) = e["segments"].as_array() {
                 for s in segs {
-                    let li = lidx(s["layer"].as_str().unwrap_or("top"));
-                    obstacles.push((geom::Seg {
-                        a: V2::new(mm_to_nm(s["from"][0].as_f64().unwrap_or(0.0)),
-                                   mm_to_nm(s["from"][1].as_f64().unwrap_or(0.0))),
-                        b: V2::new(mm_to_nm(s["to"][0].as_f64().unwrap_or(0.0)),
-                                   mm_to_nm(s["to"][1].as_f64().unwrap_or(0.0))),
-                        width: mm_to_nm(s["width_mm"].as_f64().unwrap_or(0.2)),
-                    }, li));
+                    // les résultats pns internes sont des tableaux [x1,y1,x2,y2,layer,width]
+                    if s.is_array() {
+                        let li = lidx(s[4].as_str().unwrap_or("top"));
+                        obstacles.push((geom::Seg {
+                            a: V2::new(mm_to_nm(s[0].as_f64().unwrap_or(0.0)),
+                                       mm_to_nm(s[1].as_f64().unwrap_or(0.0))),
+                            b: V2::new(mm_to_nm(s[2].as_f64().unwrap_or(0.0)),
+                                       mm_to_nm(s[3].as_f64().unwrap_or(0.0))),
+                            width: mm_to_nm(s[5].as_f64().unwrap_or(0.2)),
+                        }, li));
+                    } else {
+                        let li = lidx(s["layer"].as_str().unwrap_or("top"));
+                        obstacles.push((geom::Seg {
+                            a: V2::new(mm_to_nm(s["from"][0].as_f64().unwrap_or(0.0)),
+                                       mm_to_nm(s["from"][1].as_f64().unwrap_or(0.0))),
+                            b: V2::new(mm_to_nm(s["to"][0].as_f64().unwrap_or(0.0)),
+                                       mm_to_nm(s["to"][1].as_f64().unwrap_or(0.0))),
+                            width: mm_to_nm(s["width_mm"].as_f64().unwrap_or(0.2)),
+                        }, li));
+                    }
+                }
+            }
+            // vias des autres nets = obstacles (pad pleine couche)
+            if let Some(vias) = e["vias"].as_array() {
+                for v in vias {
+                    let (x, y, pad) = if v.is_array() {
+                        (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0),
+                         v.get(4).and_then(|p| p.as_f64()).unwrap_or(0.6))
+                    } else {
+                        (v["x"].as_f64().unwrap_or(0.0), v["y"].as_f64().unwrap_or(0.0),
+                         v["pad_mm"].as_f64().unwrap_or(0.6))
+                    };
+                    let p = V2::new(mm_to_nm(x), mm_to_nm(y));
+                    let w = mm_to_nm(pad);
+                    for li in 0..nl {
+                        obstacles.push((geom::Seg { a: p, b: p, width: w }, li));
+                    }
                 }
             }
         }
@@ -156,23 +215,24 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
         let mut path = walk_layer(a, b, 0);
         let mut used_layer = 0usize;
         if path_blocked(&path, 0) && nl > 1 {
-            // saut de couche avec via au départ (comme via_layer de l'oracle)
+            // saut de couche : via au départ, route sur la couche libre, via au retour
             for li in 1..nl {
                 let cand = walk_layer(a, b, li);
                 if !path_blocked(&cand, li) {
                     path = cand;
                     used_layer = li;
-                    vias.push(json!([a.x, a.y, 0, li]));
+                    vias.push(json!([a.x, a.y, order[0], order[li]]));
+                    vias.push(json!([b.x, b.y, order[li], order[0]]));
                     break;
                 }
             }
         }
-        let _ = used_layer;
+        let seg_layer = &order[used_layer];
         for i in 0..path.segment_count() {
             segments.push(json!([
                 nm_to_mm(path.pts[i].x), nm_to_mm(path.pts[i].y),
                 nm_to_mm(path.pts[i + 1].x), nm_to_mm(path.pts[i + 1].y),
-                lname, width_mm
+                seg_layer, width_mm
             ]));
         }
     }
