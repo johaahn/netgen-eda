@@ -18,7 +18,13 @@ runtime de pcbc vers ce code.
 - `qa/data/pns_regressions/` : 16 scénarios de régression avec boards `.kicad_pcb`
   et **logs attendus** (sortie golden du PNS KiCad) — base du diff bit-exact.
 
-## Build de l'oracle (à faire)
+## Intégrité du code KiCad
+`SHA256SUMS.kicad` = empreintes des 940 fichiers vendor (router/, include/, src/).
+`./check_intact.sh` vérifie qu'aucun n'a été modifié — toute adaptation doit vivre
+dans `shim/` (headers) ou `oracle/` (driver/stubs), jamais dans le code KiCad.
+
+## Build de l'oracle
+
 `oracle/` : CLI C++ lisant un JSON {board, obstacles, nets} → exécute le PNS KiCad
 (cœur solveur + driver reproduisant `PNS_ROUTER::Route`) → sort les segments/vias
 en JSON. Comparé au port Rust par `tests/test_pns_parity.py` (T###).

@@ -4,7 +4,8 @@
 void to_json(nlohmann::json&, const VECTOR2I&) {}
 void from_json(const nlohmann::json&, VECTOR2I&) {}
 namespace PNS {
-ROUTER* ROUTER::GetInstance() { return nullptr; }
+ROUTER* g_oracleInstance = nullptr;
+ROUTER* ROUTER::GetInstance() { return g_oracleInstance; }
 void ROUTER::CommitRouting(NODE*) {}
 LOGGER::LOGGER() {}
 LOGGER::~LOGGER() {}

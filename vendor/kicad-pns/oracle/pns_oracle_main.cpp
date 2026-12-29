@@ -33,6 +33,7 @@
 #include <geometry/shape_simple.h>
 
 using namespace PNS;
+namespace PNS { extern ROUTER* g_oracleInstance; }
 
 // ---------------- mini JSON ----------------
 struct JV {
@@ -160,7 +161,7 @@ public:
 // est stubbé — il n'intervient pas dans la géométrie produite).
 namespace PNS {
 ROUTER::ROUTER() { m_iface = nullptr; m_settings = new ROUTING_SETTINGS(nullptr, "oracle"); m_world = std::make_unique<NODE>(); }
-ROUTER::~ROUTER() { delete m_settings; }
+ROUTER::~ROUTER() { delete m_settings; /* m_world leaké : items encore référencés */ }
 void ROUTER::SetInterface(ROUTER_IFACE* aIface) { m_iface = aIface; }
 }
 
@@ -180,6 +181,7 @@ int main() {
     MOCK_IFACE iface;
     ROUTER router;
     router.SetInterface(&iface);
+    PNS::g_oracleInstance = &router;
 
     std::string out = "{\"jobs\":[";
     bool firstJob = true;
@@ -197,7 +199,7 @@ int main() {
         world.SetRuleResolver(&iface.m_resolver);
 
         world.BeginBulkAdd();
-        std::vector<std::unique_ptr<ITEM>> keep;
+        std::vector<ITEM*> keep;  // leak volontaire : l'oracle est éphémère
         for (const JV& ob : in["obstacles"].arr) {
             int onet = (int)ob["net"].num;
             if (onet == (int)job["net"].num)
@@ -249,7 +251,7 @@ int main() {
             } else {
                 continue;
             }
-            keep.emplace_back(it);
+            keep.push_back(it);
             world.AddRaw(it);
         }
 
@@ -264,24 +266,26 @@ int main() {
         goalPad->SetShape(new SHAPE_CIRCLE(goal, 500000));
         goalPad->SetNet(net);
         goalPad->SetLayers(PNS_LAYER_RANGE(layer));
-        keep.emplace_back(startPad);
-        keep.emplace_back(goalPad);
+        keep.push_back(startPad);
+        keep.push_back(goalPad);
         world.AddRaw(startPad);
         world.AddRaw(goalPad);
 
-        LINE_PLACER placer(&router);
-        placer.setWorld(&world);  // même monde que le routeur
-        SIZES_SETTINGS sizes;
-        sizes.SetTrackWidth(width);
-        sizes.SetViaDiameter(viaD);
-        sizes.SetViaDrill(viaDrill);
-        placer.UpdateSizes(sizes);
-        placer.SetLayer(layer);
-        bool stOk = placer.Start(start, startPad);
+        LINE line;
+        line.Line().Append(start);
+        line.Line().Append(goal);
+        line.SetLayers(PNS_LAYER_RANGE(layer));
+        line.SetNet(net);
+        line.SetWidth(width);
 
-        NODE* cn = placer.CurrentNode(true);
-        LINE& outLine = const_cast<LINE&>(placer.Head());
-        (void)cn;
+        NODE* branch = world.Branch();
+        branch->Add(line);
+        SHOVE shove(branch, &router);
+        shove.AddHeads(line, SHOVE::SHP_SHOVE);
+        SHOVE::SHOVE_STATUS st = shove.Run();
+        bool stOk = (st == SHOVE::SH_OK);
+        LINE& outLine = line;
+        fprintf(stderr, "shove st=%d links=%d pts=%d\n", (int)st, outLine.LinkCount(), outLine.CLine().PointCount());
         world.KillChildren();
 
         if (!firstJob) out += ",";
@@ -290,8 +294,10 @@ int main() {
              + ",\"status\":" + std::to_string(stOk ? 0 : 1)
              + ",\"segments\":[";
         bool fs = true;
-        for (int i = 0; i < outLine.SegmentCount(); i++) {
-            const SEG& s = outLine.CLine().CSegment(i);
+        for (LINKED_ITEM* lk : outLine.Links()) {
+            SEGMENT* sg = dyn_cast<SEGMENT*>(lk);
+            if (!sg) continue;
+            const SEG& s = sg->Seg();
             if (!fs) out += ",";
             fs = false;
             char buf[160];
