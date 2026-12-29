@@ -187,3 +187,39 @@ impl<'a> LinePlacer<'a> {
         }
     }
 }
+
+/// LINE_PLACER::splitHeadTail (pns_line_placer.cpp) — traduction 1:1.
+/// a_new_line est le chemin walkaround complet ; on le recoupe en
+/// newTail (partie avant) / newHead (partie après) par rapport à a_old_tail.
+pub fn split_head_tail(new_line: &mut LineChain, old_tail: &LineChain) {
+    use super::geom::{find_strict, point_on_edge_strict, split_strict};
+    let mut l2 = new_line.clone();
+    let n = l2.point_count();
+    if n > 1 && old_tail.point_count() > 1 {
+        let tail_last = old_tail.last();
+        if point_on_edge_strict(&l2, tail_last) {
+            split_strict(&mut l2, tail_last);
+        }
+        let mut i = 0i64;
+        let mut found = false;
+        for k in 0..old_tail.point_count() {
+            if find_strict(&l2, old_tail.point(k), 0) < 0 {
+                found = true;
+                break;
+            }
+            i = k as i64;
+        }
+        if !found {
+            i -= 1;
+        }
+        if i >= l2.point_count() as i64 {
+            i = l2.point_count() as i64 - 1;
+        }
+        if i <= 0 {
+            *new_line = l2;
+        } else {
+            // newTail = slice(0, i), newHead = slice(i, -1) ; ici tail vide -> head = slice(i,-1)
+            *new_line = l2.slice(i, -1);
+        }
+    }
+}

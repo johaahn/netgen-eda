@@ -532,6 +532,15 @@ impl LineChain {
     pub fn point(&self, i: usize) -> V2 { self.pts[i % self.pts.len()] }
     pub fn last(&self) -> V2 { *self.pts.last().unwrap() }
     pub fn append(&mut self, p: V2) { self.pts.push(p); }
+    /// SHAPE_LINE_CHAIN::Slice(aStart, aEnd) — aEnd négatif = depuis la fin.
+    pub fn slice(&self, a_start: i64, a_end: i64) -> LineChain {
+        let n = self.pts.len() as i64;
+        let s = if a_start < 0 { n + a_start } else { a_start };
+        let e = if a_end < 0 { n + a_end } else { a_end };
+        let s = s.clamp(0, n) as usize;
+        let e = e.clamp(s as i64, n) as usize;
+        LineChain::from_pts(self.pts[s..e].to_vec())
+    }
     pub fn append_chain(&mut self, o: &LineChain) { for p in &o.pts { self.pts.push(*p); } }
     pub fn segment(&self, i: usize) -> Seg {
         let n = self.segment_count();
