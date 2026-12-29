@@ -95,14 +95,17 @@ struct Via { x: f64, y: f64, from_layer: String, to_layer: String }
 #[pyfunction]
 fn astar_route(payload: &str) -> PyResult<String> {
     let p: Payload = serde_json::from_str(payload).map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
-    match astar_core(p) {
+    let nexp = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let nexp2 = nexp.clone();
+    match astar_core_dbg(p, &nexp2) {
         Err("timeout") => Ok(r#"{"timeout":true,"segments":[],"vias":[],"expansions":0}"#.to_string()),
-        Err(_) => Ok("null".to_string()),
+        Err(e) => Ok(format!(r#"{{"error":"{}","expansions":{}}}"#, e, nexp.load(std::sync::atomic::Ordering::SeqCst))),
         Ok(out) => Ok(serde_json::to_string(&out).unwrap()),
     }
 }
 
-fn astar_core(p: Payload) -> Result<Out, &'static str> {
+fn astar_core(p: Payload) -> Result<Out, &'static str> { astar_core_dbg(p, &std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0))) }
+fn astar_core_dbg(p: Payload, nexp: &std::sync::Arc<std::sync::atomic::AtomicUsize>) -> Result<Out, &'static str> {
     // NOT of window of search : the A* couvre the grid complete width×height,
     // in coordinates absolues (offx = offy = 0)
     let (offx, offy) = (0.0, 0.0);
@@ -311,7 +314,9 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
     }
     // vias of others nets (delta) : written directement in the grid ROUTED
     for &(cx, cy, r, mask) in &p.vias {
-        let r_cells = ((((r + hd_mm) / p.grid).ceil() as i64).max(1)) + clr_cells; // pad via + marge, in cellules
+        // r vient du payload avec pad/2 + clearance + own_w/2 : ne PAS rajouter
+        // clr_cells (sinon clearance comptée deux fois -> cercle de via trop grand)
+        let r_cells = (((r + hd_mm) / p.grid).ceil() as i64).max(1); // pad via + marge, in cellules
         let ccx = (cx / p.grid).round() as i64;
         let ccy = (cy / p.grid).round() as i64;
         let ix0 = (ccx - r_cells).max(0);
@@ -438,6 +443,7 @@ fn astar_core(p: Payload) -> Result<Out, &'static str> {
                 cells[ci].g = cc.g | G_CLOSED;
                 let g_cur = cc.g & G_MASK;
                 expansions += 1;
+                nexp.store(expansions, std::sync::atomic::Ordering::SeqCst);
                 if expansions >= p.max_expansions { return Err("timeout"); }
                 if expansions % 64 == 0
                     && t0.elapsed().as_secs_f64() * 1000.0 > p.time_budget_ms { return Err("timeout"); }

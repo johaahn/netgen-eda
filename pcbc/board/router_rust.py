@@ -222,6 +222,8 @@ def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None,
     if out == "null":
         return None
     data = json.loads(out)
+    if "segments" not in data:  # {"error":"nopath",...} (debug) -> échec simple
+        return None
     width = None
     if net is not None:
         entry = state.data["routing"]["nets"].get(net)
