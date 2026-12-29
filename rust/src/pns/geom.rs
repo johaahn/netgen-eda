@@ -886,38 +886,3 @@ pub fn segment_hull(s: Seg, clearance: i64, walk_thickness: i64) -> LineChain {
     ])
 }
 
-#[cfg(test)]
-mod probe_geom {
-    use super::*;
-    #[test]
-    fn probe_dists() {
-        let p = V2::new(-20047589, 50813374);
-        let wall = Seg { a: V2::new(0, 0), b: V2::new(130000000, 0), width: 200000 };
-        eprintln!("point_seg_dist_sq(p, wall) = {}", point_seg_dist_sq(p, wall));
-        let dseg = Seg { a: p, b: p, width: 0 };
-        eprintln!("intersect_exact(dseg, wall) = {:?}", seg_seg_intersect_exact(dseg, wall).is_some());
-        eprintln!("seg_rect_dist_sq(dseg, wall) = {}", seg_rect_dist_sq(dseg, V2::new(0,0), 0, 0));
-        let led4 = Seg { a: V2::new(-1000000, 55000000), b: V2::new(-1000000, 51413374), width: 200000 };
-        eprintln!("point_seg_dist_sq(p, led4) = {}", point_seg_dist_sq(p, led4));
-        eprintln!("intersect_exact(dseg, led4) = {:?}", seg_seg_intersect_exact(dseg, led4).is_some());
-    }
-}
-
-#[cfg(test)]
-mod probe_simp {
-    use super::*;
-    #[test]
-    fn probe_simplify() {
-        let pts = vec![
-            (-22047589i64, 50813374i64), (-20547589, 50813374), (-20547589, 50313374),
-            (-19547589, 50313374), (-19547589, 50813374), (-3186626, 50813374),
-            (-1400000, 52600000), (-1400000, 51579060), (-1400000, 51247689),
-            (-1400000, 51247688), (-1165685, 51013374), (-565686, 50413374),
-            (-234314, 50413374), (0, 50647688), (0, 50979060), (-600000, 51579060),
-            (-600000, 53400000), (1000000, 55000000),
-        ];
-        let mut c = LineChain::from_pts(pts.iter().map(|&(x, y)| V2::new(x, y)).collect());
-        simplify2_strict(&mut c, true);
-        eprintln!("simplified: {:?}", c.pts.iter().map(|q| (q.x, q.y)).collect::<Vec<_>>());
-    }
-}

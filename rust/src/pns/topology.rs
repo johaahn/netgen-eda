@@ -226,29 +226,3 @@ pub fn items_collide(a: &WorldObstacle, b: &WorldObstacle, clearance: i64) -> bo
     dist_sq < need as i128 * need as i128
 }
 
-#[cfg(test)]
-mod probe_tests {
-    use super::*;
-    use crate::pns::geom::{Obstacle, Seg, V2};
-
-    fn wo(ob: Obstacle, net: u32, l0: i32, l1: i32) -> WorldObstacle {
-        WorldObstacle { ob, net, l0: l0 as usize, l1: l1 as usize, kind: 0 }
-    }
-
-    #[test]
-    fn probe_collide() {
-        let pad = wo(Obstacle::Rect { c: V2::new(-20047589, 50813374), hx: 200000, hy: 200000 }, 13, 0, 3);
-        // mur du board eloigné (50mm) -> ne doit PAS collider avec marge 600000
-        let wall = wo(Obstacle::Seg(Seg { a: V2::new(0, 0), b: V2::new(130000000, 0), width: 200000 }), 0, 0, 0);
-        eprintln!("pad-vs-farwall = {}", items_collide(&pad, &wall, 600000));
-        // pad proche (LED4 seg vertical en x=-1mm) -> distance ~19mm, non plus
-        let seg = wo(Obstacle::Seg(Seg { a: V2::new(-1000000, 55000000), b: V2::new(-1000000, 51413374), width: 200000 }), 3, 0, 0);
-        eprintln!("pad-vs-led4seg = {}", items_collide(&pad, &seg, 600000));
-        // deux pads collés (0.5mm d'entraxe, half 0.2) -> dist 0.1mm < 0.6 -> true
-        let pad2 = wo(Obstacle::Rect { c: V2::new(-19500000, 50813374), hx: 200000, hy: 200000 }, 13, 0, 3);
-        eprintln!("pad-vs-pad2 = {}", items_collide(&pad, &pad2, 600000));
-        // meme net -> clr 0
-        let pad3 = wo(Obstacle::Rect { c: V2::new(-20047589, 51000000), hx: 200000, hy: 200000 }, 13, 0, 3);
-        eprintln!("pad-vs-pad3-samenet = {}", items_collide(&pad, &pad3, 600000));
-    }
-}

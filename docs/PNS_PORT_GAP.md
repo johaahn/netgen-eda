@@ -100,3 +100,28 @@ Tests : cargo pns:: 20/20 ; selftest oracle==rust ; bitexact T01-T03 OK, T04 rin
 Bloqueur T04 restant : la trace oracle montre 2 « processCluster timeout » (shim m_PNSProcessClusterTimeout=0) — le walk vendor est tronqué après ~2 items/cluster, donc dépendant du wallclock ; notre port Rust (plus rapide) tronque ailleurs. Tant que le shim reste à 0, l'oracle n'est pas déterministe bit-exact sur les gros clusters.
 
 Restant à porter (hors chemin actif walkaround) : shove complet (2682 ln, squelette seul), node Branch/Commit/joints/rtree, optimizer restant (fanoutCleanup, dragFixCorners, contraintes), topology restant, line arcs, diff_pair/meander/dragger (placers séparés, non utilisés par engine=pns).
+
+## Mise à jour (bit-exact atteint, branche vibe/pns-bitexact-ring-1604bd)
+
+Le shim a `m_PNSProcessClusterTimeout = 3600000` (jamais déclenché -> walk cluster
+complet déterministe des deux côtés ; toutes les boucles restent bornées :
+cluster ≤2048 items, walkaround iterLimit, shove ITER_LIMIT). Corrigé depuis :
+
+- `seg_seg_intersect_exact` : segments dégénérés (point) ne « intersectent » plus tout
+  (point_on_seg requis) — c'était la cause des clusters géants (87 vs 5 items).
+- `obstacle_collide` seg-seg : vraie distance (intersection propre ou chevauchement
+  colinéaire via seg_collinear/seg_contains, sinon min des 4 distances point-seg) —
+  le raccourci « colinéaire = intersecte » donnait des faux positifs de collision.
+- `Simplify2` stage 2 fidèle : fenêtre glissante `LineDistance(pts[n+1]) <= 1 ||
+  Collinear(SEG(p0,pts[n+1]))` avec rescale/isqrt i128 (half-away-from-zero kimath).
+- `AssembleCluster` : `exemptLink = overrideExemptPairs && Clearance(top,obs) <= 0`
+  -> les liens même-net (murs __BOARD__) sont des FEUILLES qui ne propagent pas.
+- collision check (optimizer + path_blocked) exclut les obstacles same-net
+  (differentNetsOnly=true par défaut dans CheckColliding vendor).
+
+État : **test_pns_bitexact 4/4** (T04 ring bit-exact), **STM32 ring+square 20/20 nets
+bit-exact pns==kicad**, parité pns/kicad 8/8, selftest oracle==rust (SELFTEST OK),
+cargo pns:: 23/23, DRC P0 15/15, P1 32/32, suite complète 563 tests sans régression
+vs main (échecs T000/T165/T178/T196/T198/T438/T513 tous pré-existants sur main).
+Profiling STM32 (P3) : ring pns 57.6 ms vs kicad 47.4 ms ; square pns 45.3 ms, 20/20
+nets, 0 erreur clearance des deux côtés.
