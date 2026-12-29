@@ -42,7 +42,7 @@ ROUTE_STATS = {"calls": 0, "timeouts": 0, "failures": 0, "ms_total": 0.0, "per_n
 def astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid_mm=0.1,
                 allow_via=True, via_cost=5.0, max_expansions=200000,
                 soft=False, penalty=3.0, history=None, time_budget_ms=2000,
-                pth_multilayer=False):
+                pth_multilayer=False, allow_plane_passage=None, plane_mult=None):
     """Route A* (Rust) between deux points. Returns {"segments", "vias"} or None.
     All call is capped to TIME_BUDGET_CAP_MS (60 s) quoi that on request.
     soft=True : the traces of others nets not bloquent not, they coutent
@@ -55,7 +55,8 @@ def astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid
                          max_expansions=max_expansions * 10,
                          soft=soft, penalty=penalty, history=history,
                          time_budget_ms=time_budget_ms, goal_layer=goal_layer,
-                         pth_multilayer=pth_multilayer)
+                         pth_multilayer=pth_multilayer,
+                         allow_plane_passage=allow_plane_passage, plane_mult=plane_mult)
     dt = (_time.perf_counter() - t0) * 1000.0
     ROUTE_STATS["calls"] += 1
     ROUTE_STATS["ms_total"] += dt
@@ -549,8 +550,13 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
         others.sort(key=lambda t: t[0])
         routed = False
         # points of passage declared (ng.waypoint) : chained between a and b
-        wps = (state.data.get("rules", {}).get("net_options", {}).get(net, {})
-               .get("waypoints", []))
+        net_opt = state.data.get("rules", {}).get("net_options", {}).get(net, {})
+        wps = net_opt.get("waypoints", [])
+        # option par net : passage par les plans d'alim autorisé (coûteux,
+        # dernier recours si aucun chemin sinon — on creuse le plan)
+        plane_ok = bool(net_opt.get("allow_plane_passage",
+                        state.data.get("rules", {}).get("allow_plane_passage", False)))
+        plane_pen = float(net_opt.get("plane_mult", 50.0))  # cher : on revient sur signaux dès que possible
         for _dist, b in others:
             result = None
             chain = [(wp["x"], wp["y"], wp.get("layer", a["layer"])) for wp in wps] + \
@@ -564,7 +570,17 @@ def connect_net(state, net, grid_mm=None, max_attempts=50, soft=False, penalty=3
                                             soft=soft, penalty=penalty, history=history,
                                             max_expansions=max_expansions,
                                             time_budget_ms=time_budget_ms,
-                                            pth_multilayer=pth_multilayer)
+                                            pth_multilayer=pth_multilayer,
+                                            allow_plane_passage=plane_ok, plane_mult=plane_pen)
+                    if leg is None and not plane_ok:
+                        # dernier recours : on autorise à creuser les plans (pénalité forte)
+                        leg = _astar_no_timeout(state, (cur[0], cur[1]), (gx_, gy_),
+                                                net=net, layer=cur[2], goal_layer=gl, grid_mm=g,
+                                                soft=soft, penalty=penalty, history=history,
+                                                max_expansions=max_expansions,
+                                                time_budget_ms=time_budget_ms,
+                                                pth_multilayer=pth_multilayer,
+                                                allow_plane_passage=True, plane_mult=plane_pen)
                     if leg is None:
                         ok_chain = False
                         break

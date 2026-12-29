@@ -55,7 +55,8 @@ except ImportError:
 
 
 def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, history=None,
-                       pth_multilayer=False, own_w=None):
+                       pth_multilayer=False, own_w=None, allow_plane_passage=None,
+                       plane_mult=None):
     """Payload common (board, grille, obstacles statiques via prefill) for a or N nets."""
     from .drc import _bbox, _pad_positions, board_rules, class_rules, clearance_between, layer_order, via_span
     from .planes import region_of
@@ -174,8 +175,10 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
         "width": board["width_mm"], "height": board["height_mm"],
         "grid": grid_mm, "clearance": clearance,
         "halo_block": bool(state.data.get("rules", {}).get("halo_block", True)),
-        "allow_plane_passage": bool(state.data.get("rules", {}).get("allow_plane_passage", False)),
-        "plane_mult": float(state.data.get("rules", {}).get("plane_mult", 10.0)),
+        "allow_plane_passage": bool(state.data.get("rules", {}).get("allow_plane_passage", False))
+            if allow_plane_passage is None else bool(allow_plane_passage),
+        "plane_mult": float(state.data.get("rules", {}).get("plane_mult", 10.0))
+            if plane_mult is None else float(plane_mult),
         "own_w": float(own_w or 0.0),
         "boxes": boxes, "layer_boxes": layer_boxes, "segs": segs, "unblock_boxes": unblock_boxes,
         "comp_boxes": comp_boxes, "pad_layers": pad_layers,
@@ -195,7 +198,7 @@ def build_base_payload(state, net=None, grid_mm=0.1, soft=False, penalty=3.0, hi
 def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None, grid_mm=0.1,
                      allow_via=True, via_cost=5.0, max_expansions=2000000,
                      soft=False, penalty=3.0, history=None, time_budget_ms=2000,
-                     pth_multilayer=False):
+                     pth_multilayer=False, allow_plane_passage=None, plane_mult=None):
     """A* in Rust. Returns {"segments": [...], "vias": [...]} or None."""
     if not HAS_RUST:
         return None
@@ -203,7 +206,9 @@ def rust_astar_route(state, start, goal, net=None, layer="top", goal_layer=None,
     rules = board_rules(state.data["board"])
     payload, L, nl = build_base_payload(state, net=net, grid_mm=grid_mm, soft=soft,
                                         penalty=penalty, history=history,
-                                        pth_multilayer=pth_multilayer)
+                                        pth_multilayer=pth_multilayer,
+                                        allow_plane_passage=allow_plane_passage,
+                                        plane_mult=plane_mult)
     payload["start"] = list(start)
     payload["goal"] = list(goal)
     payload["start_layer"] = L(layer)

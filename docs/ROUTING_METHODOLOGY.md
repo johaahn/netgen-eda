@@ -73,6 +73,10 @@ From the routed state (segments, vias, planes, nets), compute:
   hand WITHOUT rip-up/reroute — by strategy (layer discipline, escape vias
   before the batch, route order). If an auto pass saturates, fix the
   strategy/order, not the per-net budget or a rip-up loop.
+- Per-net last resort: if a net finds no path, allow it to cross power
+  planes ("dig through the plane") via `net_options[net].allow_plane_passage`
+  — the crossing is expensive (`plane_mult`, default 50x per plane cell) so
+  the path returns to signal layers as soon as possible.
 - The A* grid must never emit a DRC error: obstacle blocking is inflated by
   half a cell diagonal (rasterization margin), so any segment between free
   cell centers stays ≥ clearance from every obstacle.
