@@ -120,27 +120,42 @@ def route_kicad(state, nets, grid_mm=0.05):
     order = layer_order(state if hasattr(state, "data") else state)
     nl = len(order)
     payload = build_oracle_payload(state, nets)
-    out = json.loads(_load().pns_route_json(json.dumps(payload).encode()).decode())
-    # retry avec saut de couche explicite par job (index == ordre de payload["jobs"])
-    out_jobs = out.get("jobs", [])
-    for idx, j in enumerate(payload["jobs"]):
-        res = out_jobs[idx] if idx < len(out_jobs) else {}
+    # Routage job par job : chaque net routé devient obstacle (segments/vias)
+    # pour les jobs suivants, comme le fait le batch Rust (route_from_state).
+    acc_obstacles = list(payload["obstacles"])
+    out_jobs = []
+    for j in payload["jobs"]:
+        p1 = dict(payload)
+        p1["obstacles"] = acc_obstacles
+        p1["jobs"] = [j]
+        out = json.loads(_load().pns_route_json(json.dumps(p1).encode()).decode())
+        res = out["jobs"][0] if out.get("jobs") else {}
+        if not res.get("segments"):
+            # retry avec saut de couche explicite
+            for vl in range(nl):
+                if vl == j["layer"]:
+                    continue
+                j2 = dict(j)
+                j2["via_layer"] = vl
+                p2 = dict(p1)
+                p2["jobs"] = [j2]
+                out2 = json.loads(_load().pns_route_json(json.dumps(p2).encode()).decode())
+                if out2.get("jobs") and out2["jobs"][0].get("segments"):
+                    res = out2["jobs"][0]
+                    break
+        out_jobs.append(res)
         if res.get("segments"):
-            continue
-        for vl in range(nl):
-            if vl == j["layer"]:
-                continue
-            j2 = dict(j)
-            j2["via_layer"] = vl
-            payload2 = dict(payload)
-            payload2["jobs"] = [j2]
-            out2 = json.loads(_load().pns_route_json(json.dumps(payload2).encode()).decode())
-            if out2.get("jobs") and out2["jobs"][0].get("segments"):
-                out_jobs[idx] = out2["jobs"][0]
-                break
+            for s in res["segments"]:
+                acc_obstacles.append({"kind": "seg", "net": j["net"],
+                                      "a": [s[0], s[1]], "b": [s[2], s[3]],
+                                      "w": j["width_nm"], "layer": s[4]})
+            for v in res.get("vias", []):
+                acc_obstacles.append({"kind": "via", "net": j["net"],
+                                      "at": [v[0], v[1]], "diam": j["via_diam_nm"],
+                                      "drill": j["via_drill_nm"], "lo": 0, "hi": nl - 1})
     results = {}
     segs_by_net = {}
-    for job in out.get("jobs", []):
+    for job in out_jobs:
         net = job["net"]
         e = segs_by_net.setdefault(net, {"segments": [], "vias": []})
         for s in job.get("segments", []):
