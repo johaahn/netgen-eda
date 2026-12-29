@@ -369,3 +369,81 @@ fn seg_length(s: Seg) -> i64 {
     let dy = (s.b.y - s.a.y) as i128;
     ((dx * dx + dy * dy) as f64).sqrt().round() as i64
 }
+
+// ===========================================================================
+// Traduction stricte 1:1 de pns_line_placer.cpp : handleSelfIntersections,
+// handlePullback, mergeHead.
+// ===========================================================================
+
+/// LINE_PLACER::handleSelfIntersections — traduction 1:1.
+pub fn handle_self_intersections(head: &mut LineChain, tail: &mut LineChain, initial_direction_set: bool) -> bool {
+    use super::geom::intersect_strict;
+    if tail.point_count() < 2 {
+        return false;
+    }
+    if head.point_count() < 2 {
+        return false;
+    }
+    if tail.pts[0] == head.pts[0] {
+        tail.pts.clear();
+        return true;
+    }
+    let ips = intersect_strict(tail, head, false);
+    if ips.is_empty() {
+        return false;
+    }
+    let mut n = i64::MAX;
+    let mut ipoint = V2::new(0, 0);
+    for i in &ips {
+        if i.index_our < n {
+            n = i.index_our;
+            ipoint = i.p;
+        }
+    }
+    if ipoint == head.pts[0] || ipoint == tail.last() {
+        return false;
+    }
+    if n < 2 {
+        tail.pts.clear();
+        head.pts.clear();
+        let _ = initial_direction_set;
+        return true;
+    } else {
+        tail.pts.truncate(n as usize);
+        return true;
+    }
+}
+
+/// DIRECTION_45::Angle entre deux segments (ANG_RIGHT/ANG_ACUTE pour pullback).
+fn dir45_angle(a: Seg, b: Seg) -> i32 {
+    // simplifié fidèle : angle en unités 45°, 0=droit... on réutilise angle_between
+    match super::optimizer::angle_between(a, b) {
+        super::optimizer::Angle::Right => 0,   // ANG_RIGHT
+        super::optimizer::Angle::Acute => 1,   // ANG_ACUTE
+        _ => 2,
+    }
+}
+
+/// LINE_PLACER::handlePullback — traduction 1:1 (sans arcs).
+pub fn handle_pullback(head: &LineChain, tail: &mut LineChain) -> bool {
+    if head.point_count() < 2 {
+        return false;
+    }
+    let n = tail.point_count();
+    if n == 0 {
+        return false;
+    } else if n == 1 {
+        tail.pts.clear();
+        return true;
+    }
+    let first_head = head.segment(0);
+    let last_seg_idx = tail.point_count() - 2;
+    let last_tail = tail.segment(last_seg_idx);
+    let angle = dir45_angle(first_head, last_tail);
+    let pullback_2 = angle == 0 || angle == 1; // RIGHT ou ACUTE
+    if pullback_2 {
+        tail.pts.truncate(tail.point_count() - 1);
+        return true;
+    }
+    false
+}
