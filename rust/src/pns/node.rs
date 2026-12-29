@@ -148,6 +148,54 @@ impl Node {
         out
     }
 
+    /// NearestObstacle (pns_node.cpp) : obstacle le plus proche du chemin,
+    /// avec sa distance. Retourne (forme, couche, distance au carré).
+    pub fn nearest_obstacle(&self, path: &LineChain, head_width: i64, head_net: u32, layer: i32) -> Option<(Obstacle, usize, i128)> {
+        use super::geom::{seg_seg_dist, Obstacle, Seg};
+        let mut best: Option<(Obstacle, usize, i128)> = None;
+        let clr = self.visitor_clearance;
+        let consider = |ob: &Obstacle, li: usize, best: &mut Option<(Obstacle, usize, i128)>| {
+            if li as i32 != layer {
+                return;
+            }
+            for i in 0..path.segment_count() {
+                let ps = Seg { a: path.pts[i], b: path.pts[i + 1], width: head_width };
+                let need = (clr + ps.width / 2) as f64;
+                let d: f64 = match ob {
+                    Obstacle::Seg(s) => {
+                        let dd = seg_seg_dist(ps, *s);
+                        let m = (dd - (s.width as f64 / 2.0)).max(0.0);
+                        m * m
+                    }
+                    Obstacle::Rect { c, hx, hy } => {
+                        (super::geom::seg_rect_dist_sq(ps, *c, *hx, *hy) as f64).sqrt()
+                    }
+                };
+                let _ = need;
+                if d < best.as_ref().map(|(_, _, b)| *b as f64).unwrap_or(f64::MAX) {
+                    *best = Some((*ob, li, (d * d * 1e6) as i128));
+                }
+            }
+        };
+        for (ob, layer) in &self.obstacles {
+            consider(ob, *layer, &mut best);
+        }
+        for it in &self.items {
+            if it.net == head_net && head_net != 0 {
+                continue;
+            }
+            let ob = match it.kind {
+                k if k == 8 || k == 2 => it.seg.map(Obstacle::Seg),
+                k if k == 32 => it.via_pos.map(|p| Obstacle::Rect { c: p, hx: it.via_diameter / 2, hy: it.via_diameter / 2 }),
+                _ => None,
+            };
+            if let Some(ob) = ob {
+                consider(&ob, it.layers.start as usize, &mut best);
+            }
+        }
+        best
+    }
+
     /// AllItemsInNet / filtrage par net.
     pub fn items_in_net(&self, net: u32) -> Vec<usize> {
         self.items

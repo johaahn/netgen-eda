@@ -64,30 +64,31 @@ impl<'a> LinePlacer<'a> {
             init.simplify2();
             // walkaround sur chaque obstacle en collision, comme WALKAROUND::Route
             let mut path = init.clone();
-            for _ in 0..16 {
-                let mut collided = false;
-                for i in 0..path.segment_count() {
+            // boucle WALKAROUND::singleStep : on traite l'obstacle LE PLUS PROCHE
+            // (nearestObstacle), pas le premier en collision
+            for _ in 0..32 {
+                let near = self.node.nearest_obstacle(&path, self.width, self.net, self.layer);
+                let Some((ob, _li, _d)) = near else { break };
+                // en collision avec le chemin ?
+                let collides = (0..path.segment_count()).any(|i| {
                     let ps = Seg { a: path.pts[i], b: path.pts[i + 1], width: self.width };
-                    // trouve l'obstacle le plus proche en collision
-                    let opts = CollisionSearchOptions {
-                        layer: self.layer,
-                        ..Default::default()
-                    };
-                    let hits = self.node.query_colliding(ps, self.net, &opts);
-                    if !hits.is_empty() {
-                        // hull de l'obstacle touché (premier item trouvé)
-                        let ob = self.node_obstacle_for(ps, &hits);
-                        if let Some(hull) = ob {
-                            if let Some(np) = walkaround(&path, &hull, cw) {
-                                path = np;
-                                collided = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                if !collided {
+                    super::geom::obstacle_collide(ps, ob, self.clearance)
+                });
+                if !collides {
                     break;
+                }
+                let hull = match ob {
+                    super::geom::Obstacle::Seg(s) => super::hull::segment_hull(s, self.clearance, self.width),
+                    super::geom::Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
+                        V2::new(c.x - hx, c.y - hy),
+                        V2::new(2 * hx, 2 * hy),
+                        self.clearance + (self.width + 1) / 2,
+                        0,
+                    ),
+                };
+                match walkaround(&path, &hull, cw) {
+                    Some(np) => path = np,
+                    None => break,
                 }
             }
             // optimize merge
