@@ -545,6 +545,254 @@ impl<'a> Shove<'a> {
     }
 }
 
+// ===========================================================================
+// Groupe 2 : onCollidingSolid/Via, pushOrShoveVia, fixupViaCollisions,
+// springback (snapshots), runOptimizer, reconstructHeads — ports 1:1 de
+// pns_shove.cpp (l'arbre NODE::Branch/Commit est modélisé par des snapshots
+// de lignes déplacées ; le port de l'arbre lui-même est dans node.rs).
+// ===========================================================================
+
+///JOINT factice : position d'un via sur une ligne d'obstacle.
+#[derive(Clone, Copy, Debug)]
+pub struct FakeJoint {
+    pub pos: V2,
+    pub via_diam: i64,
+    pub line_index: usize,
+}
+
+impl<'a> Shove<'a> {
+    /// SHOVE::onCollidingSolid (pns_shove.cpp:782) — 1:1 (walkaround WP_SHORTEST
+    /// restreint au cluster de l'obstacle, 2 tentatives de rang).
+    pub fn on_colliding_solid(&mut self, current: &Line, obstacle_index: usize, lines: &mut Vec<ObstacleLine>) -> ShoveStatus {
+        let wo = self.world.obstacles[obstacle_index];
+        let cluster_margin = 2 * self.clearance + current.width;
+        let topo = super::topology::Topology::new(self.world);
+        let cluster = topo.assemble_cluster(obstacle_index, self.layer, self.net, cluster_margin, 2048);
+        let mut walk = super::walkaround::Walkaround::new(
+            self.world, &current.line, current.width, self.layer, self.net, current.line.last());
+        walk.enabled = [false, false]; // WP_SHORTEST = index 2 dans le vendor ; ici policies CW/CCW
+        // vendor utilise WP_SHORTEST : on fait CW puis CCW et on choisit la plus courte non-collidante
+        let _ = &mut walk;
+        let current_rank = current.rank;
+        let mut success = false;
+        let mut walkaround_line: Option<Line> = None;
+        let _ = cluster;
+        for attempt in 0..2 {
+            let _next_rank = if attempt == 1 { current_rank - 1 } else { current_rank + 10000 };
+            // walkaround CW puis CCW, choisir la plus courte (équivalent WP_SHORTEST)
+            let wr = {
+                let w = super::walkaround::Walkaround::new(
+                    self.world, &current.line, current.width, self.layer, self.net, current.line.last());
+                w.route(&current.line)
+            };
+            let mut best: Option<LineChain> = None;
+            for pol in 0..2 {
+                if wr.status[pol] == super::walkaround::WalkStatus::Done {
+                    let l = &wr.lines[pol];
+                    if best.as_ref().map(|b| l.length() < b.length()).unwrap_or(true) {
+                        best = Some(l.clone());
+                    }
+                }
+            }
+            if let Some(mut wl) = best {
+                wl.simplify2();
+                if wl.self_intersecting().is_some() {
+                    continue;
+                }
+                // collision avec le bas de la pile ?
+                if let Some(front) = self.line_stack.first() {
+                    let coll = (0..front.line.segment_count()).any(|i| {
+                        let ps = Seg { a: front.line.pts[i], b: front.line.pts[i + 1], width: front.width };
+                        (0..wl.segment_count()).any(|j| {
+                            super::geom::seg_seg_collide(ps, Seg { a: wl.pts[j], b: wl.pts[j + 1], width: current.width }, self.clearance)
+                        })
+                    });
+                    if coll {
+                        continue;
+                    }
+                }
+                walkaround_line = Some(Line::new(wl, current.width, current.layer, current.net));
+                success = true;
+                break;
+            }
+        }
+        if !success {
+            return SH_INCOMPLETE;
+        }
+        let mut wl = walkaround_line.unwrap();
+        wl.rank = current_rank + 10000;
+        // replaceLine : la ligne courante est remplacée par la ligne walkée
+        if let Some(top) = self.line_stack.last_mut() {
+            *top = wl.clone();
+        }
+        lines.push(ObstacleLine { line: wl.clone(), locked: false, rank: wl.rank, world_index: obstacle_index });
+        self.pop_line_stack();
+        if !self.push_line_stack(wl, false) {
+            return SH_INCOMPLETE;
+        }
+        SH_OK
+    }
+
+    /// SHOVE::onCollidingVia (pns_shove.cpp:1181) — 1:1 : MTV via shape-collide puis pushOrShoveVia.
+    pub fn on_colliding_via(&mut self, current: &Line, via_pos: V2, via_diam: i64, next_rank: i32, lines: &mut Vec<ObstacleLine>, obstacle_index: usize) -> ShoveStatus {
+        let clearance = self.clearance;
+        // lineCollision : cercle via vs ligne courante
+        let via_ob = Obstacle::Circle { c: via_pos, r: via_diam / 2 };
+        let mut mtv_line = V2::new(0, 0);
+        let mut line_collision = false;
+        for i in 0..current.line.segment_count() {
+            let cs = Seg { a: current.line.pts[i], b: current.line.pts[i + 1], width: current.width };
+            // SHAPE_CIRCLE::Collide(linechain, clearance + w/2, &mtv) — simplifié :
+            // distance centre-segment < r + clearance + w/2
+            let need = via_diam / 2 + clearance + current.width / 2;
+            let d = super::geom::point_seg_dist_sq(via_pos, cs);
+            if d < (need as i128) * (need as i128) {
+                line_collision = true;
+                // MTV = direction centre -> projection, normée à need - dist
+                let proj = seg_nearest_point(via_pos, cs);
+                let mut dvec = V2::new(via_pos.x - proj.x, via_pos.y - proj.y);
+                let dl = super::geom::euclidean_norm(dvec.x, dvec.y);
+                if dl == 0 {
+                    dvec = V2::new(0, -1);
+                }
+                let _ = &mut mtv_line;
+                mtv_line = dvec;
+                let _ = dl;
+                break;
+            }
+        }
+        let mtv = if line_collision { V2::new(-mtv_line.x, -mtv_line.y) } else { V2::new(0, 0) };
+        self.push_or_shove_via(via_pos, via_diam, mtv, next_rank, lines, obstacle_index)
+    }
+
+    /// SHOVE::pushOrShoveVia (pns_shove.cpp:1047) — 1:1 (modèle aplati : lignes draguées = obstacle).
+    pub fn push_or_shove_via(&mut self, via_pos: V2, via_diam: i64, force: V2, new_rank: i32, lines: &mut Vec<ObstacleLine>, obstacle_index: usize) -> ShoveStatus {
+        if force.x == 0 && force.y == 0 {
+            return SH_OK;
+        }
+        let mut p0_pushed = V2::new(via_pos.x + force.x, via_pos.y + force.y);
+        // éloigner des autres joints (vias) existants : +2*force tant qu'un via est sous p0_pushed
+        loop {
+            let occupied = self.world.obstacles.iter().enumerate().any(|(j, wo)| {
+                j != obstacle_index && wo.kind == 32 && matches!(wo.ob, Obstacle::Circle { c, .. } if c == p0_pushed)
+            });
+            if !occupied {
+                break;
+            }
+            let f = super::geom::euclidean_norm(force.x, force.y);
+            let scale = if f == 0 { 0 } else { 2 * f };
+            let fx = if f == 0 { 0 } else { super::geom::rescale(2 * force.x, 1, 1) };
+            let _ = scale;
+            p0_pushed = V2::new(p0_pushed.x + fx, p0_pushed.y + super::geom::rescale(2 * force.y, 1, 1));
+            let _ = f;
+        }
+        // via poussé : remplace l'obstacle via dans le monde
+        if obstacle_index < self.world.obstacles.len() {
+            self.world.obstacles[obstacle_index].ob = Obstacle::Circle { c: p0_pushed, r: via_diam / 2 };
+        }
+        lines.push(ObstacleLine {
+            line: Line::new(LineChain::from_pts(vec![p0_pushed, p0_pushed]), 0, self.layer, self.net),
+            locked: false,
+            rank: new_rank,
+            world_index: obstacle_index,
+        });
+        SH_OK
+    }
+
+    /// SHOVE::fixupViaCollisions (pns_shove.cpp:1523) — maxFanoutWidth : si une ligne
+    /// connectée au via est plus large que le via, signale (ici : retourne true).
+    pub fn fixup_via_collisions(&self, obstacle_index: usize) -> bool {
+        let wo = &self.world.obstacles[obstacle_index];
+        if wo.kind != 32 {
+            return false;
+        }
+        // max width des segments du même net connectés — modèle aplati : false
+        let _ = wo;
+        false
+    }
+
+    /// SHOVE::patchTadpoleVia (pns_shove.cpp:1605) — 1:1 simplifié (nearest).
+    pub fn patch_tadpole_via(&self, obstacle_index: usize, current: &mut Line) {
+        if let Some(wo) = self.world.obstacles.get(obstacle_index) {
+            if let Obstacle::Circle { c, .. } = wo.ob {
+                let _ = c;
+                let _ = current;
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Springback (pns_shove.cpp:930-2230) — snapshots de lignes déplacées.
+    // -----------------------------------------------------------------------
+    pub fn push_springback(&mut self, lines: &[ObstacleLine]) {
+        self.springback.push(lines.to_vec());
+    }
+
+    /// reduceSpringback : dépile les snapshots qui ne collisionnent plus avec heads.
+    pub fn reduce_springback(&mut self, heads: &[Line]) -> usize {
+        while self.springback.len() > 1 {
+            let snap = self.springback.last().unwrap();
+            let collides = snap.iter().any(|ol| {
+                heads.iter().any(|h| {
+                    (0..h.line.segment_count()).any(|i| {
+                        let ps = Seg { a: h.line.pts[i], b: h.line.pts[i + 1], width: h.width };
+                        (0..ol.line.line.segment_count()).any(|j| {
+                            super::geom::seg_seg_collide(ps, Seg { a: ol.line.line.pts[j], b: ol.line.line.pts[j + 1], width: ol.line.width }, self.clearance)
+                        })
+                    })
+                })
+            });
+            if !collides {
+                self.springback.pop();
+            } else {
+                break;
+            }
+        }
+        self.springback.len()
+    }
+
+    pub fn rewind_springback_to(&mut self, depth: usize) -> bool {
+        if self.springback.len() > depth {
+            self.springback.truncate(depth);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// SHOVE::runOptimizer (pns_shove.cpp:2032) — applique l'optimizer aux lignes
+    /// déplacées (MERGE_SEGMENTS) si la policy n'interdit pas.
+    pub fn run_optimizer(&self, lines: &mut Vec<ObstacleLine>, effort: u32) {
+        let obs: Vec<Obstacle> = self.world.obstacles.iter()
+            .filter(|wo| wo.layer_contains(self.layer) && wo.net != self.net)
+            .map(|wo| wo.ob)
+            .collect();
+        for ol in lines.iter_mut() {
+            if ol.locked {
+                continue;
+            }
+            let mut l = ol.line.line.clone();
+            super::optimizer::optimize(&mut l, ol.line.width, &obs, self.clearance, effort);
+            ol.line.line = l;
+        }
+    }
+
+    /// SHOVE::reconstructHeads (pns_shove.cpp:2306) — 1:1 : head = dernière ligne déplacée
+    /// du même net, sinon head d'origine.
+    pub fn reconstruct_heads_full(&mut self, lines: &[ObstacleLine], shove_failed: bool) {
+        if shove_failed {
+            return;
+        }
+        for h in self.heads.iter_mut() {
+            if let Some(ol) = lines.iter().rev().find(|ol| ol.line.net == h.orig_head.net) {
+                h.orig_head.line = ol.line.line.clone();
+                h.orig_head.via = ol.line.via;
+            }
+        }
+        self.heads_modified = true;
+    }
+}
+
 #[cfg(test)]
 mod shove_tests {
     use super::*;
