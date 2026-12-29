@@ -612,3 +612,50 @@ impl<'a> Walkaround<'a> {
         self.current
     }
 }
+
+#[cfg(test)]
+mod led5_tests {
+    use super::*;
+    use crate::pns::geom::{LineChain, V2};
+
+    #[test]
+    fn walkaround_pad_step1() {
+        // input = initial line LED5 job B ; hull = pad D6 (LED6) 0.4x0.4 + cl 0.3
+        let line = LineChain::from_pts(vec![
+            V2::new(-22047589, 50813374),
+            V2::new(-3186626, 50813374),
+            V2::new(1000000, 55000000),
+        ]);
+        let hull = LineChain::closed(vec![
+            V2::new(-20547589, 50313374),
+            V2::new(-19547589, 50313374),
+            V2::new(-19547589, 51313374),
+            V2::new(-20547589, 51313374),
+        ]);
+        // vendor walk stat (CW): detour par le bas, sans point parasite
+        let expected_cw = vec![
+            (-22047589, 50813374),
+            (-20547589, 50813374),
+            (-20547589, 50313374),
+            (-19547589, 50313374),
+            (-19547589, 50813374),
+            (-3186626, 50813374),
+            (1000000, 55000000),
+        ];
+        let out_cw = walkaround(&line, &hull, true).expect("cw walk");
+        let got_cw: Vec<(i64, i64)> = out_cw.pts.iter().map(|p| (p.x, p.y)).collect();
+        assert_eq!(got_cw, expected_cw, "CW walkaround LED5 step1");
+        let expected_ccw = vec![
+            (-22047589, 50813374),
+            (-20547589, 50813374),
+            (-20547589, 51313374),
+            (-19547589, 51313374),
+            (-19547589, 50813374),
+            (-3186626, 50813374),
+            (1000000, 55000000),
+        ];
+        let out_ccw = walkaround(&line, &hull, false).expect("ccw walk");
+        let got_ccw: Vec<(i64, i64)> = out_ccw.pts.iter().map(|p| (p.x, p.y)).collect();
+        assert_eq!(got_ccw, expected_ccw, "CCW walkaround LED5 step1");
+    }
+}

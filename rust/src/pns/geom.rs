@@ -477,6 +477,28 @@ pub fn simplify2_strict(chain: &mut LineChain, remove_colinear: bool) {
 
 /// SEG::Intersect exact (comme kimath) : point d'intersection ou None.
 pub fn seg_intersect_strict(a: Seg, b: Seg) -> Option<V2> {
+    // SEG::intersects(aSeg, false, false) + Intersect : il faut que le point soit
+    // DANS les deux segments (paramètres t,s dans [0,1]), pas seulement sur les droites.
+    let d1x = (a.b.x - a.a.x) as i128;
+    let d1y = (a.b.y - a.a.y) as i128;
+    let d2x = (b.b.x - b.a.x) as i128;
+    let d2y = (b.b.y - b.a.y) as i128;
+    let denom = d1x * d2y - d1y * d2x;
+    if denom == 0 {
+        return None; // parallèle/colinéaire géré ailleurs
+    }
+    let t_num = (b.a.x - a.a.x) as i128 * d2y - (b.a.y - a.a.y) as i128 * d2x;
+    let s_num = (b.a.x - a.a.x) as i128 * d1y - (b.a.y - a.a.y) as i128 * d1x;
+    let in01 = |num: i128| -> bool {
+        if denom > 0 {
+            num >= 0 && num <= denom
+        } else {
+            num <= 0 && num >= denom
+        }
+    };
+    if !in01(t_num) || !in01(s_num) {
+        return None;
+    }
     seg_intersect_point(a, b)
 }
 
