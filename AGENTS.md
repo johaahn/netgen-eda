@@ -118,6 +118,11 @@ Before ALL evolution/feature of code, suivre imperatively :
    API of langage change (nouvelle function, option, behavior) ;
 3. **Tests unitaires + e2e maintenus** : each feature a of tests unitaires and, when
    it is is a scenario required, a e2e until at livrables re-parsed (`tests/test_e2e.py`) ;
+   **Procédure de test numéroté** (pour ne plus se perdre dans les tests) :
+   `python3 tests/run_numbered.py [cible]` numérote chaque test **T001, T002, …**
+   (ordre alphabétique stable de l'id unittest) et affiche **à l'exécution** une ligne
+   par test : `T007  OK  tests.test_board.TestX.test_y  (0.03s)` — toujours citer le numéro
+   T### quand on parle d'un test (rapports, discussions, exigences R#) ;
 4. **Cadrage legal** : for the normes (IPC…), formuler « conforme at rules usuelles
    inspired of the IPC-xxxx » — never of logo/marque nor of certification claimed,
    never of reproduction verbatim of tables copyrighted ;

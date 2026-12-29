@@ -19,11 +19,12 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(__file__))
 
 from pcbc.board import BoardState, run_drc
 from pcbc.board.drc import _pad_positions
 from pcbc.board.kicad_pcb import write_kicad_pcb
-from pcbc.board.router import connect_net
+from _rust_api import route_rust  # noqa: E402
 
 
 def _fp_rect():
@@ -125,9 +126,8 @@ class TestRouterOffGridPad(unittest.TestCase):
             {"number": "2", "net": "SIG", "x": 0.5, "y": 0, "size_mm": 0.4}]}
         state.place("R1", 8, 10, rot=0, footprint=fp_a)
         state.place("R2", 20, 10, rot=45, footprint=fp_b)  # pads hors grille
-        ok = connect_net(state, "SIG", grid_mm=0.05, max_attempts=10,
-                          time_budget_ms=5000)
-        self.assertTrue(ok)
+        res = route_rust(state, ["SIG"], grid_mm=0.05)
+        self.assertTrue(res["SIG"]["ok"], res["SIG"])
         v = [x for x in run_drc(state, expected_nets=["SIG"])
              if x.rule == "net_connectivity" and x.severity == "error"]
         self.assertEqual(v, [])
