@@ -394,6 +394,16 @@ clearance via↔cuivre (seg/pad/via) et hole-to-hole dans `drc_routing`
 (rust/src/drc.rs) — absent avant, couvert par les tests ci-dessus.
 Reste : P1 (~100) puis P2 (~150).
 
+### B1. Suite complète des 396 cas KiCad — en place (R15a)
+`tests/test_kicad_drc_*.py` (76 fichiers, générés par `tools/gen_kicad_drc_tests.py`)
+: **les 396 cas** de `qa/tests/pcbnew/drc/*.cpp`. 171 cas LoadBoard en e2e réel
+(boards `qa/data/pcbnew` fetchés à la demande par `tests/fetch_kicad_drc_data.sh`,
+non commités — manifeste `tests/data/kicad-drc.manifest` seul) ; 225 cas
+programmatiques/internes en skip/xfail avec raison.
+État : **396 total, 80 OK, 10 FAIL, 18 xpass** (2026-12-29, branche
+`vibe/pns-port-1604bd`). Écarts en triage : skew (compte par paire vs par
+segment), lengths, multi-netclasses, connection_width, unconnected exclusions.
+
 ## C. Tests de scénarios (e2e, mêmes fonctions `route`/`unroute`/`drc_check`)
 | Scénario | Fichier | Objectif |
 |---|---|---|

@@ -46,6 +46,13 @@
 - R15. **Les ~300 tests DRC de KiCad sont portés**, pas écartés : inventaire
   P0/P1/P2, chaque test = un state JSON → `drc_check` → assert. Ils complètent
   les 329 tests pcbc existants (qui restent à migrer sur l'API Rust unique).
+  - **R15a. Les 396 cas de `qa/tests/pcbnew/drc/*.cpp` sont tous présents** dans
+    `tests/test_kicad_drc_*.py` (générés par `tools/gen_kicad_drc_tests.py`) :
+    171 cas LoadBoard en e2e réel (board `qa/data/pcbnew` fetché à la demande via
+    `tests/fetch_kicad_drc_data.sh` — jamais commité, manifeste seul), 225 cas
+    programmatiques/internes en skip/xfail avec raison documentée. Chaque test
+    passe par `load_kicad_pcb` + `run_drc` (API unique, R14). État courant :
+    80 OK / 10 FAIL (écarts sémantiques DRC en triage) / 18 xpass.
 - R16. **Tests PNS de KiCad en e2e multi-moteurs** : les 53 tests unitaires PNS de
   KiCad (`vendor/kicad-pns/qa/tests/test_pns_*.cpp`) + les 16 scénarios de
   régression golden (`vendor/kicad-pns/qa/data/pns_regressions/`) sont portés en
