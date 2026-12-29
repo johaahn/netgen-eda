@@ -8,6 +8,8 @@ Companion skill: `docs/PCB_PLACEMENT_ROUTING.md` (best practices).
 
 ---
 
+Voir aussi [STRATEGY_INVENTORY.md](STRATEGY_INVENTORY.md) : inventaire de stratégie par classe (ordre, fanout, échappement de footprint, couches, largeurs) + profiling.
+
 ## 1. Analysis recipe (run on any routed board)
 
 From the routed state (segments, vias, planes, nets), compute:
