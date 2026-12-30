@@ -718,3 +718,30 @@ mod walk_dbg {
         // (52349450,59842350) (52349450,61288200) (54438200,61288200) (58745000,56981400)
     }
 }
+
+#[cfg(test)]
+mod via_corner_dbg {
+    use super::*;
+    use super::super::geom::{intersect_strict, V2};
+    use super::super::hull;
+
+    #[test]
+    fn via_hull_intersection_da3() {
+        // via GND (50.5027,61.8397) r=533400, cl = 127000 + 203200/2 = 228600
+        let r = 533400i64;
+        let cl = 228600i64;
+        let ch = hull::circle_hull_chamfer(r, cl);
+        eprintln!("chamfer={}", ch);
+        let c = V2::new(50502700, 61839700);
+        let h = hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), cl, ch);
+        eprintln!("hull pts={:?}", h.pts.iter().map(|q| (q.x, q.y)).collect::<Vec<_>>());
+        let path = LineChain::from_pts(vec![
+            V2::new(46345400, 61288200),
+            V2::new(54438200, 61288200),
+        ]);
+        let raw = intersect_strict(&h, &path, false);
+        for ip in &raw {
+            eprintln!("ip p=({},{}) i_our={} i_their={} c_our={} c_their={}", ip.p.x, ip.p.y, ip.index_our, ip.index_their, ip.is_corner_our, ip.is_corner_their);
+        }
+    }
+}
