@@ -170,6 +170,10 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                         };
                         let pa = V2::new(mm_to_nm(ex + dx), mm_to_nm(ey + dy));
                         let (wf, hf) = pad_wh(p);
+                        // rotation effective du pad = rot composant + rot propre du pad
+                        // (comme l'oracle : OBB pivoté ; 90/270 -> w et h échangés)
+                        let pr = (rot + p.get("rot").and_then(|v| v.as_f64()).unwrap_or(0.0)) % 360.0;
+                        let (wf, hf) = if (pr - 90.0).abs() < 1e-9 || (pr - 270.0).abs() < 1e-9 { (hf, wf) } else { (wf, hf) };
                         let w = mm_to_nm(wf);
                         let h = mm_to_nm(hf);
                         let li = lidx(&pl_layer);
