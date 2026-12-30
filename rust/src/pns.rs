@@ -199,7 +199,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                 continue;
             }
             let nid = net_id(name, &mut net_ids);
-            if std::env::var("PNS_DEBUG").is_ok() {
+            if std::env::var("PNS_DEBUG2").is_ok() {
                 eprintln!("DBG acc net={} segs={:?}", name, e["segments"]);
             }
             if let Some(segs) = e["segments"].as_array() {

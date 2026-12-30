@@ -558,7 +558,7 @@ impl<'a> Walkaround<'a> {
         // MaxMarginClusterItems = 2048 (pns_walkaround.cpp:40), aExcludedNet = line.Net()
         let cluster_obj = topo.assemble_cluster(near_idx, self.layer, self.net, cluster_margin, 2048);
         let cluster = cluster_obj.items;
-        if std::env::var("PNS_DEBUG").is_ok() {
+        if std::env::var("PNS_DEBUG2").is_ok() {
             eprintln!("DBG cluster pol={} start={:?} n={} items={:?}", pol,
                 match ob { super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y), _=>(0,0,0,0) },
                 cluster.len(),
@@ -590,7 +590,7 @@ impl<'a> Walkaround<'a> {
             } else {
                 self.hull_of(cl_item)
             };
-            if std::env::var("PNS_DEBUG").is_ok() {
+            if std::env::var("PNS_DEBUG2").is_ok() {
                 eprintln!("DBG hull={:?}", h.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
             }
             path.simplify2(); // vendor : aLine.Line().Simplify2() avant chaque Walkaround
