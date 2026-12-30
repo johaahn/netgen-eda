@@ -699,3 +699,17 @@ pub fn run_smart_pads(path: &mut LineChain, width: i64, node: &Node, layer: i32,
     path.simplify2();
     true
 }
+
+#[cfg(test)]
+mod hug_opt_dbg {
+    use crate::pns::geom::{LineChain, V2};
+    use crate::pns::optimizer;
+    #[test]
+    fn hug_opt_da3() {
+        let mut l = LineChain::from_pts(vec![V2::new(46345400,61288200),V2::new(49976569,61288200),V2::new(50187069,61077700),V2::new(50622150,61077700),V2::new(50622150,59842350),V2::new(51181000,59842350),V2::new(51181000,58856226),V2::new(53325027,56712200),V2::new(56621174,56712200),V2::new(57060594,57151620)]);
+        let obs: Vec<crate::pns::geom::Obstacle> = vec![];
+        optimizer::optimize_ctx(&mut l, 203200, &obs, 127000, optimizer::MERGE_SEGMENTS | optimizer::SMART_PADS, None);
+        eprintln!("opt -> {:?}", l.pts.iter().map(|q| (q.x, q.y)).collect::<Vec<_>>());
+        // attendu kicad: [(46345400, 61288200), (48749027, 61288200), (53325027, 56712200), (56621174, 56712200), (57060594, 57151620)]
+    }
+}
