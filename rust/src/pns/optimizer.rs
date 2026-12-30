@@ -707,7 +707,11 @@ mod hug_opt_dbg {
     #[test]
     fn hug_opt_da3() {
         let mut l = LineChain::from_pts(vec![V2::new(46345400,61288200),V2::new(49976569,61288200),V2::new(50187069,61077700),V2::new(50622150,61077700),V2::new(50622150,59842350),V2::new(51181000,59842350),V2::new(51181000,58856226),V2::new(53325027,56712200),V2::new(56621174,56712200),V2::new(57060594,57151620)]);
-        let obs: Vec<crate::pns::geom::Obstacle> = vec![];
+        let obs: Vec<crate::pns::geom::Obstacle> = vec![
+            crate::pns::geom::Obstacle::Circle { c: V2::new(50502700, 61839700), r: 533400 }, // via GND
+            crate::pns::geom::Obstacle::Rect { c: V2::new(51485800, 60706000), hx: 635050, hy: 635050 }, // pad P65
+            crate::pns::geom::Obstacle::Rect { c: V2::new(46345400, 60788200), hx: 140050, hy: 450050 }, // pad DA2
+        ];
         optimizer::optimize_ctx(&mut l, 203200, &obs, 127000, optimizer::MERGE_SEGMENTS | optimizer::SMART_PADS, None);
         eprintln!("opt -> {:?}", l.pts.iter().map(|q| (q.x, q.y)).collect::<Vec<_>>());
         // attendu kicad: [(46345400, 61288200), (48749027, 61288200), (53325027, 56712200), (56621174, 56712200), (57060594, 57151620)]
