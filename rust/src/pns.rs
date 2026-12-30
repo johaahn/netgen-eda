@@ -303,9 +303,11 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                             geom::Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
                                 V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy),
                                 clearance + (width_nm + 1) / 2, 0), // BuildHullForPrimitiveShape SH_RECT
-                            geom::Obstacle::Circle { c, r } => hull::octagonal_hull(
-                                V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r),
-                                clearance + (width_nm + 1) / 2, 0),
+                            geom::Obstacle::Circle { c, r } => {
+                                let cl = clearance + (width_nm + 1) / 2;
+                                hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), cl,
+                                                     hull::circle_hull_chamfer(r, cl))
+                            }
                         };
                         if let Some(np) = walkaround::walkaround(&path, &hull, true) {
                             path = np;

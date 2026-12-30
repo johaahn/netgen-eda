@@ -509,12 +509,11 @@ impl<'a> Walkaround<'a> {
                 self.clearance + (self.width + 1) / 2,
                 0,
             ),
-            Obstacle::Circle { c, r } => hull::octagonal_hull(
-                V2::new(c.x - r, c.y - r),
-                V2::new(2 * r, 2 * r),
-                self.clearance + (self.width + 1) / 2,
-                0,
-            ),
+            Obstacle::Circle { c, r } => {
+                let cl = self.clearance + (self.width + 1) / 2;
+                hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), cl,
+                                     hull::circle_hull_chamfer(r, cl))
+            }
         }
     }
 
@@ -691,3 +690,31 @@ mod led5_tests {
     }
 }
 
+
+#[cfg(test)]
+mod walk_dbg {
+    use super::*;
+    use super::super::geom::V2;
+
+    #[test]
+    fn walk_first_hull_da3() {
+        // path initial DA3 (nm) et hull rect du pad P65 (trace oracle)
+        let path = LineChain::from_pts(vec![
+            V2::new(46345400, 61288200),
+            V2::new(54438200, 61288200),
+            V2::new(58745000, 56981400),
+        ]);
+        let hull = LineChain { pts: vec![
+            V2::new(50622150, 59842350),
+            V2::new(52349450, 59842350),
+            V2::new(52349450, 61569650),
+            V2::new(50622150, 61569650),
+        ], closed: true };
+        for cw in [true, false] {
+            let r = walkaround(&path, &hull, cw);
+            eprintln!("cw={} -> {:?}", cw, r.map(|l| l.pts.iter().map(|q| (q.x, q.y)).collect::<Vec<_>>()));
+        }
+        // attendu oracle (cw): (46345400,61288200) (50622150,61288200) (50622150,59842350)
+        // (52349450,59842350) (52349450,61288200) (54438200,61288200) (58745000,56981400)
+    }
+}

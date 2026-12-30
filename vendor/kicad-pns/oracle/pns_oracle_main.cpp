@@ -135,11 +135,9 @@ public:
                 fprintf(stderr, " (%d,%d)", l->CLine().CPoint(i).x, l->CLine().CPoint(i).y);
             fprintf(stderr, "\n");
         } else if (aName.find("col-item") != std::string::npos) {
-            std::string nn;
-            for (auto& kv : g_netIds) if (kv.second == (int)aItem->Net()) nn = kv.first;
             const SHAPE* sh = aItem->Shape(0);
-            fprintf(stderr, "TRACE %s kind=%d net=%s anchor=(%d,%d) bbox=(%d,%d)-(%d,%d)\n", aName.c_str(),
-                    (int)aItem->Kind(), nn.c_str(), aItem->Anchor(0).x, aItem->Anchor(0).y,
+            fprintf(stderr, "TRACE %s kind=%d net=%d anchor=(%d,%d) bbox=(%d,%d)-(%d,%d)\n", aName.c_str(),
+                    (int)aItem->Kind(), (int)(intptr_t)aItem->Net(), aItem->Anchor(0).x, aItem->Anchor(0).y,
                     sh->BBox().GetLeft(), sh->BBox().GetTop(), sh->BBox().GetRight(), sh->BBox().GetBottom());
         } else if (aName.find("hull") != std::string::npos) {
             fprintf(stderr, "TRACE %s kind=%d anchor=(%d,%d)\n", aName.c_str(),
@@ -327,6 +325,30 @@ static std::string run_jobs(JV& in) {
         world.AddRaw(startPad);
         world.AddRaw(goalPad);
 
+        if (getenv("PNS_PROBE")) {
+            // sonde : reproduit le premier NearestObstacle du walkaround sur la ligne initiale
+            SHAPE_LINE_CHAIN init;
+            init.Append(start);
+            init.Append(goal);
+            LINE probeLine;
+            probeLine.SetLayer((int)job["layer"].num);
+            probeLine.SetWidth((int)job["width_nm"].num);
+            probeLine.SetNet(net);
+            probeLine.SetShape(init);
+            COLLISION_SEARCH_OPTIONS opts;
+            opts.m_kindMask = ITEM::ANY_T;
+            opts.m_useClearanceEpsilon = false;
+            opts.m_hullRoundingTolerance = 5;
+            auto obs = world.NearestObstacle(&probeLine, opts);
+            if (obs) {
+                const SHAPE* sh = obs->m_item->Shape((int)job["layer"].num);
+                fprintf(stderr, "PROBE nearest kind=%d net=%d distFirst=%d bbox=(%d,%d)-(%d,%d)\n",
+                        (int)obs->m_item->Kind(), obs->m_item->Net(), obs->m_distFirst,
+                        sh->BBox().GetLeft(), sh->BBox().GetTop(), sh->BBox().GetRight(), sh->BBox().GetBottom());
+            } else {
+                fprintf(stderr, "PROBE nearest NONE\n");
+            }
+        }
         LINE_PLACER placer(&router);
         placer.SetDebugDecorator(&iface.m_dbg);
         std::string mode = job["mode"].str.empty() ? "walk" : job["mode"].str;
