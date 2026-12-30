@@ -103,6 +103,41 @@ int main() {
         auto cl = topo.AssembleCluster(sg, 0, 0.0, (NET_HANDLE)(intptr_t)1, 600000, 2048, false);
         printf("cluster_n=%zu\n", cl.m_items.size());
     }
+    // --- Walkaround DA3 ligne finale vs hull pad DA4 (repro divergence) ---
+    {
+        MOCK_IFACE iface5;
+        ROUTER router5;
+        router5.SetInterface(&iface5);
+        PNS::g_oracleInstance = &router5;
+        NODE& w5 = *router5.GetWorld();
+        w5.SetMaxClearance(100000000);
+        w5.SetRuleResolver(&iface5.m_resolver);
+        SOLID* sol = new SOLID();
+        sol->SetShape(new SHAPE_RECT(BOX2I(VECTOR2I(57994350, 57334450), VECTOR2I(1501300, 294700))));
+        sol->SetNet((NET_HANDLE)(intptr_t)2);
+        sol->SetLayers(PNS_LAYER_RANGE(0, 3));
+        w5.AddRaw(sol);
+        w5.FinalizeBulkAdd();
+        const SHAPE_LINE_CHAIN& hull = w5.GetRuleResolver()->HullCache(sol, 228600, 0, 0);
+        pline("wa_da3_hull", hull);
+        LINE base;
+        base.SetWidth(203200);
+        base.SetLayer(0);
+        base.SetNet((NET_HANDLE)(intptr_t)1);
+        LINE l(base, SHAPE_LINE_CHAIN({
+            VECTOR2I(46345400, 61288200), VECTOR2I(49976569, 61288200), VECTOR2I(50187069, 61077700),
+            VECTOR2I(50622150, 61077700), VECTOR2I(50622150, 59842350), VECTOR2I(51181000, 59842350),
+            VECTOR2I(51181000, 58856226), VECTOR2I(53325027, 56712200), VECTOR2I(56621174, 56712200),
+            VECTOR2I(57060594, 57151620), VECTOR2I(58574780, 57151620), VECTOR2I(58745000, 56981400)}));
+        SHAPE_LINE_CHAIN out;
+        LINE l2(l);
+        bool ok = l2.Walkaround(hull, out, true);
+        printf("wa_da3_cw=%d ", ok ? 1 : 0); pline("wa_da3_cw_out", out);
+        SHAPE_LINE_CHAIN out2;
+        LINE l3(l);
+        bool ok2 = l3.Walkaround(hull, out2, false);
+        printf("wa_da3_ccw=%d ", ok2 ? 1 : 0); pline("wa_da3_ccw_out", out2);
+    }
     // --- primitives shove : NearestPoint / Distance / PointInsideTracker / TestSegmentHit / CompareGeometry ---
     {
         SEG s(VECTOR2I(0, 0), VECTOR2I(10000000, 0), 200000);

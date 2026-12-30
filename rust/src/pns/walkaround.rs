@@ -294,7 +294,7 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
             break;
         }
         out.append(vts[vi].pos);
-        if std::env::var("PNS_DEBUG").is_ok() {
+        if std::env::var("PNS_DEBUG2").is_ok() {
             eprintln!("DBG wa-visit ip={} ih={} type={:?} pos=({},{})", vts[vi].indexp, vts[vi].indexh, vts[vi].vtype, vts[vi].pos.x, vts[vi].pos.y);
         }
         let mut v_next: Option<usize> = None;
@@ -381,7 +381,7 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
 
         vts[vi].visited = true;
         v_prev = Some(vi);
-        if std::env::var("PNS_DEBUG").is_ok() {
+        if std::env::var("PNS_DEBUG2").is_ok() {
             if let Some(nv) = v_next { eprintln!("DBG wa-next ({},{})", vts[nv].pos.x, vts[nv].pos.y); }
         }
         vi = v_next?;
@@ -558,7 +558,7 @@ impl<'a> Walkaround<'a> {
         // MaxMarginClusterItems = 2048 (pns_walkaround.cpp:40), aExcludedNet = line.Net()
         let cluster_obj = topo.assemble_cluster(near_idx, self.layer, self.net, cluster_margin, 2048);
         let cluster = cluster_obj.items;
-        if std::env::var("PNS_DEBUG").is_ok() {
+        if std::env::var("PNS_DEBUG2").is_ok() {
             eprintln!("DBG cluster pol={} start={:?} n={} items={:?}", pol,
                 match ob { super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y), _=>(0,0,0,0) },
                 cluster.len(),
@@ -583,8 +583,14 @@ impl<'a> Walkaround<'a> {
                 return;
             }
             let cl_item = self.world.obstacles[ci].ob;
-            let h = self.hull_of(cl_item);
-            if std::env::var("PNS_DEBUG").is_ok() {
+            // pad tourné : hull vide côté oracle (SHAPE_POLY_SET -> BuildHullForPrimitiveShape
+            // cas default -> SHAPE_LINE_CHAIN vide) => walkaround no-op
+            let h = if self.world.obstacles[ci].hull_empty {
+                super::geom::LineChain::new()
+            } else {
+                self.hull_of(cl_item)
+            };
+            if std::env::var("PNS_DEBUG2").is_ok() {
                 eprintln!("DBG hull={:?}", h.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
             }
             path.simplify2(); // vendor : aLine.Line().Simplify2() avant chaque Walkaround

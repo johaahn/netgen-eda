@@ -120,6 +120,17 @@ int main(int argc, char** argv) {
     DIRECTION_45 d45;
     SHAPE_LINE_CHAIN l1 = d45.BuildInitialTrace(start, goal, false, DIRECTION_45::MITERED_45);
     LINE init(base, l1);
+    if (getenv("PNS_PROBE_LINE")) {
+        JP jp2(getenv("PNS_PROBE_LINE"));
+        JV pts = jp2.parse();
+        SHAPE_LINE_CHAIN ch;
+        for (auto& p : pts.arr) ch.Append(VECTOR2I((int)p.arr[0].num, (int)p.arr[1].num));
+        LINE init2(base, ch);
+        init = init2;
+        fprintf(stderr, "probe_line pts=%d first=(%d,%d) last=(%d,%d)\n", init.CLine().PointCount(),
+                init.CLine().CPoint(0).x, init.CLine().CPoint(0).y,
+                init.CLine().CPoint(init.CLine().PointCount()-1).x, init.CLine().CPoint(init.CLine().PointCount()-1).y);
+    }
 
     COLLISION_SEARCH_OPTIONS opts;
     opts.m_kindMask = ITEM::ANY_T;
@@ -130,6 +141,61 @@ int main(int argc, char** argv) {
     fprintf(stderr, "nearest dist=%d net=%lld kind=%d\n", obs->m_distFirst,
             (long long)(intptr_t)obs->m_item->Net(), (int)obs->m_item->Kind());
     dump_item("nearest_item", obs->m_item);
+
+    // top-N candidats par distFirst (miroir interne de NearestObstacle)
+    if (getenv("PNS_PROBE_TOP")) {
+        NODE::OBSTACLES obstacleSet;
+        for (int i = 0; i < init.CLine().SegmentCount(); i++) {
+            SEGMENT s(init, init.CLine().CSegment(i));
+            world.QueryColliding(&s, obstacleSet, opts);
+        }
+        std::vector<std::pair<int, const ITEM*>> cands;
+        for (auto& o : obstacleSet) {
+            int clr = world.GetClearance(o.m_item, &init, false, opts) + width / 2;
+            const SHAPE_LINE_CHAIN& h = world.GetRuleResolver()->HullCache(o.m_item, clr, 0, layer);
+            std::vector<SHAPE_LINE_CHAIN::INTERSECTION> ips;
+            HullIntersection(h, init.CLine(), ips);
+            int bestd = INT_MAX;
+            for (auto& ip : ips) {
+                if (!ip.valid) continue;
+                int d = init.CLine().PathLength(ip.p, ip.index_their);
+                if (d < bestd) bestd = d;
+            }
+            if (getenv("PNS_PROBE_IPS")) {
+                const SHAPE* sh0 = o.m_item->Shape(0);
+                BOX2I bb0 = sh0->BBox(0);
+                if (bb0.GetX() == 57994350 && bb0.GetY() == 57334450) {
+                    fprintf(stderr, "pad ips: hullpts=%d nips=%d clr=%d\n", (int)h.PointCount(), (int)ips.size(), clr);
+                    for (auto& ip : ips)
+                        fprintf(stderr, "  ip p=(%d,%d) it=%d io=%d ct=%d co=%d valid=%d plen=%d\n",
+                                ip.p.x, ip.p.y, ip.index_their, ip.index_our,
+                                ip.is_corner_their, ip.is_corner_our, ip.valid ? 1 : 0,
+                                init.CLine().PathLength(ip.p, ip.index_their));
+                }
+            }
+            cands.push_back({bestd, o.m_item});
+        }
+        int nzero = 0;
+        for (auto& c : cands) if (c.first == 0) { nzero++; dump_item("zero", c.second); }
+        fprintf(stderr, "zero_count=%d\n", nzero);
+        std::sort(cands.begin(), cands.end(), [](auto& a, auto& b){ return a.first < b.first; });
+        int n = atoi(getenv("PNS_PROBE_TOP"));
+        for (int i = 0; i < n && i < (int)cands.size(); i++) {
+            fprintf(stderr, "top%d dist=%d ", i, cands[i].first);
+            dump_item("top", cands[i].second);
+            if (getenv("PNS_PROBE_IPS")) {
+                int clr = world.GetClearance(cands[i].second, &init, false, opts) + width / 2;
+                const SHAPE_LINE_CHAIN& h = world.GetRuleResolver()->HullCache(cands[i].second, clr, 0, layer);
+                std::vector<SHAPE_LINE_CHAIN::INTERSECTION> ips2;
+                HullIntersection(h, init.CLine(), ips2);
+                for (auto& ip : ips2)
+                    fprintf(stderr, "  ip p=(%d,%d) it=%d io=%d ct=%d co=%d valid=%d plen=%d\n",
+                            ip.p.x, ip.p.y, ip.index_their, ip.index_our,
+                            ip.is_corner_their, ip.is_corner_our, ip.valid ? 1 : 0,
+                            init.CLine().PathLength(ip.p, ip.index_their));
+            }
+        }
+    }
 
     int clusterMargin = 2 * obs->m_clearance + width;
     fprintf(stderr, "clusterMargin=%d clearance=%d\n", clusterMargin, obs->m_clearance);

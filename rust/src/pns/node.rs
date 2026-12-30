@@ -40,6 +40,10 @@ pub struct WorldObstacle {
     pub net: u32,
     pub l0: usize,
     pub l1: usize,
+    // Pad rect tourné (rot effective != 0 mod 360) : l'oracle le construit en
+    // SHAPE_POLY_SET dont BuildHullForPrimitiveShape retourne un hull VIDE
+    // (cas default) -> walkaround no-op. On reproduit : hull vide.
+    pub hull_empty: bool,
 }
 
 impl WorldObstacle {
@@ -356,11 +360,15 @@ impl Node {
     }
 
     pub fn add_obstacle(&mut self, ob: Obstacle, layer: usize) {
-        self.obstacles.push(WorldObstacle { ob, kind: 8, net: 0, l0: layer, l1: layer });
+        self.obstacles.push(WorldObstacle { ob, kind: 8, net: 0, l0: layer, l1: layer, hull_empty: false });
     }
 
     pub fn add_world_obstacle(&mut self, ob: Obstacle, kind: u32, net: u32, l0: usize, l1: usize) {
-        self.obstacles.push(WorldObstacle { ob, kind, net, l0, l1 });
+        self.obstacles.push(WorldObstacle { ob, kind, net, l0, l1, hull_empty: false });
+    }
+
+    pub fn add_world_obstacle_hull_empty(&mut self, ob: Obstacle, kind: u32, net: u32, l0: usize, l1: usize, hull_empty: bool) {
+        self.obstacles.push(WorldObstacle { ob, kind, net, l0, l1, hull_empty });
     }
 
     pub fn remove_item(&mut self, idx: usize) {
@@ -544,14 +552,20 @@ impl Node {
                 Some(self.obstacles[j].ob)
             };
             let ob = match ob { Some(o) => o, None => continue };
-            let hull = match ob {
-                Obstacle::Seg(s) => super::hull::segment_hull(s, clr, 0),
-                Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
-                    V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr, 0),
-                Obstacle::Circle { c, r } => {
-                    let cl2 = clr;
-                    super::hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), cl2,
-                                                super::hull::circle_hull_chamfer(r, cl2))
+            // pad tourné : hull vide côté oracle (SHAPE_POLY_SET) -> aucune intersection
+            let hull_empty = j != usize::MAX && j < self.obstacles.len() && self.obstacles[j].hull_empty;
+            let hull = if hull_empty {
+                LineChain::new()
+            } else {
+                match ob {
+                    Obstacle::Seg(s) => super::hull::segment_hull(s, clr, 0),
+                    Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
+                        V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr, 0),
+                    Obstacle::Circle { c, r } => {
+                        let cl2 = clr;
+                        super::hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), cl2,
+                                                    super::hull::circle_hull_chamfer(r, cl2))
+                    }
                 }
             };
             // KiCad : un hull qui contient strictement le point de départ du path

@@ -268,13 +268,18 @@ impl<'a> LinePlacer<'a> {
                     continue;
                 }
                 // règle HullIntersection : hull contenant le départ de la ligne -> ignoré
-                let hull = match wo.ob {
+                // (pad tourné : hull vide côté oracle -> jamais ignoré)
+                let hull = if wo.hull_empty {
+                    LineChain::new()
+                } else {
+                match wo.ob {
                     super::geom::Obstacle::Seg(sg) => super::hull::segment_hull(sg, clr_hull, 0),
                     super::geom::Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
                         V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr_hull, 0),
                     super::geom::Obstacle::Circle { c, r } => super::hull::octagonal_hull(
                         V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), clr_hull,
                         super::hull::circle_hull_chamfer(r, clr_hull)),
+                }
                 };
                 if super::geom::point_inside_strict(&hull, path.pts[0])
                     && !super::geom::point_on_edge_strict(&hull, path.pts[0])
@@ -597,14 +602,18 @@ pub fn clip_and_check_collisions(
     // Règle HullIntersection (pns_utils) : un obstacle dont le hull contient strictement
     // le point de départ de la ligne ne compte pas (aucune intersection valide côté KiCad).
     let clr_hull = node.visitor_clearance + head_width / 2;
-    let start_in_hull = |ob: super::geom::Obstacle| -> bool {
-        let hull = match ob {
-            super::geom::Obstacle::Seg(sg) => super::hull::segment_hull(sg, clr_hull, 0),
-            super::geom::Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
-                V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr_hull, 0),
-            super::geom::Obstacle::Circle { c, r } => {
-                super::hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), clr_hull,
-                                            super::hull::circle_hull_chamfer(r, clr_hull))
+    let start_in_hull = |wo: &super::node::WorldObstacle| -> bool {
+        let hull = if wo.hull_empty {
+            LineChain::new()
+        } else {
+            match wo.ob {
+                super::geom::Obstacle::Seg(sg) => super::hull::segment_hull(sg, clr_hull, 0),
+                super::geom::Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
+                    V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr_hull, 0),
+                super::geom::Obstacle::Circle { c, r } => {
+                    super::hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), clr_hull,
+                                                super::hull::circle_hull_chamfer(r, clr_hull))
+                }
             }
         };
         super::geom::point_inside_strict(&hull, l2.pts[0]) && !super::geom::point_on_edge_strict(&hull, l2.pts[0])
@@ -630,7 +639,7 @@ pub fn clip_and_check_collisions(
         if std::env::var("PNS_DEBUG").is_ok() && hit {
             for wo in &node.obstacles {
                 if !wo.layer_contains(layer) || (wo.net == head_net && head_net != 0) { continue; }
-                if super::geom::obstacle_collide(ps, wo.ob, node.visitor_clearance) && !start_in_hull(wo.ob) {
+                if super::geom::obstacle_collide(ps, wo.ob, node.visitor_clearance) && !start_in_hull(wo) {
                     eprintln!("DBG clip-block seg=({},{})->({},{}) ob-net={} ob={:?}", ps.a.x, ps.a.y, ps.b.x, ps.b.y, wo.net, match wo.ob {
                         super::geom::Obstacle::Seg(sg)=>(sg.a.x,sg.a.y,sg.b.x,sg.b.y),
                         super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy),
