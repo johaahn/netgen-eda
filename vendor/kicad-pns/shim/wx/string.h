@@ -1,3 +1,5 @@
+#include <cstdarg>
+#include <cstdio>
 #pragma once
 #include <string>
 #include <cstdint>
@@ -22,7 +24,13 @@ public:
     bool IsEmpty() const { return empty(); }
     operator const char*() const { return std::string::c_str(); }
     static wxString FromAscii(const char* s) { return wxString(s); }
-    static wxString Format(const char* fmt, ...) { return wxString(fmt); }
+    static wxString Format(const char* fmt, ...) {
+        va_list ap; va_start(ap, fmt);
+        char buf[4096];
+        vsnprintf(buf, sizeof(buf), fmt, ap);
+        va_end(ap);
+        return wxString(buf);
+    }
     wxString& Append(const char* s) { append(s); return *this; }
     wxString& Append(const wxString& s) { append(s); return *this; }
     bool RemoveLast(size_t n = 1) { if (size() >= n) { resize(size() - n); return true; } return false; }

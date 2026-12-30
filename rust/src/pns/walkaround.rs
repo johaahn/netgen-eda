@@ -412,10 +412,10 @@ fn nearest_point_on_seg(p: V2, s: Seg) -> V2 {
     } else if t > len_sq {
         return s.b;
     }
-    V2::new(
-        s.a.x + rescale(t as i64, dx as i64, len_sq as i64),
-        s.a.y + rescale(t as i64, dy as i64, len_sq as i64),
-    )
+    // vendor: rescale<ecoord> = division flottante, troncature à la conversion en int
+    let xp = (t as f64 * dx as f64 / len_sq as f64) as i64;
+    let yp = (t as f64 * dy as f64 / len_sq as f64) as i64;
+    V2::new(s.a.x + xp, s.a.y + yp)
 }
 
 #[cfg(test)]
@@ -646,6 +646,9 @@ impl<'a> Walkaround<'a> {
             }
             if self.dbg_route {
                 eprintln!("DBG route-end pol={} st={:?} segs={} last={:?}", pol, *st, ln.segment_count(), ln.pts.last().map(|q|(q.x,q.y)));
+                if pol == 0 { eprintln!("DBG route-end pol0 line={:?}", ln.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>()); }
+                let near = self.world.nearest_obstacle(ln, self.width, self.net, self.layer);
+                eprintln!("DBG route-end pol={} nearest={:?}", pol, near.map(|(i,d)| (i, d, match self.world.obstacles.get(i) { Some(w)=>(w.net, w.kind), None=> (0,0) })));
             }
         }
         self.current
