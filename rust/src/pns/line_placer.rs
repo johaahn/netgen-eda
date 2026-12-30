@@ -617,9 +617,6 @@ pub fn clip_and_check_collisions(
                 continue;
             }
             if super::geom::obstacle_collide(ps, wo.ob, node.visitor_clearance) {
-                if start_in_hull(wo.ob) {
-                    continue;
-                }
                 hit = true;
                 break;
             }

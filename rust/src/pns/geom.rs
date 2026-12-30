@@ -274,12 +274,13 @@ pub fn obstacle_collide(ps: Seg, ob: Obstacle, clearance: i64) -> bool {
             seg_rect_dist_sq(ps, c, hx, hy) < (need as i128) * (need as i128)
         }
         Obstacle::Circle { c, r } => {
-            // seg_circle_dist_sq retourne la distance à la SURFACE ; need = clr + w/2 - 1
-            let need = clearance + ps.width / 2 - 1;
+            // KiCad SHAPE_CIRCLE::Collide : SquaredDistance(centre) < (r + clearance + w/2 - 1)^2
+            // (comparaison au carré, sans racine — bit-exact)
+            let need = clearance + ps.width / 2 + r - 1;
             if need < 0 {
                 return false;
             }
-            seg_circle_dist_sq(ps, c, r) < (need as i128) * (need as i128)
+            point_seg_dist_sq(c, ps) < (need as i128) * (need as i128)
         }
     }
 }
