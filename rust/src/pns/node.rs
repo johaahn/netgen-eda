@@ -466,7 +466,7 @@ impl Node {
     /// (usize::MAX si item interne) et la dist (PathLength au 1er point d'intersection
     /// hull/ligne ; premier à dist==0 gagne, ordre = ordre d'insertion).
     pub fn nearest_obstacle(&self, path: &LineChain, head_width: i64, head_net: u32, layer: i32) -> Option<(usize, i128)> {
-        use super::geom::{intersect_strict, path_length, seg_collinear, seg_contains, seg_intersect_point, Obstacle, Seg, V2};
+        use super::geom::{intersect_strict, path_length, point_inside_strict, point_on_edge_strict, seg_collinear, seg_contains, seg_intersect_point, Obstacle, Seg, V2};
         // QueryColliding : obstacles en collision avec la ligne
         let mut obstacles: Vec<usize> = Vec::new();
         for (j, wo) in self.obstacles.iter().enumerate() {
@@ -542,6 +542,11 @@ impl Node {
                 Obstacle::Circle { c, r } => super::hull::octagonal_hull(
                     V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), clr, 0),
             };
+            // KiCad : un hull qui contient strictement le point de départ du path
+            // ne produit aucune intersection valide -> ignoré (sinon walkaround stuck)
+            if point_inside_strict(&hull, path.pts[0]) && !point_on_edge_strict(&hull, path.pts[0]) {
+                continue;
+            }
             // HullIntersection(hull, linePath) avec filtre de coins (comme pns_utils)
             let raw = intersect_strict(&hull, path, false);
             for mut ip in raw {
@@ -592,6 +597,37 @@ impl Node {
                         break;
                     }
                 }
+            }
+        }
+        if std::env::var("PNS_DEBUG").is_ok() {
+            let mut all: Vec<(usize, i128)> = obstacles.iter().map(|&j| (j, i128::MAX)).collect();
+            for &j in &obstacles {
+                let ob = Some(self.obstacles[j].ob);
+                let ob = match ob { Some(o) => o, None => continue };
+                let hull = match ob {
+                    Obstacle::Seg(sg) => super::hull::segment_hull(sg, clr, 0),
+                    Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr, 0),
+                    Obstacle::Circle { c, r } => super::hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), clr, 0),
+                };
+                if point_inside_strict(&hull, path.pts[0]) && !point_on_edge_strict(&hull, path.pts[0]) {
+                    for a in all.iter_mut() { if a.0 == j { a.1 = i128::MAX; } }
+                    continue;
+                }
+                let raw = intersect_strict(&hull, path, false);
+                let mut bd = i128::MAX;
+                for ip in raw {
+                    let dist = path_length(path, ip.p, ip.index_their) as i128;
+                    if dist < bd { bd = dist; }
+                }
+                for a in all.iter_mut() { if a.0 == j { a.1 = bd; } }
+            }
+            all.sort_by_key(|a| a.1);
+            for (j, d) in all.iter().take(3) {
+                let ob = self.obstacles[*j].ob;
+                eprintln!("DBG cand net={} d={} ob={:?}", self.obstacles[*j].net, d, match ob {
+                    Obstacle::Seg(sg)=>(sg.a.x,sg.a.y,sg.b.x,sg.b.y),
+                    Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy),
+                    Obstacle::Circle{c,r}=>(c.x,c.y,r,r) });
             }
         }
         // si aucune intersection trouvée, retourne le premier obstacle (comme le vendor)
