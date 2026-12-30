@@ -846,6 +846,7 @@ pub fn rh_walk_base(
     obstacles: &LineChain,
     head: &Line,
     tail: &Line,
+    p_start: V2,
     dir: Dir45,
     a_p: V2,
     width: i64,
@@ -858,7 +859,7 @@ pub fn rh_walk_base(
     let mut round = 0;
     loop {
         round += 1;
-        let l1 = build_initial_line_pub(tail, walk_p, dir, round == 1);
+        let l1 = build_initial_line_pub(p_start, walk_p, dir, width, layer, net, round == 1);
         let mut init_track = tail.clone();
         init_track.line.append_chain(&l1.line);
         init_track.line.simplify2();
@@ -899,6 +900,7 @@ pub fn rh_walk_only(
     collides: impl Fn(&Line) -> bool,
     head: &Line,
     tail: &Line,
+    p_start: V2,
     dir: Dir45,
     a_p: V2,
     placing_via: bool,
@@ -906,7 +908,7 @@ pub fn rh_walk_only(
     layer: i32,
     net: u32,
 ) -> Option<(Line, Line)> {
-    let walk_full = rh_walk_base(obstacles, head, tail, dir, a_p, width, layer, net, 0.75)?;
+    let walk_full = rh_walk_base(obstacles, head, tail, p_start, dir, a_p, width, layer, net, 0.75)?;
     if collides(&walk_full) {
         return None;
     }
@@ -920,14 +922,14 @@ pub fn rh_walk_only(
 }
 
 /// LINE_PLACER::buildInitialLine — tracé initial mitré depuis p_start (direction courante).
-pub fn build_initial_line_pub(tail: &Line, a_p: V2, dir: Dir45, _force_no_via: bool) -> Line {
-    let p_start = if tail.line.point_count() > 0 { tail.line.last() } else { a_p };
+/// C++ buildInitialLine utilise m_p_start (membre), PAS le dernier point du tail.
+pub fn build_initial_line_pub(p_start: V2, a_p: V2, dir: Dir45, width: i64, layer: i32, net: u32, _force_no_via: bool) -> Line {
     let l = if p_start == a_p {
         LineChain::new()
     } else {
         super::direction45::build_initial_trace_for(dir, p_start, a_p, CornerMode::Mitered45)
     };
-    Line::new(l, tail.width, tail.layer, tail.net)
+    Line::new(l, width, layer, net)
 }
 
 /// LINE_PLACER::routeStep — un pas de routage (walkaround).
@@ -955,7 +957,7 @@ pub fn route_step(
         } else {
             placer.p_start = placer.current_start;
         }
-        match rh_walk_only(obstacles, collides.clone(), &placer.head, &placer.tail, placer.direction, a_p, placer.placing_via, placer.width, placer.layer, placer.net) {
+        match rh_walk_only(obstacles, collides.clone(), &placer.head, &placer.tail, placer.p_start, placer.direction, a_p, placer.placing_via, placer.width, placer.layer, placer.net) {
             Some((nh, nt)) => {
                 placer.head = nh;
                 placer.tail = nt;

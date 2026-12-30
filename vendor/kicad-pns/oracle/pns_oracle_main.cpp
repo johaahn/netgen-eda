@@ -135,11 +135,15 @@ public:
                 fprintf(stderr, " (%d,%d)", l->CLine().CPoint(i).x, l->CLine().CPoint(i).y);
             fprintf(stderr, "\n");
         } else if (aName.find("col-item") != std::string::npos) {
-            fprintf(stderr, "TRACE %s\n", aName.c_str());
+            fprintf(stderr, "TRACE %s kind=%d net=%d anchor=(%d,%d)\n", aName.c_str(),
+                    (int)aItem->Kind(), aItem->Net(), aItem->Anchor(0).x, aItem->Anchor(0).y);
+        } else if (aName.find("hull") != std::string::npos) {
+            fprintf(stderr, "TRACE %s kind=%d anchor=(%d,%d)\n", aName.c_str(),
+                    (int)aItem->Kind(), aItem->Anchor(0).x, aItem->Anchor(0).y);
         }
     }
     void AddShape( const SHAPE* aShape, const KIGFX::COLOR4D&, int = 0, const wxString& aName = wxT(""), const SRC_LOCATION_INFO& = SRC_LOCATION_INFO()) override {
-        if (!IsDebugEnabled() || (aName.find("initial") == std::string::npos && aName.find("wh-result") == std::string::npos && aName.find("hug-target-line") == std::string::npos)) return;
+        if (!IsDebugEnabled() || (aName.find("initial") == std::string::npos && aName.find("wh-result") == std::string::npos && aName.find("hug-target-line") == std::string::npos && aName.find("hull") == std::string::npos)) return;
         const SHAPE_LINE_CHAIN* lc = dynamic_cast<const SHAPE_LINE_CHAIN*>(aShape);
         if (!lc) return;
         fprintf(stderr, "SHAPE %s:", aName.c_str());
