@@ -135,8 +135,12 @@ public:
                 fprintf(stderr, " (%d,%d)", l->CLine().CPoint(i).x, l->CLine().CPoint(i).y);
             fprintf(stderr, "\n");
         } else if (aName.find("col-item") != std::string::npos) {
-            fprintf(stderr, "TRACE %s kind=%d net=%d anchor=(%d,%d)\n", aName.c_str(),
-                    (int)aItem->Kind(), aItem->Net(), aItem->Anchor(0).x, aItem->Anchor(0).y);
+            std::string nn;
+            for (auto& kv : g_netIds) if (kv.second == (int)aItem->Net()) nn = kv.first;
+            const SHAPE* sh = aItem->Shape(0);
+            fprintf(stderr, "TRACE %s kind=%d net=%s anchor=(%d,%d) bbox=(%d,%d)-(%d,%d)\n", aName.c_str(),
+                    (int)aItem->Kind(), nn.c_str(), aItem->Anchor(0).x, aItem->Anchor(0).y,
+                    sh->BBox().GetLeft(), sh->BBox().GetTop(), sh->BBox().GetRight(), sh->BBox().GetBottom());
         } else if (aName.find("hull") != std::string::npos) {
             fprintf(stderr, "TRACE %s kind=%d anchor=(%d,%d)\n", aName.c_str(),
                     (int)aItem->Kind(), aItem->Anchor(0).x, aItem->Anchor(0).y);
