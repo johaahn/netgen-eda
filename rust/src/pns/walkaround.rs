@@ -646,6 +646,9 @@ impl<'a> Walkaround<'a> {
             }
             if self.dbg_route {
                 eprintln!("DBG route-end pol={} st={:?} segs={} last={:?}", pol, *st, ln.segment_count(), ln.pts.last().map(|q|(q.x,q.y)));
+                if pol == 0 { eprintln!("DBG route-end pol0 line={:?}", ln.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>()); }
+                let near = self.world.nearest_obstacle(ln, self.width, self.net, self.layer);
+                eprintln!("DBG route-end pol={} nearest={:?}", pol, near.map(|(i,d)| (i, d, match self.world.obstacles.get(i) { Some(w)=>(w.net, w.kind), None=> (0,0) })));
             }
         }
         self.current
