@@ -280,10 +280,32 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
         eprintln!("DBG route_net_pns net={} pads={:?} width_nm={} clearance={} obstacles={}", net, pads, width_nm, clearance, obstacles.len());
     }
 
+    // hull d'un obstacle (cl = clearance + width/2, comme NearestObstacle)
+    let hull_of = |ob: geom::Obstacle| -> geom::LineChain {
+        let cl = clearance + width_nm / 2;
+        match ob {
+            geom::Obstacle::Seg(sg) => hull::segment_hull(sg, cl, 0),
+            geom::Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
+                V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), cl, 0),
+            geom::Obstacle::Circle { c, r } => hull::octagonal_hull(
+                V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), cl,
+                hull::circle_hull_chamfer(r, cl)),
+        }
+    };
     let path_blocked = |path: &geom::LineChain, layer: usize| -> bool {
         (0..path.segment_count()).any(|i| {
             let ps = geom::Seg { a: path.pts[i], b: path.pts[i + 1], width: width_nm };
-            obstacles.iter().any(|wo| wo.layer_contains(layer as i32) && geom::obstacle_collide(ps, wo.ob, clearance))
+            obstacles.iter().any(|wo| {
+                if !wo.layer_contains(layer as i32) || (wo.net == cur_net_id && cur_net_id != 0) {
+                    return false;
+                }
+                if !geom::obstacle_collide(ps, wo.ob, clearance) {
+                    return false;
+                }
+                // règle HullIntersection : hull contenant le départ -> ignoré
+                let h = hull_of(wo.ob);
+                !(geom::point_inside_strict(&h, path.pts[0]) && !geom::point_on_edge_strict(&h, path.pts[0]))
+            })
         })
     };
     let walk_layer = |a: V2, b: V2, layer: usize| -> geom::LineChain {

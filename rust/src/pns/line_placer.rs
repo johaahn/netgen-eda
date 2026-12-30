@@ -257,9 +257,34 @@ impl<'a> LinePlacer<'a> {
             layer: self.layer,
             ..Default::default()
         };
+        let clr_hull = self.node.visitor_clearance + self.width / 2;
         for i in 0..path.segment_count() {
             let ps = Seg { a: path.pts[i], b: path.pts[i + 1], width: self.width };
-            if !self.node.query_colliding(ps, self.net, &opts).is_empty() {
+            for wo in &self.node.obstacles {
+                if !wo.layer_contains(self.layer) || (wo.net == self.net && self.net != 0) {
+                    continue;
+                }
+                if !super::geom::obstacle_collide(ps, wo.ob, self.node.visitor_clearance) {
+                    continue;
+                }
+                // règle HullIntersection : hull contenant le départ de la ligne -> ignoré
+                let hull = match wo.ob {
+                    super::geom::Obstacle::Seg(sg) => super::hull::segment_hull(sg, clr_hull, 0),
+                    super::geom::Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
+                        V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr_hull, 0),
+                    super::geom::Obstacle::Circle { c, r } => super::hull::octagonal_hull(
+                        V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), clr_hull,
+                        super::hull::circle_hull_chamfer(r, clr_hull)),
+                };
+                if super::geom::point_inside_strict(&hull, path.pts[0])
+                    && !super::geom::point_on_edge_strict(&hull, path.pts[0])
+                {
+                    continue;
+                }
+                return true;
+            }
+            let hits = self.node.query_colliding(ps, self.net, &opts);
+            if hits.into_iter().any(|h| h.item_index != usize::MAX) {
                 return true;
             }
         }
@@ -567,14 +592,56 @@ pub fn clip_and_check_collisions(
     if dist < threshold_dist {
         rv = false;
     }
-    // CheckColliding(ctest) : collision du segment tronqué
+    // CheckColliding(ctest) : collision du segment tronqué.
+    // Règle HullIntersection (pns_utils) : un obstacle dont le hull contient strictement
+    // le point de départ de la ligne ne compte pas (aucune intersection valide côté KiCad).
+    let clr_hull = node.visitor_clearance + head_width / 2;
+    let start_in_hull = |ob: super::geom::Obstacle| -> bool {
+        let hull = match ob {
+            super::geom::Obstacle::Seg(sg) => super::hull::segment_hull(sg, clr_hull, 0),
+            super::geom::Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
+                V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr_hull, 0),
+            super::geom::Obstacle::Circle { c, r } => {
+                super::hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), clr_hull,
+                                            super::hull::circle_hull_chamfer(r, clr_hull))
+            }
+        };
+        super::geom::point_inside_strict(&hull, l2.pts[0]) && !super::geom::point_on_edge_strict(&hull, l2.pts[0])
+    };
     let blocked = (0..l2.segment_count()).any(|i| {
         let ps = Seg { a: l2.pts[i], b: l2.pts[i + 1], width: head_width };
-        let hits = node.query_colliding(ps, head_net, &super::node::CollisionSearchOptions { layer, ..Default::default() });
-        if std::env::var("PNS_DEBUG").is_ok() && !hits.is_empty() {
-            eprintln!("DBG clip-block seg=({},{})->({},{}) hits={:?}", ps.a.x, ps.a.y, ps.b.x, ps.b.y, hits.iter().map(|h| (h.item_index, h.clearance, h.dist)).collect::<Vec<_>>());
+        // obstacles purs (hors same-net) ; on ignore ceux dont le hull contient le départ
+        let mut hit = false;
+        for wo in &node.obstacles {
+            if !wo.layer_contains(layer) || (wo.net == head_net && head_net != 0) {
+                continue;
+            }
+            if super::geom::obstacle_collide(ps, wo.ob, node.visitor_clearance) {
+                if start_in_hull(wo.ob) {
+                    continue;
+                }
+                hit = true;
+                break;
+            }
         }
-        !hits.is_empty()
+        if !hit {
+            let hits = node.query_colliding(ps, head_net, &super::node::CollisionSearchOptions { layer, ..Default::default() });
+            // items internes (segments/vias déjà routés) : tels quels
+            hit = hits.into_iter().any(|h| h.item_index != usize::MAX);
+        }
+        if std::env::var("PNS_DEBUG").is_ok() && hit {
+            for wo in &node.obstacles {
+                if !wo.layer_contains(layer) || (wo.net == head_net && head_net != 0) { continue; }
+                if super::geom::obstacle_collide(ps, wo.ob, node.visitor_clearance) && !start_in_hull(wo.ob) {
+                    eprintln!("DBG clip-block seg=({},{})->({},{}) ob-net={} ob={:?}", ps.a.x, ps.a.y, ps.b.x, ps.b.y, wo.net, match wo.ob {
+                        super::geom::Obstacle::Seg(sg)=>(sg.a.x,sg.a.y,sg.b.x,sg.b.y),
+                        super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy),
+                        super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,r,r) });
+                    break;
+                }
+            }
+        }
+        hit
     });
     if blocked {
         rv = false;

@@ -274,7 +274,8 @@ pub fn obstacle_collide(ps: Seg, ob: Obstacle, clearance: i64) -> bool {
             seg_rect_dist_sq(ps, c, hx, hy) < (need as i128) * (need as i128)
         }
         Obstacle::Circle { c, r } => {
-            let need = clearance + ps.width / 2 + r - 1;
+            // seg_circle_dist_sq retourne la distance à la SURFACE ; need = clr + w/2 - 1
+            let need = clearance + ps.width / 2 - 1;
             if need < 0 {
                 return false;
             }
@@ -1177,4 +1178,19 @@ pub fn seg_intersect_lines(a: Seg, b: Seg) -> Option<V2> {
     let x = a.a.x as i128 + rescale128(t, r.x as i128, den);
     let y = a.a.y as i128 + rescale128(t, r.y as i128, den);
     Some(V2::new(x as i64, y as i64))
+}
+
+#[cfg(test)]
+mod inside_dbg {
+    use super::*;
+    #[test]
+    fn inside_rect_da2() {
+        let clr = 127000 + 203200 / 2;
+        let h = crate::pns::hull::octagonal_hull(
+            V2::new(46345400 - 140050, 60788200 - 450050), V2::new(2 * 140050, 2 * 450050), clr, 0);
+        eprintln!("hull={:?}", h.pts.iter().map(|q| (q.x, q.y)).collect::<Vec<_>>());
+        eprintln!("inside={} onedge={}", point_inside_strict(&h, V2::new(46345400, 61288200)),
+            point_on_edge_strict(&h, V2::new(46345400, 61288200)));
+        assert!(point_inside_strict(&h, V2::new(46345400, 61288200)));
+    }
 }
