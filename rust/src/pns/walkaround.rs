@@ -365,6 +365,9 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
                             } else {
                                 let seg = Seg { a: vts[vi].pos, b: vts[nxt].pos, width: 0 };
                                 let proj = nearest_point_on_seg(line.last(), seg);
+                                if std::env::var("PNS_DEBUG").is_ok() {
+                                    eprintln!("DBG inlast-proj hull={:?} last=({},{}) proj=({},{})", hnew.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>(), line.last().x, line.last().y, proj.x, proj.y);
+                                }
                                 out.append(proj);
                                 append_v = false;
                                 break;
