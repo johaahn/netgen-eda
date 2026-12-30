@@ -565,8 +565,9 @@ fn nearest_point(p: V2, s: Seg) -> V2 {
     } else if t > len_sq {
         return s.b;
     }
-    let xp = rescale(t as i64, dx as i64, len_sq as i64);
-    let yp = rescale(t as i64, dy as i64, len_sq as i64);
+    // vendor: rescale<ecoord> = division flottante, troncature à la conversion en int
+    let xp = (t as f64 * dx as f64 / len_sq as f64) as i64;
+    let yp = (t as f64 * dy as f64 / len_sq as f64) as i64;
     V2::new(s.a.x + xp, s.a.y + yp)
 }
 
