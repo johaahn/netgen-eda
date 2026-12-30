@@ -745,3 +745,25 @@ mod via_corner_dbg {
         }
     }
 }
+
+#[cfg(test)]
+mod endpoint_dbg {
+    use super::*;
+    use super::super::geom::V2;
+
+    #[test]
+    fn walk_preserves_endpoints() {
+        // path horizontal, hull rect qui le coupe au milieu
+        let path = LineChain::from_pts(vec![V2::new(0, 0), V2::new(10_000_000, 0)]);
+        let hull = LineChain { pts: vec![
+            V2::new(4_000_000, -2_000_000), V2::new(6_000_000, -2_000_000),
+            V2::new(6_000_000, 2_000_000), V2::new(4_000_000, 2_000_000),
+        ], closed: true };
+        for cw in [true, false] {
+            let out = walkaround(&path, &hull, cw).unwrap();
+            eprintln!("cw={} out={:?}", cw, out.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
+            assert_eq!(out.pts.first(), Some(&V2::new(0, 0)));
+            assert_eq!(out.pts.last(), Some(&V2::new(10_000_000, 0)), "cw={} endpoint perdu", cw);
+        }
+    }
+}
