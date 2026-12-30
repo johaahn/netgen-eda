@@ -349,24 +349,28 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                 eprintln!("DBG lp trace segs={} pts={}", tr.segment_count(), tr.point_count());
             }
             let reached = (0..tr.segment_count()).any(|i| tr.pts[i] != tr.pts[i + 1]);
-            let r = if reached { tr } else { walk_layer(a, b, 0) };
+            let mut r = if reached { tr } else { geom::LineChain::new() };
             if std::env::var("PNS_DEBUG").is_ok() {
                 eprintln!("DBG final path segs={} pts={:?} blocked0={}", r.segment_count(), r.pts, path_blocked(&r, 0));
             }
             r
         };
         let mut used_layer = 0usize;
-        if path_blocked(&path, 0) && nl > 1 {
-            // saut de couche : via au départ, route sur la couche libre, via au retour
+        // comme le retry par couche du driver oracle (route_kicad) :
+        // si la couche 0 est bloquée, essayer les autres couches avec via
+        if (path_blocked(&path, 0) || path.segment_count() == 0) && nl > 1 {
             for li in 1..nl {
                 let cand = walk_layer(a, b, li);
-                if !path_blocked(&cand, li) {
+                if cand.segment_count() > 0 && !path_blocked(&cand, li) {
                     path = cand;
                     used_layer = li;
                     vias.push(json!([a.x, a.y, order[0], order[li]]));
                     vias.push(json!([b.x, b.y, order[li], order[0]]));
                     break;
                 }
+            }
+            if used_layer == 0 && path.segment_count() == 0 {
+                path = walk_layer(a, b, 0);
             }
         }
         let seg_layer = &order[used_layer];

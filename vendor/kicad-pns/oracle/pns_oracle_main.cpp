@@ -357,9 +357,13 @@ static std::string run_jobs(JV& in) {
                     std::vector<SHAPE_LINE_CHAIN::INTERSECTION> ips;
                     HullIntersection(h, probeLine.CLine(), ips);
                     int bestd = INT_MAX;
-                    for (auto& ip : ips) if (ip.valid) {
+                    for (auto& ip : ips) {
                         int d = probeLine.CLine().PathLength(ip.p, ip.index_their);
-                        if (d < bestd) bestd = d;
+                        if (ip.valid && d < bestd) bestd = d;
+                        if (getenv("PNS_PROBE2"))
+                            fprintf(stderr, "  ip p=(%d,%d) it=%d io=%d ct=%d co=%d valid=%d d=%d\n",
+                                    ip.p.x, ip.p.y, ip.index_their, ip.index_our,
+                                    ip.is_corner_their, ip.is_corner_our, ip.valid?1:0, d);
                     }
                     const SHAPE* sh = o.m_item->Shape(probeLine.Layer());
                     fprintf(stderr, "PROBE coll kind=%d net=%d hulldist=%d bbox=(%d,%d)-(%d,%d)\n",
