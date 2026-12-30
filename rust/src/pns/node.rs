@@ -405,11 +405,20 @@ impl Node {
             if opts.layer >= 0 && !wo.layer_contains(opts.layer) {
                 continue;
             }
+            if opts.different_nets_only && wo.net == head_net && head_net != 0 {
+                continue;
+            }
             let ob = wo.ob;
             if !in_bbox(bbox(&ob)) {
                 continue;
             }
             if obstacle_collide(head, ob, clr) {
+                if std::env::var("PNS_DEBUG").is_ok() {
+                    eprintln!("DBG qc-hit ob-net={} head_net={} ob={:?}", wo.net, head_net, match ob {
+                        Obstacle::Seg(sg)=>(sg.a.x,sg.a.y,sg.b.x,sg.b.y),
+                        Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy),
+                        Obstacle::Circle{c,r}=>(c.x,c.y,r,r) });
+                }
                 out.push(ObstacleHit {
                     item_index: usize::MAX,
                     clearance: clr,
