@@ -177,12 +177,16 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                         let w = mm_to_nm(wf);
                         let h = mm_to_nm(hf);
                         let li = lidx(&pl_layer);
+                        // pad tourné (rot effective != 0 mod 360) : l'oracle le met en
+                        // SHAPE_POLY_SET dont le hull est VIDE -> on marque hull_empty
+                        let hull_empty = (pr % 360.0) != 0.0;
                         obstacles.push(node::WorldObstacle {
                             ob: geom::Obstacle::Rect { c: pa, hx: w / 2, hy: h / 2 },
                             kind: 1, // SOLID_T
                             net: nid,
                             l0: li,
                             l1: li,
+                            hull_empty,
                         });
                     }
                 }
@@ -214,6 +218,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                             net: nid,
                             l0: li,
                             l1: li,
+                            hull_empty: false,
                         });
                     } else {
                         let li = lidx(s["layer"].as_str().unwrap_or("top"));
@@ -229,6 +234,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                             net: nid,
                             l0: li,
                             l1: li,
+                            hull_empty: false,
                         });
                     }
                 }
@@ -253,6 +259,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                         net: nid,
                         l0: 0,
                         l1: nl - 1,
+                        hull_empty: false,
                     });
                 }
             }
@@ -275,6 +282,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                 net: board_net,
                 l0: li,
                 l1: li,
+                hull_empty: false,
             });
         }
     }
@@ -296,6 +304,9 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                 hull::circle_hull_chamfer(r, cl)),
         }
     };
+    let hull_of_wo = |wo: &node::WorldObstacle| -> geom::LineChain {
+        if wo.hull_empty { geom::LineChain::new() } else { hull_of(wo.ob) }
+    };
     let path_blocked = |path: &geom::LineChain, layer: usize| -> bool {
         (0..path.segment_count()).any(|i| {
             let ps = geom::Seg { a: path.pts[i], b: path.pts[i + 1], width: width_nm };
@@ -307,7 +318,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                     return false;
                 }
                 // règle HullIntersection : hull contenant le départ -> ignoré
-                let h = hull_of(wo.ob);
+                let h = hull_of_wo(wo);
                 !(geom::point_inside_strict(&h, path.pts[0]) && !geom::point_on_edge_strict(&h, path.pts[0]))
             })
         })
@@ -324,15 +335,19 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                     }
                     let ob = wo.ob;
                     if geom::obstacle_collide(ps, ob, clearance) {
-                        let hull = match ob {
-                            geom::Obstacle::Seg(s) => hull::segment_hull(s, clearance, width_nm),
-                            geom::Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
-                                V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy),
-                                clearance + (width_nm + 1) / 2, 0), // BuildHullForPrimitiveShape SH_RECT
-                            geom::Obstacle::Circle { c, r } => {
-                                let cl = clearance + (width_nm + 1) / 2;
-                                hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), cl,
-                                                     hull::circle_hull_chamfer(r, cl))
+                        let hull = if wo.hull_empty {
+                            geom::LineChain::new()
+                        } else {
+                            match ob {
+                                geom::Obstacle::Seg(s) => hull::segment_hull(s, clearance, width_nm),
+                                geom::Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
+                                    V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy),
+                                    clearance + (width_nm + 1) / 2, 0), // BuildHullForPrimitiveShape SH_RECT
+                                geom::Obstacle::Circle { c, r } => {
+                                    let cl = clearance + (width_nm + 1) / 2;
+                                    hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), cl,
+                                                         hull::circle_hull_chamfer(r, cl))
+                                }
                             }
                         };
                         if let Some(np) = walkaround::walkaround(&path, &hull, true) {
@@ -362,7 +377,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
         let mut path = {
             let mut node = node::Node::new(clearance);
             for wo in &obstacles {
-                node.add_world_obstacle(wo.ob, wo.kind, wo.net, wo.l0, wo.l1);
+                node.add_world_obstacle_hull_empty(wo.ob, wo.kind, wo.net, wo.l0, wo.l1, wo.hull_empty);
             }
             for (ob, ol) in &net_pads {
                 node.add_pad(*ob, *ol, cur_net_id);

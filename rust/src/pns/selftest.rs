@@ -95,6 +95,24 @@ fn selftest_print() {
         let cl = topo.assemble_cluster(1, 0, 1, 600_000, 2048);
         println!("cluster_n={}", cl.items.len());
     }
+    // --- Walkaround DA3 ligne finale vs hull pad DA4 (repro divergence) ---
+    {
+        use super::walkaround::walkaround;
+        let path = LineChain::from_pts(vec![
+            V2::new(46345400, 61288200), V2::new(49976569, 61288200), V2::new(50187069, 61077700),
+            V2::new(50622150, 61077700), V2::new(50622150, 59842350), V2::new(51181000, 59842350),
+            V2::new(51181000, 58856226), V2::new(53325027, 56712200), V2::new(56621174, 56712200),
+            V2::new(57060594, 57151620), V2::new(58574780, 57151620), V2::new(58745000, 56981400),
+        ]);
+        let hull = super::hull::octagonal_hull(V2::new(57994350, 57334450), V2::new(1501300, 294700), 228600, 0);
+        pline("wa_da3_hull", &hull);
+        let out_cw = walkaround(&path, &hull, true);
+        match &out_cw { Some(o) => { print!("wa_da3_cw=1 "); pline("wa_da3_cw_out", o); },
+                        None => println!("wa_da3_cw=0") }
+        let out_ccw = walkaround(&path, &hull, false);
+        match &out_ccw { Some(o) => { print!("wa_da3_ccw=1 "); pline("wa_da3_ccw_out", o); },
+                         None => println!("wa_da3_ccw=0") }
+    }
     // --- LongestCoveringSegment ---
     {
         let a = Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 0 };
