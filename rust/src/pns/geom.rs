@@ -886,3 +886,295 @@ pub fn segment_hull(s: Seg, clearance: i64, walk_thickness: i64) -> LineChain {
     ])
 }
 
+
+// ===========================================================================
+// Primitives kimath pour le shove (pns_shove.cpp) — ports 1:1 de seg.cpp /
+// shape_line_chain.cpp / trigo.cpp.
+// ===========================================================================
+
+/// SEG::NearestPoint (seg.cpp:610) : projection avec rescale arrondi (i64).
+pub fn seg_nearest_point(p: V2, s: Seg) -> V2 {
+    let dx = (s.b.x - s.a.x) as i128;
+    let dy = (s.b.y - s.a.y) as i128;
+    let l_sq = dx * dx + dy * dy;
+    if l_sq == 0 {
+        return s.a;
+    }
+    let pax = (p.x - s.a.x) as i128;
+    let pay = (p.y - s.a.y) as i128;
+    let t = dx * pax + dy * pay;
+    if t < 0 {
+        return s.a;
+    } else if t > l_sq {
+        return s.b;
+    }
+    V2::new(
+        s.a.x + rescale128(t, dx, l_sq) as i64,
+        s.a.y + rescale128(t, dy, l_sq) as i64,
+    )
+}
+
+/// SEG::SquaredDistance (seg.cpp:691) : avec identité de Lagrange (i128).
+pub fn seg_sqdist_kimath(s: Seg, p: V2) -> i128 {
+    if p == s.a || p == s.b {
+        return 0;
+    }
+    let abx = (s.b.x - s.a.x) as i128;
+    let aby = (s.b.y - s.a.y) as i128;
+    let apx = (p.x - s.a.x) as i128;
+    let apy = (p.y - s.a.y) as i128;
+    if aby == 0 {
+        let dx = if p.x <= s.a.x.min(s.b.x) {
+            if s.a.x <= s.b.x { apx } else { (p.x - s.b.x) as i128 }
+        } else if p.x >= s.a.x.max(s.b.x) {
+            if s.a.x >= s.b.x { apx } else { (p.x - s.b.x) as i128 }
+        } else {
+            0
+        };
+        return dx * dx + apy * apy;
+    }
+    if abx == 0 {
+        let dy = if p.y <= s.a.y.min(s.b.y) {
+            if s.a.y <= s.b.y { apy } else { (p.y - s.b.y) as i128 }
+        } else if p.y >= s.a.y.max(s.b.y) {
+            if s.a.y >= s.b.y { apy } else { (p.y - s.b.y) as i128 }
+        } else {
+            0
+        };
+        return apx * apx + dy * dy;
+    }
+    let e = apx * abx + apy * aby;
+    if e <= 0 {
+        return apx * apx + apy * apy;
+    }
+    let f = abx * abx + aby * aby;
+    if e >= f {
+        let bpx = (p.x - s.b.x) as i128;
+        let bpy = (p.y - s.b.y) as i128;
+        return bpx * bpx + bpy * bpy;
+    }
+    let cross = abx * apy - aby * apx; // CrossWide
+    rescale128(cross, cross, f)
+}
+
+/// SEG::Distance (seg.cpp) : isqrt(SquaredDistance) en entier.
+pub fn seg_distance(s: Seg, p: V2) -> i64 {
+    isqrt128(seg_sqdist_kimath(s, p)) as i64
+}
+
+/// SHAPE_LINE_CHAIN::NearestPoint (shape_line_chain.cpp:2612), sans arcs :
+/// min sur les segments de SEG::Distance, puis SEG::NearestPoint.
+pub fn chain_nearest_point(chain: &LineChain, p: V2) -> V2 {
+    if chain.point_count() == 0 {
+        return V2::new(0, 0);
+    }
+    let mut min_d = i64::MAX;
+    let mut nearest = 0usize;
+    for i in 0..chain.segment_count() {
+        let d = seg_distance(chain.segment(i), p);
+        if d < min_d {
+            min_d = d;
+            nearest = i;
+        }
+    }
+    seg_nearest_point(p, chain.segment(nearest))
+}
+
+/// SHAPE_LINE_CHAIN::POINT_INSIDE_TRACKER (shape_line_chain.cpp:3343) — 1:1.
+pub struct PointInsideTracker {
+    point: V2,
+    last_point: V2,
+    first_point: V2,
+    finished: bool,
+    state: i32,
+    count: i64,
+}
+
+impl PointInsideTracker {
+    pub fn new(p: V2) -> Self {
+        Self { point: p, last_point: V2::new(0, 0), first_point: V2::new(0, 0), finished: false, state: 0, count: 0 }
+    }
+    fn process_vertex(&mut self, ip: V2, ip_next: V2) -> bool {
+        if ip_next.y == self.point.y
+            && (ip_next.x == self.point.x
+                || (ip.y == self.point.y && ((ip_next.x > self.point.x) == (ip.x < self.point.x))))
+        {
+            self.finished = true;
+            self.state = -1;
+            return false;
+        }
+        if (ip.y < self.point.y) != (ip_next.y < self.point.y) {
+            if ip.x >= self.point.x {
+                if ip_next.x > self.point.x {
+                    self.state = 1 - self.state;
+                } else {
+                    let d = (ip.x - self.point.x) as f64 * (ip_next.y - self.point.y) as f64
+                        - (ip_next.x - self.point.x) as f64 * (ip.y - self.point.y) as f64;
+                    if d == 0.0 {
+                        self.finished = true;
+                        self.state = -1;
+                        return false;
+                    }
+                    if (d > 0.0) == (ip_next.y > ip.y) {
+                        self.state = 1 - self.state;
+                    }
+                }
+            } else if ip_next.x > self.point.x {
+                let d = (ip.x - self.point.x) as f64 * (ip_next.y - self.point.y) as f64
+                    - (ip_next.x - self.point.x) as f64 * (ip.y - self.point.y) as f64;
+                if d == 0.0 {
+                    self.finished = true;
+                    self.state = -1;
+                    return false;
+                }
+                if (d > 0.0) == (ip_next.y > ip.y) {
+                    self.state = 1 - self.state;
+                }
+            }
+        }
+        true
+    }
+    pub fn add_polyline(&mut self, poly: &LineChain) {
+        if self.count == 0 {
+            self.last_point = poly.point(0);
+            self.first_point = poly.point(0);
+        }
+        self.count += poly.point_count() as i64;
+        for i in 1..poly.point_count() {
+            let p = poly.point(i);
+            if !self.process_vertex(self.last_point, p) {
+                return;
+            }
+            self.last_point = p;
+        }
+    }
+    pub fn is_inside(&mut self) -> bool {
+        self.process_vertex(self.last_point, self.first_point);
+        self.state > 0
+    }
+}
+
+/// TestSegmentHit (trigo.cpp:173) — 1:1, entiers.
+pub fn test_segment_hit(ref_p: V2, start: V2, end: V2, dist: i64) -> bool {
+    let xmin = start.x.min(end.x);
+    let xmax = start.x.max(end.x);
+    let ymin = start.y.min(end.y);
+    let ymax = start.y.max(end.y);
+    let dx = start.x - ref_p.x;
+    let dy = start.y - ref_p.y;
+    if ymin - ref_p.y > dist || ref_p.y - ymax > dist {
+        return false;
+    }
+    if xmin - ref_p.x > dist || ref_p.x - xmax > dist {
+        return false;
+    }
+    if start.x == end.x && ref_p.y > ymin && ref_p.y < ymax {
+        return dx.abs() <= dist;
+    }
+    if start.y == end.y && ref_p.x > xmin && ref_p.x < xmax {
+        return dy.abs() <= dist;
+    }
+    let seg = Seg { a: start, b: end, width: 0 };
+    seg_sqdist_kimath(seg, ref_p) < ((dist + 1) as i128) * ((dist + 1) as i128)
+}
+
+/// SHAPE_LINE_CHAIN::Simplify (shape_line_chain.cpp:2995), chaîne ouverte sans arcs.
+pub fn simplify_tol(chain: &mut LineChain, tol: i64) {
+    let n = chain.pts.len();
+    if n < 3 || chain.closed {
+        return;
+    }
+    let mut new_points: Vec<V2> = Vec::with_capacity(n);
+    let mut start_idx = 0usize;
+    while start_idx < n {
+        new_points.push(chain.pts[start_idx]);
+        if start_idx == n - 2 {
+            break;
+        }
+        let mut end_idx = (start_idx + 2) % n;
+        let mut can_simplify = true;
+        while can_simplify && end_idx != start_idx && end_idx > start_idx {
+            let mut test_idx = (start_idx + 1) % n;
+            while test_idx != end_idx {
+                if !test_segment_hit(chain.pts[test_idx], chain.pts[start_idx], chain.pts[end_idx], tol) {
+                    can_simplify = false;
+                    break;
+                }
+                test_idx = (test_idx + 1) % n;
+            }
+            if can_simplify {
+                end_idx = (end_idx + 1) % n;
+            }
+        }
+        if end_idx == (start_idx + 2) % n {
+            start_idx += 1;
+        } else {
+            start_idx = (end_idx + n - 1) % n;
+            if start_idx >= n {
+                break;
+            }
+        }
+    }
+    chain.pts = new_points;
+}
+
+/// SHAPE_LINE_CHAIN::CompareGeometry (shape_line_chain.cpp:2745), non cyclique.
+pub fn compare_geometry(a: &LineChain, b: &LineChain, epsilon: i64) -> bool {
+    let mut a = a.clone();
+    let mut b = b.clone();
+    simplify_tol(&mut a, 0);
+    simplify_tol(&mut b, 0);
+    if a.pts.len() != b.pts.len() {
+        return false;
+    }
+    for i in 0..a.pts.len() {
+        if (a.pts[i].x - b.pts[i].x).abs() > epsilon || (a.pts[i].y - b.pts[i].y).abs() > epsilon {
+            return false;
+        }
+    }
+    true
+}
+
+/// SHAPE_LINE_CHAIN::Insert (point, sans arcs) : insère aP à l'index aVertex.
+pub fn insert_pt(chain: &mut LineChain, vertex: usize, p: V2) {
+    if vertex >= chain.pts.len() {
+        chain.pts.push(p);
+    } else {
+        chain.pts.insert(vertex, p);
+    }
+}
+
+/// SHAPE_LINE_CHAIN::Area (shape_line_chain.cpp:2910) — chaîne fermée, aire signée * -0.5.
+pub fn polygon_area(chain: &LineChain) -> f64 {
+    if !chain.closed {
+        return 0.0;
+    }
+    let n = chain.pts.len();
+    let mut area = 0.0f64;
+    let mut j = n - 1;
+    for i in 0..n {
+        area += (chain.pts[j].x as f64 + chain.pts[i].x as f64)
+            * (chain.pts[j].y as f64 - chain.pts[i].y as f64);
+        j = i;
+    }
+    -area * 0.5
+}
+
+/// SEG::IntersectLines = Intersect(aSeg, false, true) : intersection de droites (non bornée),
+/// avec rescale arrondi comme kimath.
+pub fn seg_intersect_lines(a: Seg, b: Seg) -> Option<V2> {
+    let r = a.b - a.a;
+    let s = b.b - b.a;
+    let den = r.cross(s);
+    if den == 0 {
+        return None;
+    }
+    let qp = b.a - a.a;
+    let t = qp.cross(s);
+    let u = qp.cross(r);
+    // intersection des droites : t/den, u/den sans test de plage
+    let _ = u;
+    let x = a.a.x as i128 + rescale128(t, r.x as i128, den);
+    let y = a.a.y as i128 + rescale128(t, r.y as i128, den);
+    Some(V2::new(x as i64, y as i64))
+}

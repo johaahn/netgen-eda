@@ -529,7 +529,7 @@ impl<'a> Walkaround<'a> {
         if std::env::var("PNS_DEBUG").is_ok() {
             if let Some((idx, d)) = &near {
                 let ob = self.world.obstacles[*idx].ob;
-                eprintln!("DBG step pol={} line0={:?} obs={:?} d={}", pol, line.pts.first().map(|q|(q.x,q.y)), match ob { super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y), super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy), super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,r,r) }, d);
+                eprintln!("DBG step pol={} line0={:?} obs={:?} d={} net={} head_net={} n_obs={}", pol, line.pts.first().map(|q|(q.x,q.y)), match ob { super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y), super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy), super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,r,r) }, d, self.world.obstacles[*idx].net, self.net, self.world.obstacles.len());
             }
         }
         let Some((near_idx, _d)) = near else {
@@ -690,3 +690,4 @@ mod led5_tests {
         assert_eq!(got_ccw, expected_ccw, "CCW walkaround LED5 step1");
     }
 }
+

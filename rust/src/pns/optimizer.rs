@@ -236,76 +236,6 @@ mod dbg2 {
 // ---------------------------------------------------------------------------
 
 /// DIRECTION_45::IsObtuse entre deux segments — version stricte (direction45).
-pub fn is_obtuse(a: Seg, b: Seg) -> bool {
-    super::direction45::is_obtuse(super::direction45::dir_of_seg(a), super::direction45::dir_of_seg(b))
-}
-
-/// intersection des droites portant s1 et s2 (comme SEG::IntersectLines).
-pub fn intersect_lines(s1: Seg, s2: Seg) -> Option<V2> {
-    super::geom::seg_intersect_point(s1, s2)
-}
-
-/// OPTIMIZER::mergeObtuse (pns_optimizer.cpp)
-pub fn merge_obtuse(path: &mut LineChain, width: i64, obstacles: &Obstacles, clearance: i64) -> bool {
-    let segs_pre = path.segment_count();
-    let mut step = path.point_count() as i64 - 3;
-    if step < 0 {
-        return false;
-    }
-    let mut current = path.clone();
-    loop {
-        let n_segs = current.segment_count() as i64;
-        let max_step = n_segs - 2;
-        if step > max_step {
-            step = max_step;
-        }
-        if step < 2 {
-            *path = current;
-            return path.segment_count() < segs_pre;
-        }
-        let mut found = false;
-        let mut n = 0i64;
-        while n < n_segs - step {
-            let s1 = current.segment(n as usize);
-            let s2 = current.segment((n + step) as usize);
-            if is_obtuse(s1, s2) {
-                if let Some(ip) = intersect_lines(s1, s2) {
-                    let s1opt = Seg { a: s1.a, b: ip, width: s1.width };
-                    let s2opt = Seg { a: ip, b: s2.b, width: s2.width };
-                    if is_obtuse(s1opt, s2opt) {
-                        let mut opt = LineChain::from_pts(vec![s1opt.a, s1opt.b, s2opt.b]);
-                        let opt_segs: Vec<Seg> = (0..opt.segment_count())
-                            .map(|i| Seg { width, ..opt.segment(i) })
-                            .collect();
-                        let collides = opt_segs.iter().any(|ps| {
-                            obstacles.iter().any(|ob| super::geom::obstacle_collide(*ps, *ob, clearance - 2000))
-                        });
-                        if !collides {
-                            // Replace(s1.Index()+1, s2.Index(), ip)
-                            let mut pts = current.pts.clone();
-                            pts.truncate((n + 1) as usize);
-                            pts.push(ip);
-                            pts.extend_from_slice(&current.pts[((n + step) as usize + 1)..]);
-                            current.pts = pts;
-                            current.simplify2();
-                            found = true;
-                            break;
-                        }
-                    }
-                }
-            }
-            n += 1;
-        }
-        if !found {
-            if step <= 2 {
-                *path = current;
-                return path.segment_count() < segs_pre;
-            }
-            step -= 1;
-        }
-    }
-}
-
 /// OPTIMIZER::mergeColinear (pns_optimizer.cpp)
 pub fn merge_colinear(path: &mut LineChain) -> bool {
     let n_segs = path.segment_count();
@@ -339,6 +269,8 @@ pub const MERGE_SEGMENTS: u32 = 0x01;
 pub const SMART_PADS: u32 = 0x02;
 pub const MERGE_OBTUSE: u32 = 0x04;
 pub const FANOUT_CLEANUP: u32 = 0x08;
+pub const REQUIRE_OBTUSE_ANGLES: u32 = 0x10;
+pub const LIMIT_CORNER_COUNT: u32 = 0x20;
 pub const MERGE_COLINEAR: u32 = 0x80;
 
 /// Contexte pour les passes nécessitant le monde (SMART_PADS / FANOUT_CLEANUP).
@@ -346,6 +278,173 @@ pub struct OptCtx<'a> {
     pub node: &'a super::node::Node,
     pub layer: i32,
     pub net: u32,
+}
+
+// ===========================================================================
+// OPTIMIZER::mergeObtuse (pns_optimizer.cpp:542) + dragFixCorner(s) (776-890) + cache.
+// ===========================================================================
+
+/// OPTIMIZER::mergeObtuse — 1:1.
+pub fn merge_obtuse(path: &mut LineChain, width: i64, obstacles: &Obstacles, clearance: i64) -> bool {
+    use super::geom::{seg_intersect_lines, polygon_area};
+    let segs_pre = path.segment_count();
+    let mut step = path.point_count() as i64 - 3;
+    if step < 0 {
+        return false;
+    }
+    let mut current = path.clone();
+    loop {
+        let n_segs = current.segment_count() as i64;
+        let max_step = n_segs - 2;
+        if step > max_step {
+            step = max_step;
+        }
+        if step < 2 {
+            *path = current;
+            return path.segment_count() < segs_pre;
+        }
+        let mut found = false;
+        let mut n = 0i64;
+        while n < n_segs - step {
+            let s1 = current.segment(n as usize);
+            let s2 = current.segment((n + step) as usize);
+            if is_obtuse(s1, s2) {
+                if let Some(ip) = seg_intersect_lines(s1, s2) {
+                    let s1opt = Seg { a: s1.a, b: ip, width: s1.width };
+                    let s2opt = Seg { a: ip, b: s2.b, width: s2.width };
+                    if is_obtuse(s1opt, s2opt) {
+                        let mut opt_path = LineChain::from_pts(vec![s1opt.a, ip, s2opt.b]);
+                        // checkColliding sur le chemin opt
+                        if !collides(&opt_path, width, obstacles, clearance) {
+                            let mut cand = current.clone();
+                            replace_range(&mut cand, n as usize, (n + step) as usize, &opt_path);
+                            cand.simplify2();
+                            current = cand;
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            n += 1;
+        }
+        if !found {
+            step -= 1;
+        }
+        if step == 0 {
+            break;
+        }
+    }
+    *path = current;
+    path.segment_count() < segs_pre
+}
+
+fn is_obtuse(s1: Seg, s2: Seg) -> bool {
+    use super::direction45::{angle_seg, AngleType};
+    matches!(angle_seg(s1, s2), AngleType::AngObtuse)
+}
+
+/// OPTIMIZER::dragFixCorner (pns_optimizer.cpp:776) — 1:1 (sans arcs).
+pub fn drag_fix_corner(path: &mut LineChain, v_idx: i64, width: i64, obstacles: &Obstacles, clearance: i64) -> bool {
+    use super::direction45::{angle_seg, AngleType};
+    use super::geom::polygon_area;
+    if v_idx <= 0 || v_idx >= path.point_count() as i64 - 1 {
+        return false;
+    }
+    let s1 = path.segment((v_idx - 1) as usize);
+    let s2 = path.segment(v_idx as usize);
+    let ang = angle_seg(s1, s2);
+    if !matches!(ang, AngleType::AngRight | AngleType::AngAcute | AngleType::AngHalfFull) {
+        return false;
+    }
+    let mut best_bypass: Option<LineChain> = None;
+    let mut best_area = f64::MAX;
+    for posture in 0..2 {
+        let bypass = super::direction45::build_initial_trace(s1.a, s2.b, posture == 1, super::direction45::CornerMode::Mitered45);
+        if bypass.segment_count() < 1 {
+            continue;
+        }
+        if collides(&bypass, width, obstacles, clearance) {
+            continue;
+        }
+        // boucle s1.A -> vertex -> s2.B -> bypass inversé, aire absolue
+        let mut lp = LineChain::from_pts(vec![s1.a, path.pts[v_idx as usize], s2.b]);
+        for j in (0..bypass.point_count()).rev() {
+            lp.append(bypass.pts[j]);
+        }
+        lp.closed = true;
+        let area = polygon_area(&lp).abs();
+        if area < best_area {
+            best_area = area;
+            best_bypass = Some(bypass);
+        }
+    }
+    let Some(bb) = best_bypass else { return false };
+    replace_range(path, (v_idx - 1) as usize, v_idx as usize, &bb);
+    path.simplify2();
+    true
+}
+
+/// OPTIMIZER::dragFixCorners (pns_optimizer.cpp:839) — 1:1 (anchor = dernier point).
+pub fn drag_fix_corners(path: &mut LineChain, width: i64, obstacles: &Obstacles, clearance: i64) -> bool {
+    use super::direction45::{angle_seg, AngleType};
+    if path.segment_count() == 0 {
+        return false;
+    }
+    let anchor = path.last();
+    let mut anchor_idx = path.find(anchor, 0);
+    if anchor_idx <= 0 {
+        return false;
+    }
+    let mut changed = false;
+    if anchor_idx >= path.point_count() as i64 - 1 {
+        if anchor_idx > 0 {
+            changed = drag_fix_corner(path, anchor_idx - 1, width, obstacles, clearance);
+        }
+        return changed;
+    }
+    let ang = angle_seg(path.segment((anchor_idx - 1) as usize), path.segment(anchor_idx as usize));
+    if ang == AngleType::AngStraight {
+        changed |= drag_fix_corner(path, anchor_idx - 1, width, obstacles, clearance);
+        super::geom::split_strict(path, anchor);
+        anchor_idx = path.find(anchor, 0);
+        if anchor_idx > 0 && anchor_idx < path.point_count() as i64 - 1 {
+            changed |= drag_fix_corner(path, anchor_idx + 1, width, obstacles, clearance);
+        }
+    } else {
+        changed = drag_fix_corner(path, anchor_idx, width, obstacles, clearance);
+    }
+    changed
+}
+
+// ===========================================================================
+// OPTIMIZER cache (pns_optimizer.cpp:160-210) — structurelle (perf uniquement).
+// ===========================================================================
+
+#[derive(Default)]
+pub struct OptCache {
+    pub static_items: Vec<usize>,
+    pub dynamic_items: Vec<usize>,
+}
+
+impl OptCache {
+    /// OPTIMIZER::cacheAdd.
+    pub fn cache_add(&mut self, item: usize, is_static: bool) {
+        if is_static {
+            self.static_items.push(item);
+        } else {
+            self.dynamic_items.push(item);
+        }
+    }
+    /// OPTIMIZER::ClearCache.
+    pub fn clear_cache(&mut self, static_only: bool) {
+        if static_only {
+            self.static_items.clear();
+        } else {
+            self.static_items.clear();
+            self.dynamic_items.clear();
+        }
+    }
 }
 
 /// OPTIMIZER::Optimize (dispatch fidèle pns_optimizer.cpp:684).
@@ -363,6 +462,9 @@ pub fn optimize_ctx(path: &mut LineChain, width: i64, obstacles: &Obstacles, cle
     }
     if effort & MERGE_COLINEAR != 0 {
         changed |= merge_colinear(path);
+    }
+    if effort & REQUIRE_OBTUSE_ANGLES != 0 {
+        changed |= drag_fix_corners(path, width, obstacles, clearance);
     }
     if let Some(c) = ctx {
         if effort & SMART_PADS != 0 {

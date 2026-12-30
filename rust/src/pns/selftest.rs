@@ -4,6 +4,7 @@
 
 use super::direction45::{build_initial_trace, dir_of_seg, CornerMode, Dir45};
 use super::geom::{seg_intersect_point, LineChain, Seg, V2};
+use super::line::Line;
 use super::hull::{octagonal_hull, segment_hull};
 use super::mouse_trail_tracer::MouseTrailTracer;
 
@@ -98,6 +99,84 @@ fn selftest_print() {
     {
         let a = Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 0 };
         let b = Seg { a: V2::new(0, 5_000_000), b: V2::new(10_000_000, 5_000_000), width: 0 };
+    // --- primitives shove ---
+    {
+        use super::geom::{seg_nearest_point, seg_distance, chain_nearest_point, PointInsideTracker, test_segment_hit, compare_geometry};
+        let s = Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 200_000 };
+        let np = seg_nearest_point(V2::new(3_000_000, 4_000_000), s);
+        println!("shv_seg_nearest={},{}", np.x, np.y);
+        println!("shv_seg_dist={}", seg_distance(s, V2::new(3_000_000, 4_000_000)));
+        let c = LineChain::from_pts(vec![V2::new(0,0), V2::new(10_000_000,0), V2::new(10_000_000,10_000_000)]);
+        let cp = chain_nearest_point(&c, V2::new(12_000_000, 3_000_000));
+        println!("shv_chain_nearest={},{}", cp.x, cp.y);
+        let poly = LineChain::from_pts(vec![V2::new(0,0), V2::new(10_000_000,0), V2::new(10_000_000,10_000_000), V2::new(0,10_000_000)]);
+        let mut tr = PointInsideTracker::new(V2::new(5_000_000, 5_000_000));
+        tr.add_polyline(&poly);
+        println!("shv_inside={}", if tr.is_inside() { 1 } else { 0 });
+        let mut tr2 = PointInsideTracker::new(V2::new(15_000_000, 5_000_000));
+        tr2.add_polyline(&poly);
+        println!("shv_outside={}", if tr2.is_inside() { 1 } else { 0 });
+        println!("shv_tsh={}", if test_segment_hit(V2::new(5_000_000, 1), V2::new(0,0), V2::new(10_000_000,0), 0) { 1 } else { 0 });
+        let g = LineChain::from_pts(vec![V2::new(0,0), V2::new(5_000_000,0), V2::new(10_000_000,0)]);
+        let h = LineChain::from_pts(vec![V2::new(0,0), V2::new(10_000_000,0)]);
+        println!("shv_cmpgeom={}", if compare_geometry(&g, &h, 0) { 1 } else { 0 });
+    }
+    // --- NODE::AssembleLine (deux segments chaînés) ---
+    {
+        use super::node::Node;
+        use super::item::Item;
+        let mut w = Node::new(200_000);
+        let mut i1 = Item::new(8);
+        i1.seg = Some(Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 200_000 });
+        i1.set_layer(0);
+        i1.net = 5;
+        let mut i2 = Item::new(8);
+        i2.seg = Some(Seg { a: V2::new(10_000_000, 0), b: V2::new(10_000_000, 10_000_000), width: 200_000 });
+        i2.set_layer(0);
+        i2.net = 5;
+        let i1x = w.add_item(i1);
+        let _i2x = w.add_item(i2);
+        w.link_joint(V2::new(0, 0), 0, 0, 5, i1x);
+        w.link_joint(V2::new(10_000_000, 0), 0, 0, 5, i1x);
+        w.link_joint(V2::new(10_000_000, 0), 0, 0, 5, _i2x);
+        w.link_joint(V2::new(10_000_000, 10_000_000), 0, 0, 5, _i2x);
+        let (l, idx) = w.assemble_line(i1x);
+        print!("assemble_idx={} ", idx);
+        print!("assemble_line=");
+        for (i, q) in l.pts.iter().enumerate() { print!("{}({},{})", if i > 0 { " " } else { "" }, q.x, q.y); }
+        println!();
+    }
+    // --- SHOVE mini-cas croix ---
+    {
+        use super::shove::Shove;
+        use super::node::Node;
+        let mut world = Node::new(200_000);
+        let cur = Line::new(LineChain::from_pts(vec![V2::new(10_000_000, 5_000_000), V2::new(10_000_000, 15_000_000)]), 200_000, 0, 1);
+        let obstacle = Line::new(LineChain::from_pts(vec![V2::new(5_000_000, 10_000_000), V2::new(15_000_000, 10_000_000)]), 200_000, 0, 2);
+        let sh = Shove::new(&mut world, 200_000, 0, 1);
+        let res = sh.shove_obstacle_line(&cur, &obstacle);
+        print!("shove_obs={} ", if res.is_some() { 1 } else { 0 });
+        let out = res.unwrap_or_else(|| obstacle.line.clone());
+        print!("shove_obs_out=");
+        for (i, q) in out.pts.iter().enumerate() { print!("{}({},{})", if i > 0 { " " } else { "" }, q.x, q.y); }
+        println!();
+    }
+
+
+    // --- OPTIMIZER::mergeObtuse ---
+    {
+        use super::optimizer::{optimize, Obstacles, MERGE_OBTUSE};
+        let mut l = LineChain::from_pts(vec![
+            V2::new(0, 0), V2::new(10_000_000, 0), V2::new(12_000_000, 5_000_000), V2::new(20_000_000, 5_000_000),
+        ]);
+        let obs: Obstacles = Vec::new();
+        let ch = optimize(&mut l, 200_000, &obs, 200_000, MERGE_OBTUSE);
+        print!("merge_obtuse={} ", if ch { 1 } else { 0 });
+        print!("merge_obtuse_out=");
+        for (i, q) in l.pts.iter().enumerate() { print!("{}({},{})", if i > 0 { " " } else { "" }, q.x, q.y); }
+        println!();
+    }
+
         let l = super::utils::longest_covering_segment(a, b);
         println!("longest=({},{})->({},{})", l.a.x, l.a.y, l.b.x, l.b.y);
     }

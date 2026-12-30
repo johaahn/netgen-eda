@@ -103,6 +103,96 @@ int main() {
         auto cl = topo.AssembleCluster(sg, 0, 0.0, (NET_HANDLE)(intptr_t)1, 600000, 2048, false);
         printf("cluster_n=%zu\n", cl.m_items.size());
     }
+    // --- primitives shove : NearestPoint / Distance / PointInsideTracker / TestSegmentHit / CompareGeometry ---
+    {
+        SEG s(VECTOR2I(0, 0), VECTOR2I(10000000, 0), 200000);
+        VECTOR2I np = s.NearestPoint(VECTOR2I(3000000, 4000000));
+        printf("shv_seg_nearest=%d,%d\n", np.x, np.y);
+        printf("shv_seg_dist=%d\n", s.Distance(VECTOR2I(3000000, 4000000)));
+        SHAPE_LINE_CHAIN c({VECTOR2I(0,0), VECTOR2I(10000000,0), VECTOR2I(10000000,10000000)});
+        VECTOR2I cp = c.NearestPoint(VECTOR2I(12000000, 3000000), true);
+        printf("shv_chain_nearest=%d,%d\n", cp.x, cp.y);
+        SHAPE_LINE_CHAIN::POINT_INSIDE_TRACKER tr(VECTOR2I(5000000, 5000000));
+        SHAPE_LINE_CHAIN poly({VECTOR2I(0,0), VECTOR2I(10000000,0), VECTOR2I(10000000,10000000), VECTOR2I(0,10000000)});
+        tr.AddPolyline(poly);
+        printf("shv_inside=%d\n", tr.IsInside() ? 1 : 0);
+        SHAPE_LINE_CHAIN::POINT_INSIDE_TRACKER tr2(VECTOR2I(15000000, 5000000));
+        tr2.AddPolyline(poly);
+        printf("shv_outside=%d\n", tr2.IsInside() ? 1 : 0);
+        printf("shv_tsh=%d\n", TestSegmentHit(VECTOR2I(5000000, 1), VECTOR2I(0,0), VECTOR2I(10000000,0), 0) ? 1 : 0);
+        SHAPE_LINE_CHAIN g({VECTOR2I(0,0), VECTOR2I(5000000,0), VECTOR2I(10000000,0)});
+        SHAPE_LINE_CHAIN h({VECTOR2I(0,0), VECTOR2I(10000000,0)});
+        printf("shv_cmpgeom=%d\n", g.CompareGeometry(h, false, 0) ? 1 : 0);
+    }
+    // --- NODE::AssembleLine (deux segments chaînés par joint) ---
+    {
+        MOCK_IFACE iface4;
+        ROUTER router4;
+        router4.SetInterface(&iface4);
+        PNS::g_oracleInstance = &router4;
+        NODE& w4 = *router4.GetWorld();
+        w4.SetMaxClearance(100000000);
+        w4.SetRuleResolver(&iface4.m_resolver);
+        SEGMENT* s1 = new SEGMENT(SEG(VECTOR2I(0,0), VECTOR2I(10000000,0)), (NET_HANDLE)(intptr_t)5);
+        s1->SetWidth(200000);
+        s1->SetLayers(PNS_LAYER_RANGE(0));
+        SEGMENT* s2 = new SEGMENT(SEG(VECTOR2I(10000000,0), VECTOR2I(10000000,10000000)), (NET_HANDLE)(intptr_t)5);
+        s2->SetWidth(200000);
+        s2->SetLayers(PNS_LAYER_RANGE(0));
+        w4.AddRaw(s1);
+        w4.AddRaw(s2);
+        w4.FinalizeBulkAdd();
+        int idx = -1;
+        LINE al = w4.AssembleLine(s1, &idx, true);
+        printf("assemble_idx=%d ", idx);
+        pline("assemble_line", al.CLine());
+    }
+    // --- SHOVE : ShoveObstacleLine / checkShoveDirection (mini-cas croix) ---
+    {
+        MOCK_IFACE iface3;
+        ROUTER router3;
+        router3.SetInterface(&iface3);
+        PNS::g_oracleInstance = &router3;
+        NODE& world3 = *router3.GetWorld();
+        world3.SetMaxClearance(100000000);
+        world3.SetRuleResolver(&iface3.m_resolver);
+        PNS::SHOVE shove(&world3, &router3);
+        // cur : segment vertical (10,5)->(10,15) w=0.2 net 1
+        LINE cur;
+        cur.SetWidth(200000);
+        cur.SetLayer(0);
+        cur.SetNet((NET_HANDLE)(intptr_t)1);
+        cur.SetShape(SHAPE_LINE_CHAIN({VECTOR2I(10000000, 5000000), VECTOR2I(10000000, 15000000)}));
+        // obstacle : segment horizontal (5,10)->(15,10) w=0.2 net 2
+        LINE obstacle;
+        obstacle.SetWidth(200000);
+        obstacle.SetLayer(0);
+        obstacle.SetNet((NET_HANDLE)(intptr_t)2);
+        obstacle.SetShape(SHAPE_LINE_CHAIN({VECTOR2I(5000000, 10000000), VECTOR2I(15000000, 10000000)}));
+        LINE result(obstacle);
+        bool ok = shove.ShoveObstacleLine(cur, obstacle, result);
+        printf("shove_obs=%d ", ok ? 1 : 0);
+        pline("shove_obs_out", result.CLine());
+    }
+    // --- OPTIMIZER::mergeObtuse (chemin avec un coin obtus) ---
+    {
+        MOCK_IFACE iface5;
+        ROUTER router5;
+        router5.SetInterface(&iface5);
+        PNS::g_oracleInstance = &router5;
+        NODE& w5 = *router5.GetWorld();
+        w5.SetMaxClearance(100000000);
+        w5.SetRuleResolver(&iface5.m_resolver);
+        LINE l;
+        l.SetWidth(200000);
+        l.SetLayer(0);
+        l.SetNet((NET_HANDLE)(intptr_t)1);
+        // coin obtus : (0,0)->(10M,0)->(12M,5M)->(20M,5M)
+        l.SetShape(SHAPE_LINE_CHAIN({VECTOR2I(0,0), VECTOR2I(10000000,0), VECTOR2I(12000000,5000000), VECTOR2I(20000000,5000000)}));
+        bool ch = PNS::OPTIMIZER::Optimize(&l, PNS::OPTIMIZER::MERGE_OBTUSE, &w5);
+        printf("merge_obtuse=%d ", ch ? 1 : 0);
+        pline("merge_obtuse_out", l.CLine());
+    }
     // --- LongestCoveringSegment ---
     {
         SEG a(VECTOR2I(0,0), VECTOR2I(10000000,0));
