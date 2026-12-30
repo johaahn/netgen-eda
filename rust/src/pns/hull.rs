@@ -6,8 +6,9 @@ pub fn kiround_pub(x: f64) -> i64 {
     kiround(x)
 }
 
+/// KiROUND(f64) = std::llround : half AWAY from zero (pas round() = half-to-even)
 fn kiround(x: f64) -> i64 {
-    x.round() as i64
+    if x >= 0.0 { (x + 0.5).floor() as i64 } else { (x - 0.5).ceil() as i64 }
 }
 
 fn sgn(v: i64) -> i64 {
@@ -19,14 +20,33 @@ fn perpendicular(v: V2) -> V2 {
     V2::new(-v.y, v.x)
 }
 
-/// VECTOR2I::Resize(d) : redimensionne à la longueur d (arrondi), signe conservé.
+/// VECTOR2I::Resize(d) — chemin exact du vendor (vector2d.h:406) :
+/// newX = sqrt( rescale(d*d, x*x, x*x+y*y) ) en entier (division tronquée),
+/// puis KiROUND(newX) avec signe, le tout * sign(d).
 fn resize(v: V2, d: i64) -> V2 {
-    let len = ((v.x as f64).hypot(v.y as f64)).round() as i64;
-    if len == 0 {
+    if v.x == 0 && v.y == 0 {
         return V2::new(0, 0);
     }
-    let f = d as f64 / len as f64;
-    V2::new(kiround(v.x as f64 * f), kiround(v.y as f64 * f))
+    let (new_x, new_y) = if v.x.abs() == v.y.abs() {
+        let m = d.unsigned_abs() as f64 * std::f64::consts::FRAC_1_SQRT_2;
+        (m, m)
+    } else {
+        let x_sq = v.x as i128 * v.x as i128;
+        let y_sq = v.y as i128 * v.y as i128;
+        let l_sq = x_sq + y_sq;
+        let nl_sq = d as i128 * d as i128;
+        // rescale int64 : (num * value) / denom, division tronquée vers zéro
+        let rx = (nl_sq * x_sq) / l_sq;
+        let ry = (nl_sq * y_sq) / l_sq;
+        ((rx as f64).sqrt(), (ry as f64).sqrt())
+    };
+    let sx = if v.x < 0 { -kiround(new_x) } else { kiround(new_x) };
+    let sy = if v.y < 0 { -kiround(new_y) } else { kiround(new_y) };
+    if d < 0 {
+        V2::new(-sx, -sy)
+    } else {
+        V2::new(sx, sy)
+    }
 }
 
 /// SEG::Side(p) : signe du produit vectoriel (b-a) x (p-a)

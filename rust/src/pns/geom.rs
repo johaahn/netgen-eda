@@ -420,18 +420,15 @@ fn seg_dist_point_exact(s: Seg, p: V2) -> i64 {
 /// SHAPE_LINE_CHAIN::PathLength(aP, aIndex) — traduction 1:1 (longueur le long
 /// de la chaîne jusqu'au point d'index aIndex, ou jusqu'à aP sur ce segment).
 /// VECTOR2I::EuclideanNorm() — KiROUND(hypot(x,y)) avec les cas particuliers 45°/axes (kimath).
+/// VECTOR2I::EuclideanNorm (vector2d.h) — RoundedHypot en ENTIERS, bit-exact :
+/// f = isqrt(n) ; retourne f + (n - f*f > f)  [round half up]
 pub fn euclidean_norm(dx: i64, dy: i64) -> i64 {
-    let ax = dx.abs();
-    let ay = dy.abs();
-    if ax == ay {
-        (ax as f64 * std::f64::consts::SQRT_2).round() as i64
-    } else if dx == 0 {
-        ay
-    } else if dy == 0 {
-        ax
-    } else {
-        (std::f64::consts::SQRT_2 * 0.0 + (dx as f64).hypot(dy as f64)).round() as i64
-    }
+    let ax = dx.unsigned_abs();
+    let ay = dy.unsigned_abs();
+    // VECTOR2I (T=int) -> toujours RoundedHypot (vector2d.h, branche is_integral)
+    let n = ax as u128 * ax as u128 + ay as u128 * ay as u128;
+    let f = isqrt128(n as i128) as u128;
+    (f + ((n - f * f) > f) as u128) as i64
 }
 
 pub fn path_length(chain: &LineChain, p: V2, a_index: i64) -> i64 {
@@ -543,7 +540,7 @@ fn seg_collinear_le1(p2: V2, p0: V2, p1: V2) -> bool {
 }
 
 /// rescale (util.cpp:96) en i128 : division arrondie au plus proche (half away from zero).
-fn rescale128(num: i128, val: i128, den: i128) -> i128 {
+pub fn rescale128(num: i128, val: i128, den: i128) -> i128 {
     let numerator = num * val;
     if (numerator < 0) ^ (den < 0) {
         (numerator - den / 2) / den

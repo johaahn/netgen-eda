@@ -412,10 +412,10 @@ fn nearest_point_on_seg(p: V2, s: Seg) -> V2 {
     } else if t > len_sq {
         return s.b;
     }
-    // vendor: rescale<ecoord> = division flottante, troncature à la conversion en int
-    let xp = (t as f64 * dx as f64 / len_sq as f64) as i64;
-    let yp = (t as f64 * dy as f64 / len_sq as f64) as i64;
-    V2::new(s.a.x + xp, s.a.y + yp)
+    // vendor: rescale<int64> = (t*d + len_sq/2)/len_sq en __int128, arrondi half-away
+    let xp = super::geom::rescale128(t, dx, len_sq);
+    let yp = super::geom::rescale128(t, dy, len_sq);
+    V2::new(s.a.x + xp as i64, s.a.y + yp as i64)
 }
 
 #[cfg(test)]
@@ -533,7 +533,7 @@ impl<'a> Walkaround<'a> {
         if std::env::var("PNS_DEBUG").is_ok() {
             if let Some((idx, d)) = &near {
                 let ob = self.world.obstacles[*idx].ob;
-                eprintln!("DBG step pol={} line0={:?} obs={:?} d={} net={} head_net={} n_obs={}", pol, line.pts.first().map(|q|(q.x,q.y)), match ob { super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y), super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy), super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,r,r) }, d, self.world.obstacles[*idx].net, self.net, self.world.obstacles.len());
+                eprintln!("DBG step pol={} line={:?} obs={:?} d={} net={} head_net={} n_obs={}", pol, line.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>(), match ob { super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y), super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy), super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,r,r) }, d, self.world.obstacles[*idx].net, self.net, self.world.obstacles.len());
             }
         }
         let Some((near_idx, _d)) = near else {

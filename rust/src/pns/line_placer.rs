@@ -570,10 +570,10 @@ fn nearest_point(p: V2, s: Seg) -> V2 {
     } else if t > len_sq {
         return s.b;
     }
-    // vendor: rescale<ecoord> = division flottante, troncature à la conversion en int
-    let xp = (t as f64 * dx as f64 / len_sq as f64) as i64;
-    let yp = (t as f64 * dy as f64 / len_sq as f64) as i64;
-    V2::new(s.a.x + xp, s.a.y + yp)
+    // vendor: rescale<int64> = (t*d + len_sq/2)/len_sq en __int128, arrondi half-away
+    let xp = super::geom::rescale128(t, dx, len_sq);
+    let yp = super::geom::rescale128(t, dy, len_sq);
+    V2::new(s.a.x + xp as i64, s.a.y + yp as i64)
 }
 
 /// LINE_PLACER::clipAndCheckCollisions (pns_line_placer.cpp) — traduction 1:1.
