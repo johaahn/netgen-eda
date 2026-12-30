@@ -405,11 +405,20 @@ impl Node {
             if opts.layer >= 0 && !wo.layer_contains(opts.layer) {
                 continue;
             }
+            if opts.different_nets_only && wo.net == head_net && head_net != 0 {
+                continue;
+            }
             let ob = wo.ob;
             if !in_bbox(bbox(&ob)) {
                 continue;
             }
             if obstacle_collide(head, ob, clr) {
+                if std::env::var("PNS_DEBUG").is_ok() {
+                    eprintln!("DBG qc-hit ob-net={} head_net={} ob={:?}", wo.net, head_net, match ob {
+                        Obstacle::Seg(sg)=>(sg.a.x,sg.a.y,sg.b.x,sg.b.y),
+                        Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy),
+                        Obstacle::Circle{c,r}=>(c.x,c.y,r,r) });
+                }
                 out.push(ObstacleHit {
                     item_index: usize::MAX,
                     clearance: clr,
@@ -539,8 +548,11 @@ impl Node {
                 Obstacle::Seg(s) => super::hull::segment_hull(s, clr, 0),
                 Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
                     V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr, 0),
-                Obstacle::Circle { c, r } => super::hull::octagonal_hull(
-                    V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), clr, 0),
+                Obstacle::Circle { c, r } => {
+                    let cl2 = clr;
+                    super::hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), cl2,
+                                                super::hull::circle_hull_chamfer(r, cl2))
+                }
             };
             // KiCad : un hull qui contient strictement le point de départ du path
             // ne produit aucune intersection valide -> ignoré (sinon walkaround stuck)
@@ -549,6 +561,12 @@ impl Node {
             }
             // HullIntersection(hull, linePath) avec filtre de coins (comme pns_utils)
             let raw = intersect_strict(&hull, path, false);
+            if std::env::var("PNS_DEBUG").is_ok() && self.obstacles[j].net == 3 {
+                for ip in &raw {
+                    eprintln!("DBG ip net3 p=({},{}) i_our={} i_their={} c_our={} c_their={}", ip.p.x, ip.p.y, ip.index_our, ip.index_their, ip.is_corner_our, ip.is_corner_their);
+                }
+                eprintln!("DBG hull net3={:?}", hull.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
+            }
             for mut ip in raw {
                 if !ip.is_corner_our && !ip.is_corner_their {
                     // valide
@@ -607,7 +625,11 @@ impl Node {
                 let hull = match ob {
                     Obstacle::Seg(sg) => super::hull::segment_hull(sg, clr, 0),
                     Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr, 0),
-                    Obstacle::Circle { c, r } => super::hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), clr, 0),
+                    Obstacle::Circle { c, r } => {
+                    let cl2 = clr;
+                    super::hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), cl2,
+                                                super::hull::circle_hull_chamfer(r, cl2))
+                }
                 };
                 if point_inside_strict(&hull, path.pts[0]) && !point_on_edge_strict(&hull, path.pts[0]) {
                     for a in all.iter_mut() { if a.0 == j { a.1 = i128::MAX; } }
@@ -624,7 +646,7 @@ impl Node {
             all.sort_by_key(|a| a.1);
             for (j, d) in all.iter().take(3) {
                 let ob = self.obstacles[*j].ob;
-                eprintln!("DBG cand net={} d={} ob={:?}", self.obstacles[*j].net, d, match ob {
+                eprintln!("DBG cand net={} kind={} l0={} l1={} d={} ob={:?}", self.obstacles[*j].net, self.obstacles[*j].kind, self.obstacles[*j].l0, self.obstacles[*j].l1, d, match ob {
                     Obstacle::Seg(sg)=>(sg.a.x,sg.a.y,sg.b.x,sg.b.y),
                     Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy),
                     Obstacle::Circle{c,r}=>(c.x,c.y,r,r) });

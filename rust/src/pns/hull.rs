@@ -76,6 +76,12 @@ pub fn octagonal_hull(p0: V2, size: V2, clearance: i64, chamfer: i64) -> LineCha
     s
 }
 
+
+/// chamfer KiCad pour SH_CIRCLE : 2*(1 - 1/sqrt(2))*(r+cl) (pns_utils.cpp BuildHullForPrimitiveShape)
+pub fn circle_hull_chamfer(r: i64, cl: i64) -> i64 {
+    (2.0 * (1.0 - std::f64::consts::FRAC_1_SQRT_2) * (r + cl) as f64) as i64
+}
+
 /// SegmentHull (pns_utils.cpp) — hull 45° d'un segment.
 pub fn segment_hull(s: Seg, clearance: i64, walkaround_thickness: i64) -> LineChain {
     let cl = clearance + walkaround_thickness / 2;

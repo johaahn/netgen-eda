@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <router/pns_node.h>
+#include <router/pns_utils.h>
 #include <router/pns_line.h>
 #include <router/pns_segment.h>
 #include <router/pns_via.h>
@@ -135,11 +136,9 @@ public:
                 fprintf(stderr, " (%d,%d)", l->CLine().CPoint(i).x, l->CLine().CPoint(i).y);
             fprintf(stderr, "\n");
         } else if (aName.find("col-item") != std::string::npos) {
-            std::string nn;
-            for (auto& kv : g_netIds) if (kv.second == (int)aItem->Net()) nn = kv.first;
             const SHAPE* sh = aItem->Shape(0);
-            fprintf(stderr, "TRACE %s kind=%d net=%s anchor=(%d,%d) bbox=(%d,%d)-(%d,%d)\n", aName.c_str(),
-                    (int)aItem->Kind(), nn.c_str(), aItem->Anchor(0).x, aItem->Anchor(0).y,
+            fprintf(stderr, "TRACE %s kind=%d net=%d anchor=(%d,%d) bbox=(%d,%d)-(%d,%d)\n", aName.c_str(),
+                    (int)aItem->Kind(), (int)(intptr_t)aItem->Net(), aItem->Anchor(0).x, aItem->Anchor(0).y,
                     sh->BBox().GetLeft(), sh->BBox().GetTop(), sh->BBox().GetRight(), sh->BBox().GetBottom());
         } else if (aName.find("hull") != std::string::npos) {
             fprintf(stderr, "TRACE %s kind=%d anchor=(%d,%d)\n", aName.c_str(),
@@ -327,6 +326,61 @@ static std::string run_jobs(JV& in) {
         world.AddRaw(startPad);
         world.AddRaw(goalPad);
 
+        if (getenv("PNS_PROBE")) {
+            // sonde : reproduit le premier NearestObstacle du walkaround sur la ligne initiale mitrée
+            DIRECTION_45 dir;
+            SHAPE_LINE_CHAIN init = dir.BuildInitialTrace(start, goal);
+            LINE probeLine;
+            probeLine.SetLayer((int)job["layer"].num);
+            probeLine.SetWidth((int)job["width_nm"].num);
+            probeLine.SetNet(net);
+            probeLine.SetShape(init);
+            COLLISION_SEARCH_OPTIONS opts;
+            opts.m_kindMask = ITEM::ANY_T;
+            opts.m_useClearanceEpsilon = false;
+            opts.m_hullRoundingTolerance = 5;
+            fprintf(stderr, "PROBE init:");
+            for (int i = 0; i < init.PointCount(); i++)
+                fprintf(stderr, " (%d,%d)", init.CPoint(i).x, init.CPoint(i).y);
+            fprintf(stderr, "\n");
+            // liste des obstacles en collision avec chaque segment + leur hull-dist
+            {
+                NODE::OBSTACLES obstacleSet;
+                for (int i = 0; i < probeLine.CLine().SegmentCount(); i++) {
+                    SEGMENT s(probeLine, probeLine.CLine().CSegment(i));
+                    world.QueryColliding(&s, obstacleSet, opts);
+                }
+                fprintf(stderr, "PROBE colliding count=%d\n", (int)obstacleSet.size());
+                for (auto& o : obstacleSet) {
+                    int clr = world.GetClearance(o.m_item, &probeLine, false, opts) + probeLine.Width() / 2;
+                    const SHAPE_LINE_CHAIN& h = world.GetRuleResolver()->HullCache(o.m_item, clr, 0, probeLine.Layer());
+                    std::vector<SHAPE_LINE_CHAIN::INTERSECTION> ips;
+                    HullIntersection(h, probeLine.CLine(), ips);
+                    int bestd = INT_MAX;
+                    for (auto& ip : ips) {
+                        int d = probeLine.CLine().PathLength(ip.p, ip.index_their);
+                        if (ip.valid && d < bestd) bestd = d;
+                        if (getenv("PNS_PROBE2"))
+                            fprintf(stderr, "  ip p=(%d,%d) it=%d io=%d ct=%d co=%d valid=%d d=%d\n",
+                                    ip.p.x, ip.p.y, ip.index_their, ip.index_our,
+                                    ip.is_corner_their, ip.is_corner_our, ip.valid?1:0, d);
+                    }
+                    const SHAPE* sh = o.m_item->Shape(probeLine.Layer());
+                    fprintf(stderr, "PROBE coll kind=%d net=%d hulldist=%d bbox=(%d,%d)-(%d,%d)\n",
+                            (int)o.m_item->Kind(), (int)(intptr_t)o.m_item->Net(), bestd,
+                            sh->BBox().GetLeft(), sh->BBox().GetTop(), sh->BBox().GetRight(), sh->BBox().GetBottom());
+                }
+            }
+            auto obs = world.NearestObstacle(&probeLine, opts);
+            if (obs) {
+                const SHAPE* sh = obs->m_item->Shape((int)job["layer"].num);
+                fprintf(stderr, "PROBE nearest kind=%d net=%d distFirst=%d bbox=(%d,%d)-(%d,%d)\n",
+                        (int)obs->m_item->Kind(), (int)(intptr_t)obs->m_item->Net(), obs->m_distFirst,
+                        sh->BBox().GetLeft(), sh->BBox().GetTop(), sh->BBox().GetRight(), sh->BBox().GetBottom());
+            } else {
+                fprintf(stderr, "PROBE nearest NONE\n");
+            }
+        }
         LINE_PLACER placer(&router);
         placer.SetDebugDecorator(&iface.m_dbg);
         std::string mode = job["mode"].str.empty() ? "walk" : job["mode"].str;

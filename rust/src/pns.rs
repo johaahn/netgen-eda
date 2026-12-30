@@ -170,6 +170,10 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                         };
                         let pa = V2::new(mm_to_nm(ex + dx), mm_to_nm(ey + dy));
                         let (wf, hf) = pad_wh(p);
+                        // rotation effective du pad = rot composant + rot propre du pad
+                        // (comme l'oracle : OBB pivoté ; 90/270 -> w et h échangés)
+                        let pr = (rot + p.get("rot").and_then(|v| v.as_f64()).unwrap_or(0.0)) % 360.0;
+                        let (wf, hf) = if (pr - 90.0).abs() < 1e-9 || (pr - 270.0).abs() < 1e-9 { (hf, wf) } else { (wf, hf) };
                         let w = mm_to_nm(wf);
                         let h = mm_to_nm(hf);
                         let li = lidx(&pl_layer);
@@ -280,10 +284,32 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
         eprintln!("DBG route_net_pns net={} pads={:?} width_nm={} clearance={} obstacles={}", net, pads, width_nm, clearance, obstacles.len());
     }
 
+    // hull d'un obstacle (cl = clearance + width/2, comme NearestObstacle)
+    let hull_of = |ob: geom::Obstacle| -> geom::LineChain {
+        let cl = clearance + width_nm / 2;
+        match ob {
+            geom::Obstacle::Seg(sg) => hull::segment_hull(sg, cl, 0),
+            geom::Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
+                V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), cl, 0),
+            geom::Obstacle::Circle { c, r } => hull::octagonal_hull(
+                V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), cl,
+                hull::circle_hull_chamfer(r, cl)),
+        }
+    };
     let path_blocked = |path: &geom::LineChain, layer: usize| -> bool {
         (0..path.segment_count()).any(|i| {
             let ps = geom::Seg { a: path.pts[i], b: path.pts[i + 1], width: width_nm };
-            obstacles.iter().any(|wo| wo.layer_contains(layer as i32) && geom::obstacle_collide(ps, wo.ob, clearance))
+            obstacles.iter().any(|wo| {
+                if !wo.layer_contains(layer as i32) || (wo.net == cur_net_id && cur_net_id != 0) {
+                    return false;
+                }
+                if !geom::obstacle_collide(ps, wo.ob, clearance) {
+                    return false;
+                }
+                // règle HullIntersection : hull contenant le départ -> ignoré
+                let h = hull_of(wo.ob);
+                !(geom::point_inside_strict(&h, path.pts[0]) && !geom::point_on_edge_strict(&h, path.pts[0]))
+            })
         })
     };
     let walk_layer = |a: V2, b: V2, layer: usize| -> geom::LineChain {
@@ -303,9 +329,11 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                             geom::Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
                                 V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy),
                                 clearance + (width_nm + 1) / 2, 0), // BuildHullForPrimitiveShape SH_RECT
-                            geom::Obstacle::Circle { c, r } => hull::octagonal_hull(
-                                V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r),
-                                clearance + (width_nm + 1) / 2, 0),
+                            geom::Obstacle::Circle { c, r } => {
+                                let cl = clearance + (width_nm + 1) / 2;
+                                hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), cl,
+                                                     hull::circle_hull_chamfer(r, cl))
+                            }
                         };
                         if let Some(np) = walkaround::walkaround(&path, &hull, true) {
                             path = np;
@@ -347,24 +375,28 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                 eprintln!("DBG lp trace segs={} pts={}", tr.segment_count(), tr.point_count());
             }
             let reached = (0..tr.segment_count()).any(|i| tr.pts[i] != tr.pts[i + 1]);
-            let r = if reached { tr } else { walk_layer(a, b, 0) };
+            let mut r = if reached { tr } else { geom::LineChain::new() };
             if std::env::var("PNS_DEBUG").is_ok() {
                 eprintln!("DBG final path segs={} pts={:?} blocked0={}", r.segment_count(), r.pts, path_blocked(&r, 0));
             }
             r
         };
         let mut used_layer = 0usize;
-        if path_blocked(&path, 0) && nl > 1 {
-            // saut de couche : via au départ, route sur la couche libre, via au retour
+        // comme le retry par couche du driver oracle (route_kicad) :
+        // si la couche 0 est bloquée, essayer les autres couches avec via
+        if (path_blocked(&path, 0) || path.segment_count() == 0) && nl > 1 {
             for li in 1..nl {
                 let cand = walk_layer(a, b, li);
-                if !path_blocked(&cand, li) {
+                if cand.segment_count() > 0 && !path_blocked(&cand, li) {
                     path = cand;
                     used_layer = li;
                     vias.push(json!([a.x, a.y, order[0], order[li]]));
                     vias.push(json!([b.x, b.y, order[li], order[0]]));
                     break;
                 }
+            }
+            if used_layer == 0 && path.segment_count() == 0 {
+                path = walk_layer(a, b, 0);
             }
         }
         let seg_layer = &order[used_layer];

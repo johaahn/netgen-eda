@@ -365,6 +365,9 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
                             } else {
                                 let seg = Seg { a: vts[vi].pos, b: vts[nxt].pos, width: 0 };
                                 let proj = nearest_point_on_seg(line.last(), seg);
+                                if std::env::var("PNS_DEBUG").is_ok() {
+                                    eprintln!("DBG inlast-proj hull={:?} last=({},{}) proj=({},{})", hnew.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>(), line.last().x, line.last().y, proj.x, proj.y);
+                                }
                                 out.append(proj);
                                 append_v = false;
                                 break;
@@ -477,6 +480,7 @@ pub struct Walkaround<'a> {
     pub initial_length: i64,
     pub current: WalkResult,
     pub iteration: i32,
+    pub dbg_route: bool,
 }
 
 impl<'a> Walkaround<'a> {
@@ -497,6 +501,7 @@ impl<'a> Walkaround<'a> {
             },
             iteration: 0,
             goal,
+            dbg_route: false,
         }
     }
 
@@ -509,12 +514,11 @@ impl<'a> Walkaround<'a> {
                 self.clearance + (self.width + 1) / 2,
                 0,
             ),
-            Obstacle::Circle { c, r } => hull::octagonal_hull(
-                V2::new(c.x - r, c.y - r),
-                V2::new(2 * r, 2 * r),
-                self.clearance + (self.width + 1) / 2,
-                0,
-            ),
+            Obstacle::Circle { c, r } => {
+                let cl = self.clearance + (self.width + 1) / 2;
+                hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), cl,
+                                     hull::circle_hull_chamfer(r, cl))
+            }
         }
     }
 
@@ -602,6 +606,7 @@ impl<'a> Walkaround<'a> {
 
     /// WALKAROUND::Route
     pub fn route(mut self, initial: &LineChain) -> WalkResult {
+        if std::env::var("PNS_DEBUG").is_ok() { self.dbg_route = true; }
         self.initial_length = initial.length().max(1);
         while self.iteration < self.iteration_limit {
             let mut still_in_progress = false;
@@ -638,6 +643,9 @@ impl<'a> Walkaround<'a> {
             }
             if ln.point_count() > 0 && ln.last() != initial.last() {
                 *st = WalkStatus::AlmostDone;
+            }
+            if self.dbg_route {
+                eprintln!("DBG route-end pol={} st={:?} segs={} last={:?}", pol, *st, ln.segment_count(), ln.pts.last().map(|q|(q.x,q.y)));
             }
         }
         self.current
@@ -691,3 +699,98 @@ mod led5_tests {
     }
 }
 
+
+#[cfg(test)]
+mod walk_dbg {
+    use super::*;
+    use super::super::geom::V2;
+
+    #[test]
+    fn walk_first_hull_da3() {
+        // path initial DA3 (nm) et hull rect du pad P65 (trace oracle)
+        let path = LineChain::from_pts(vec![
+            V2::new(46345400, 61288200),
+            V2::new(54438200, 61288200),
+            V2::new(58745000, 56981400),
+        ]);
+        let hull = LineChain { pts: vec![
+            V2::new(50622150, 59842350),
+            V2::new(52349450, 59842350),
+            V2::new(52349450, 61569650),
+            V2::new(50622150, 61569650),
+        ], closed: true };
+        for cw in [true, false] {
+            let r = walkaround(&path, &hull, cw);
+            eprintln!("cw={} -> {:?}", cw, r.map(|l| l.pts.iter().map(|q| (q.x, q.y)).collect::<Vec<_>>()));
+        }
+        // attendu oracle (cw): (46345400,61288200) (50622150,61288200) (50622150,59842350)
+        // (52349450,59842350) (52349450,61288200) (54438200,61288200) (58745000,56981400)
+    }
+}
+
+#[cfg(test)]
+mod via_corner_dbg {
+    use super::*;
+    use super::super::geom::{intersect_strict, V2};
+    use super::super::hull;
+
+    #[test]
+    fn via_hull_intersection_da3() {
+        // via GND (50.5027,61.8397) r=533400, cl = 127000 + 203200/2 = 228600
+        let r = 533400i64;
+        let cl = 228600i64;
+        let ch = hull::circle_hull_chamfer(r, cl);
+        eprintln!("chamfer={}", ch);
+        let c = V2::new(50502700, 61839700);
+        let h = hull::octagonal_hull(V2::new(c.x - r, c.y - r), V2::new(2 * r, 2 * r), cl, ch);
+        eprintln!("hull pts={:?}", h.pts.iter().map(|q| (q.x, q.y)).collect::<Vec<_>>());
+        let path = LineChain::from_pts(vec![
+            V2::new(46345400, 61288200),
+            V2::new(54438200, 61288200),
+        ]);
+        let raw = intersect_strict(&h, &path, false);
+        for ip in &raw {
+            eprintln!("ip p=({},{}) i_our={} i_their={} c_our={} c_their={}", ip.p.x, ip.p.y, ip.index_our, ip.index_their, ip.is_corner_our, ip.is_corner_their);
+        }
+    }
+}
+
+#[cfg(test)]
+mod endpoint_dbg {
+    use super::*;
+    use super::super::geom::V2;
+
+    #[test]
+    fn walk_preserves_endpoints() {
+        // path horizontal, hull rect qui le coupe au milieu
+        let path = LineChain::from_pts(vec![V2::new(0, 0), V2::new(10_000_000, 0)]);
+        let hull = LineChain { pts: vec![
+            V2::new(4_000_000, -2_000_000), V2::new(6_000_000, -2_000_000),
+            V2::new(6_000_000, 2_000_000), V2::new(4_000_000, 2_000_000),
+        ], closed: true };
+        for cw in [true, false] {
+            let out = walkaround(&path, &hull, cw).unwrap();
+            eprintln!("cw={} out={:?}", cw, out.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
+            assert_eq!(out.pts.first(), Some(&V2::new(0, 0)));
+            assert_eq!(out.pts.last(), Some(&V2::new(10_000_000, 0)), "cw={} endpoint perdu", cw);
+        }
+    }
+}
+
+#[cfg(test)]
+mod stuck23_dbg {
+    use super::*;
+    use super::super::geom::V2;
+
+    #[test]
+    fn walk_stuck23() {
+        let path = LineChain::from_pts(vec![V2::new(46345400,61288200),V2::new(49976569,61288200),V2::new(49831519,61433250),V2::new(49042150,61433250),V2::new(49042150,63465350),V2::new(49831519,63465350),V2::new(50043969,63677800),V2::new(48599974,63677800),V2::new(48387524,63465350),V2::new(48940650,63465350),V2::new(48940650,61433250),V2::new(48032881,61433250),V2::new(47915231,61315600),V2::new(47283969,61315600),V2::new(46837600,61761969),V2::new(46837600,62393231),V2::new(47003418,62559049),V2::new(46912120,62650346),V2::new(46912120,62923894),V2::new(48326427,64338200),V2::new(50835174,64338200),V2::new(51841400,63331973),V2::new(51841400,61569650),V2::new(52349450,61569650),V2::new(52349450,61288200),V2::new(54438200,61288200),V2::new(58745000,56981400)]);
+        let hull = LineChain { pts: vec![V2::new(48793400,63871226),V2::new(48793400,64144774),V2::new(48599974,64338200),V2::new(48326426,64338200),V2::new(46912120,62923894),V2::new(46912120,62650346),V2::new(47105546,62456920),V2::new(47379094,62456920)], closed: true };
+        for cw in [true, false] {
+            let r = walkaround(&path, &hull, cw);
+            eprintln!("cw={} -> {:?}", cw, r.map(|l| l.pts.iter().map(|q| (q.x, q.y)).collect::<Vec<_>>()));
+        }
+        // attendu kicad (k23):
+        let _k = vec![(46345400,61288200),(49976569,61288200),(49831519,61433250),(49042150,61433250),(49042150,63465350),(49831519,63465350),(50043969,63677800),(48599974,63677800),(48387524,63465350),(48940650,63465350),(48940650,61433250),(47975350,61433250),(47975350,61770851),(47799499,61595000),(47399701,61595000),(47117000,61877701),(47117000,62226076),(47117000,62456920),(47105546,62456920),(46912120,62650346),(46912120,62923894),(48326427,64338200),(50835174,64338200),(51841400,63331973),(51841400,61569650),(52349450,61569650),(52349450,61288200),(54438200,61288200),(58745000,56981400)];
+    }
+}
