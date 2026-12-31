@@ -110,6 +110,10 @@ pub fn segment_hull(s: Seg, clearance: i64, walkaround_thickness: i64) -> LineCh
     let x = 2.0 / (1.0 + std::f64::consts::SQRT_2) * d;
     let dr = kiround(d);
     let xr2 = kiround(x / 2.0);
+    if std::env::var("PNS_DEBUG2").is_ok() {
+        eprintln!("DBG seghull a=({},{}) b=({},{}) w={} cl={} d={} dr={} xr2={}",
+            s.a.x, s.a.y, s.b.x, s.b.y, s.width, cl, d, dr, xr2);
+    }
 
     let mut a = s.a;
     let mut b = s.b;
