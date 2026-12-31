@@ -553,12 +553,56 @@ pub fn split_strict(chain: &mut LineChain, p: V2) -> i64 {
     -1
 }
 
-/// distance segment-point exacte (ecoord), comme SEG::Distance (tronquée).
+/// SEG::Distance(aP) fidèle : isqrt(SquaredDistance(aP)) avec SquaredDistance
+/// en double (g = cross²/f, KiROUND = llround half-away) comme seg.cpp.
 fn seg_dist_point_exact(s: Seg, p: V2) -> i64 {
-    let d2 = point_seg_dist_sq(p, s);
-    // SEG::Distance retourne sqrt tronqué en ecoord ; pour la comparaison
-    // min_dist < 2 on compare en carré : d < 2  <=>  d² < 4 (d entier)
-    ((d2 as f64).sqrt()) as i64
+    if p == s.a || p == s.b {
+        return 0;
+    }
+    let abx = (s.b.x - s.a.x) as i128;
+    let aby = (s.b.y - s.a.y) as i128;
+    let apx = (p.x - s.a.x) as i128;
+    let apy = (p.y - s.a.y) as i128;
+    let dist_sq: i128 = if aby == 0 {
+        let dx = if p.x <= s.a.x.min(s.b.x) {
+            if s.a.x <= s.b.x { apx } else { (p.x - s.b.x) as i128 }
+        } else if p.x >= s.a.x.max(s.b.x) {
+            if s.a.x >= s.b.x { apx } else { (p.x - s.b.x) as i128 }
+        } else { 0 };
+        dx * dx + apy * apy
+    } else if abx == 0 {
+        let dy = if p.y <= s.a.y.min(s.b.y) {
+            if s.a.y <= s.b.y { apy } else { (p.y - s.b.y) as i128 }
+        } else if p.y >= s.a.y.max(s.b.y) {
+            if s.a.y >= s.b.y { apy } else { (p.y - s.b.y) as i128 }
+        } else { 0 };
+        apx * apx + dy * dy
+    } else {
+        let e = apx * abx + apy * aby;
+        if e <= 0 {
+            apx * apx + apy * apy
+        } else {
+            let f = abx * abx + aby * aby;
+            if e >= f {
+                let bpx = (p.x - s.b.x) as i128;
+                let bpy = (p.y - s.b.y) as i128;
+                bpx * bpx + bpy * bpy
+            } else {
+                let cross = abx * apy - aby * apx;
+                if cross == 0 {
+                    0
+                } else {
+                    let g = (cross as f64) * (cross as f64) / (f as f64);
+                    if !(g >= 0.0) || g > i64::MAX as f64 {
+                        0
+                    } else {
+                        g.round() as i128 // llround : half away from zero
+                    }
+                }
+            }
+        }
+    };
+    isqrt128(dist_sq) as i64
 }
 
 /// SHAPE_LINE_CHAIN::PathLength(aP, aIndex) — traduction 1:1 (longueur le long
@@ -822,16 +866,17 @@ pub fn intersect_strict(chain: &LineChain, other: &LineChain, exclude_colinear: 
                 is_corner_their: false,
             };
             if !exclude_colinear && seg_collinear(a, b) {
-                if seg_contains(a, b.a) {
+                // SEG::Contains(p) oracle = SquaredDistance(p) <= 3 (seuil par défaut, seg.h:384)
+                if seg_squared_distance(a, b.a) <= 3 {
                     out.push(IntersectionX { p: b.a, index_our: s1 as i64, index_their: s2 as i64, is_corner_our: false, is_corner_their: true });
                 }
-                if seg_contains(a, b.b) {
+                if seg_squared_distance(a, b.b) <= 3 {
                     out.push(IntersectionX { p: b.b, index_our: s1 as i64, index_their: s2 as i64 + 1, is_corner_our: false, is_corner_their: true });
                 }
-                if seg_contains(b, a.a) {
+                if seg_squared_distance(b, a.a) <= 3 {
                     out.push(IntersectionX { p: a.a, index_our: s1 as i64, index_their: s2 as i64, is_corner_our: true, is_corner_their: false });
                 }
-                if seg_contains(b, a.b) {
+                if seg_squared_distance(b, a.b) <= 3 {
                     out.push(IntersectionX { p: a.b, index_our: s1 as i64 + 1, index_their: s2 as i64, is_corner_our: true, is_corner_their: false });
                 }
             } else if let Some(p) = seg_intersect_strict(a, b) {
