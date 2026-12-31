@@ -1379,6 +1379,66 @@ fn selftest_print() {
         match &out_b { Some(o) => { print!("wa_clk6c_cw=1 "); pline("wa_clk6c_cw_out", o); },
                         None => println!("wa_clk6c_cw=0 wa_clk6c_cw_out=") }
     }
+    // --- wa_scl : walk SCL #820 (path 3 pts, hull ci=4270) ---
+    {
+        use super::walkaround::walkaround;
+        let path = LineChain::from_pts(vec![
+            V2::new(67969200, 9874000),
+            V2::new(67969200, 13511600),
+            V2::new(73710800, 19253200)
+        ]);
+        let hull = LineChain::closed(vec![
+            V2::new(68489855, 10547460),
+            V2::new(68995740, 11053345),
+            V2::new(68995740, 11768775),
+            V2::new(68489855, 12274660),
+            V2::new(66448545, 12274660),
+            V2::new(65942660, 11768775),
+            V2::new(65942660, 11053345),
+            V2::new(66448545, 10547460)
+        ]);
+        pline("wa_scl_hull", &hull);
+        let out_a = walkaround(&path, &hull, false);
+        match &out_a { Some(o) => { print!("wa_scl_ccw=1 "); pline("wa_scl_ccw_out", o); },
+                         None => println!("wa_scl_ccw=0 wa_scl_ccw_out=") }
+        let out_b = walkaround(&path, &hull, true);
+        match &out_b { Some(o) => { print!("wa_scl_cw=1 "); pline("wa_scl_cw_out", o); },
+                        None => println!("wa_scl_cw=0 wa_scl_cw_out=") }
+    }
+    // --- wa_scl2 : walk SCL #828 (hull ci=4275, ccw) ---
+    {
+        use super::walkaround::walkaround;
+        let path = LineChain::from_pts(vec![
+            V2::new(67969200, 9874000),
+            V2::new(67969200, 10547460),
+            V2::new(66448545, 10547460),
+            V2::new(65942660, 11053345),
+            V2::new(65942660, 13094655),
+            V2::new(66448545, 13600540),
+            V2::new(67163975, 13600540),
+            V2::new(67469201, 13295314),
+            V2::new(67774426, 13600540),
+            V2::new(68058140, 13600540),
+            V2::new(73710800, 19253200)
+        ]);
+        let hull = LineChain::closed(vec![
+            V2::new(65942660, 11768774),
+            V2::new(65942660, 11053346),
+            V2::new(66448546, 10547460),
+            V2::new(67163974, 10547460),
+            V2::new(68995740, 12379226),
+            V2::new(68995740, 13094654),
+            V2::new(68489854, 13600540),
+            V2::new(67774426, 13600540)
+        ]);
+        pline("wa_scl2_hull", &hull);
+        let out_a = walkaround(&path, &hull, false);
+        match &out_a { Some(o) => { print!("wa_scl2_ccw=1 "); pline("wa_scl2_ccw_out", o); },
+                         None => println!("wa_scl2_ccw=0 wa_scl2_ccw_out=") }
+        let out_b = walkaround(&path, &hull, true);
+        match &out_b { Some(o) => { print!("wa_scl2_cw=1 "); pline("wa_scl2_cw_out", o); },
+                        None => println!("wa_scl2_cw=0 wa_scl2_cw_out=") }
+    }
     // --- NODE::AssembleLine (deux segments chaînés) ---
     {
         use super::node::Node;

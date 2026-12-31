@@ -638,6 +638,38 @@ int main() {
         ok6c = l6c.Walkaround(hull6c, out6c, true);
         printf("wa_clk6c_cw=%d ", ok6c ? 1 : 0); pline("wa_clk6c_cw_out", out6c);
     }
+    // --- wa_scl : walk SCL #820 ---
+    {
+        LINE ls;
+        ls.SetWidth(200000);
+        ls.SetLayer(0);
+        ls.SetNet((NET_HANDLE)(intptr_t)1);
+        ls.SetShape(SHAPE_LINE_CHAIN({VECTOR2I(67969200, 9874000), VECTOR2I(67969200, 13511600), VECTOR2I(73710800, 19253200)}));
+        SHAPE_LINE_CHAIN hulls({VECTOR2I(68489855, 10547460), VECTOR2I(68995740, 11053345), VECTOR2I(68995740, 11768775), VECTOR2I(68489855, 12274660), VECTOR2I(66448545, 12274660), VECTOR2I(65942660, 11768775), VECTOR2I(65942660, 11053345), VECTOR2I(66448545, 10547460)});
+        hulls.SetClosed(true);
+        pline("wa_scl_hull", hulls);
+        SHAPE_LINE_CHAIN outs;
+        bool oks = ls.Walkaround(hulls, outs, false);
+        printf("wa_scl_ccw=%d ", oks ? 1 : 0); pline("wa_scl_ccw_out", outs);
+        oks = ls.Walkaround(hulls, outs, true);
+        printf("wa_scl_cw=%d ", oks ? 1 : 0); pline("wa_scl_cw_out", outs);
+    }
+    // --- wa_scl2 : walk SCL #828 ---
+    {
+        LINE ls2;
+        ls2.SetWidth(200000);
+        ls2.SetLayer(0);
+        ls2.SetNet((NET_HANDLE)(intptr_t)1);
+        ls2.SetShape(SHAPE_LINE_CHAIN({VECTOR2I(67969200, 9874000), VECTOR2I(67969200, 10547460), VECTOR2I(66448545, 10547460), VECTOR2I(65942660, 11053345), VECTOR2I(65942660, 13094655), VECTOR2I(66448545, 13600540), VECTOR2I(67163975, 13600540), VECTOR2I(67469201, 13295314), VECTOR2I(67774426, 13600540), VECTOR2I(68058140, 13600540), VECTOR2I(73710800, 19253200)}));
+        SHAPE_LINE_CHAIN hulls2({VECTOR2I(65942660, 11768774), VECTOR2I(65942660, 11053346), VECTOR2I(66448546, 10547460), VECTOR2I(67163974, 10547460), VECTOR2I(68995740, 12379226), VECTOR2I(68995740, 13094654), VECTOR2I(68489854, 13600540), VECTOR2I(67774426, 13600540)});
+        hulls2.SetClosed(true);
+        pline("wa_scl2_hull", hulls2);
+        SHAPE_LINE_CHAIN outs2;
+        bool oks2 = ls2.Walkaround(hulls2, outs2, false);
+        printf("wa_scl2_ccw=%d ", oks2 ? 1 : 0); pline("wa_scl2_ccw_out", outs2);
+        oks2 = ls2.Walkaround(hulls2, outs2, true);
+        printf("wa_scl2_cw=%d ", oks2 ? 1 : 0); pline("wa_scl2_cw_out", outs2);
+    }
     // --- primitives shove : NearestPoint / Distance / PointInsideTracker / TestSegmentHit / CompareGeometry ---
     {
         SEG s(VECTOR2I(0, 0), VECTOR2I(10000000, 0), 200000);
