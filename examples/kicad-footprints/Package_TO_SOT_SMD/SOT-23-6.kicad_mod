@@ -1,0 +1,12 @@
+(footprint "SOT-23-6"
+  (version 20221018)
+  (layer "F.Cu")
+  (attr smd)
+  (fp_line (start -1.45 -1.2) (end 1.45 -1.2) (layer "F.CrtYd") (width 0.05))
+  (fp_line (start 1.45 -1.2) (end 1.45 1.35) (layer "F.CrtYd") (width 0.05))
+  (fp_line (start 1.45 1.35) (end -1.45 1.35) (layer "F.CrtYd") (width 0.05))
+  (fp_line (start -1.45 1.35) (end -1.45 -1.2) (layer "F.CrtYd") (width 0.05))
+  (pad "1" smd rect (at -0.95 0.95) (size 0.6 0.9) (layers "F.Cu" "F.Paste" "F.Mask"))
+  (pad "2" smd rect (at -0.95 0.0) (size 0.6 0.9) (layers "F.Cu" "F.Paste" "F.Mask"))
+  (pad "3" smd rect (at -0.95 -0.95) (size 0.6 0.9) (layers "F.Cu" "F.Paste" "F.Mask"))
+)
