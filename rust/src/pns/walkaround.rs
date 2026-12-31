@@ -191,6 +191,9 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
         }
     }
 
+    if std::env::var("PNS_DEBUG").is_ok() {
+        eprintln!("DBG wa-ips={:?}", ips.iter().map(|p| (p.p.x, p.p.y, p.index_our, p.index_their, p.is_corner_our, p.is_corner_their)).collect::<Vec<_>>());
+    }
     let mut pnew = line.clone();
     let mut hnew = obstacle.clone();
 

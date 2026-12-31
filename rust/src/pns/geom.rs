@@ -376,7 +376,8 @@ pub fn find_strict(chain: &LineChain, p: V2, threshold: i64) -> i64 {
             if chain.pts[i] == p {
                 return i as i64;
             }
-        } else if chain.pts[i].squared_distance(p) <= (threshold as i128) * (threshold as i128) {
+        } else if euclidean_norm(chain.pts[i].x - p.x, chain.pts[i].y - p.y) <= threshold {
+            // SHAPE_LINE_CHAIN::Find(aP, aThreshold>0) : EuclideanNorm() (arrondi) <= seuil
             return i as i64;
         }
     }
