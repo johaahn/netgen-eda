@@ -176,10 +176,15 @@ pub fn items_collide(a: &WorldObstacle, b: &WorldObstacle, clearance: i64) -> bo
     // comme SHAPE_SEGMENT::Collide / ITEM::collideSimple)
     let (dist_sq, wa, wb) = match (a.ob, b.ob) {
         (Obstacle::Seg(sa), Obstacle::Seg(sb)) => {
-            let d = point_seg_dist_sq(sa.a, sb)
-                .min(point_seg_dist_sq(sa.b, sb))
-                .min(point_seg_dist_sq(sb.a, sa))
-                .min(point_seg_dist_sq(sb.b, sa));
+            // distance segment-segment réelle : 0 si les segments se croisent
+            let d = if crate::pns::geom::seg_seg_intersect_exact(sa, sb).is_some() {
+                0
+            } else {
+                point_seg_dist_sq(sa.a, sb)
+                    .min(point_seg_dist_sq(sa.b, sb))
+                    .min(point_seg_dist_sq(sb.a, sa))
+                    .min(point_seg_dist_sq(sb.b, sa))
+            };
             (d, sa.width, sb.width)
         }
         (Obstacle::Seg(s), Obstacle::Rect { c, hx, hy }) => (seg_rect_dist_sq(s, c, hx, hy), s.width, 0),
