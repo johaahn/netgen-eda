@@ -343,6 +343,7 @@ impl Node {
                 Obstacle::Seg(s) => {
                     super::geom::point_seg_dist_sq(p, *s) <= (s.width / 2) as i128 * (s.width / 2) as i128
                 }
+                Obstacle::Poly { .. } => false,
                 Obstacle::Circle { c, r } => {
                     let dx = (p.x - c.x) as i128;
                     let dy = (p.y - c.y) as i128;
@@ -407,6 +408,11 @@ impl Node {
                     let rr = r + clr + head.width / 2;
                     (c.x - rr, c.y - rr, c.x + rr, c.y + rr)
                 }
+                Obstacle::Poly { pts, .. } => {
+                    let (x0, y0, x1, y1) = super::geom::poly_bbox(&pts[..]);
+                    let r = clr + head.width / 2;
+                    (x0 - r, y0 - r, x1 + r, y1 + r)
+                }
             }
         };
         let in_bbox = |bb: (i64, i64, i64, i64)| -> bool {
@@ -431,7 +437,8 @@ impl Node {
                     eprintln!("DBG qc-hit ob-net={} head_net={} ob={:?}", wo.net, head_net, match ob {
                         Obstacle::Seg(sg)=>(sg.a.x,sg.a.y,sg.b.x,sg.b.y),
                         Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy),
-                        Obstacle::Circle{c,r}=>(c.x,c.y,r,r) });
+                        Obstacle::Circle{c,r}=>(c.x,c.y,r,r),
+                        Obstacle::Poly{pts,c}=>(c.x,c.y,pts[0].x,pts[0].y) });
                 }
                 out.push(ObstacleHit {
                     item_index: usize::MAX,
@@ -565,6 +572,7 @@ impl Node {
             } else {
                 match ob {
                     Obstacle::Seg(s) => super::hull::segment_hull(s, clr, 0),
+                    Obstacle::Poly { .. } => LineChain::new(),
                     Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
                         V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr, 0),
                     Obstacle::Circle { c, r } => {
@@ -644,6 +652,7 @@ impl Node {
                 let ob = match ob { Some(o) => o, None => continue };
                 let hull = match ob {
                     Obstacle::Seg(sg) => super::hull::segment_hull(sg, clr, 0),
+                    Obstacle::Poly { .. } => LineChain::new(),
                     Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr, 0),
                     Obstacle::Circle { c, r } => {
                     let cl2 = clr;
@@ -669,7 +678,8 @@ impl Node {
                 eprintln!("DBG cand net={} kind={} l0={} l1={} d={} ob={:?}", self.obstacles[*j].net, self.obstacles[*j].kind, self.obstacles[*j].l0, self.obstacles[*j].l1, d, match ob {
                     Obstacle::Seg(sg)=>(sg.a.x,sg.a.y,sg.b.x,sg.b.y),
                     Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy),
-                    Obstacle::Circle{c,r}=>(c.x,c.y,r,r) });
+                    Obstacle::Circle{c,r}=>(c.x,c.y,r,r),
+                    Obstacle::Poly{pts,c}=>(c.x,c.y,pts[0].x,pts[0].y) });
             }
         }
         // si aucune intersection trouvée, retourne le premier obstacle (comme le vendor)
@@ -705,6 +715,16 @@ impl Node {
                     }
                     (Obstacle::Circle { .. }, _) | (_, Obstacle::Circle { .. }) => {
                         false
+                    }
+                    (Obstacle::Poly { .. }, _) | (_, Obstacle::Poly { .. }) => {
+                        // distance au centre (approximation probe)
+                        let cc = |o: &Obstacle| -> V2 {
+                            match o {
+                                Obstacle::Seg(s) => V2::new((s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2),
+                                Obstacle::Rect { c, .. } | Obstacle::Circle { c, .. } | Obstacle::Poly { c, .. } => *c,
+                            }
+                        };
+                        cc(&cur).squared_distance(cc(ob)) < (margin as i128) * (margin as i128)
                     }
                 }
             };

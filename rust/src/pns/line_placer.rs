@@ -219,6 +219,7 @@ impl<'a> LinePlacer<'a> {
                         let ob = wo.ob;
                         return Some(match ob {
                             super::geom::Obstacle::Seg(s) => hull::segment_hull(s, self.clearance, self.width),
+                            super::geom::Obstacle::Poly { .. } => LineChain::new(),
                             super::geom::Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
                                 V2::new(c.x - hx, c.y - hy),
                                 V2::new(2 * hx, 2 * hy),
@@ -274,6 +275,7 @@ impl<'a> LinePlacer<'a> {
                 } else {
                 match wo.ob {
                     super::geom::Obstacle::Seg(sg) => super::hull::segment_hull(sg, clr_hull, 0),
+                    super::geom::Obstacle::Poly { .. } => LineChain::new(),
                     super::geom::Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
                         V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr_hull, 0),
                     super::geom::Obstacle::Circle { c, r } => super::hull::octagonal_hull(
@@ -608,6 +610,7 @@ pub fn clip_and_check_collisions(
         } else {
             match wo.ob {
                 super::geom::Obstacle::Seg(sg) => super::hull::segment_hull(sg, clr_hull, 0),
+                    super::geom::Obstacle::Poly { .. } => LineChain::new(),
                 super::geom::Obstacle::Rect { c, hx, hy } => super::hull::octagonal_hull(
                     V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), clr_hull, 0),
                 super::geom::Obstacle::Circle { c, r } => {
@@ -643,7 +646,7 @@ pub fn clip_and_check_collisions(
                     eprintln!("DBG clip-block seg=({},{})->({},{}) ob-net={} ob={:?}", ps.a.x, ps.a.y, ps.b.x, ps.b.y, wo.net, match wo.ob {
                         super::geom::Obstacle::Seg(sg)=>(sg.a.x,sg.a.y,sg.b.x,sg.b.y),
                         super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy),
-                        super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,r,r) });
+                        super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,r,r), super::geom::Obstacle::Poly{pts,c}=>(c.x,c.y,pts[0].x,pts[0].y) });
                     break;
                 }
             }

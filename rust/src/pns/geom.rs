@@ -174,6 +174,132 @@ pub enum Obstacle {
     Seg(Seg),
     Rect { c: V2, hx: i64, hy: i64 }, // centre + demi-tailles
     Circle { c: V2, r: i64 },        // ancre pad (oracle : SHAPE_CIRCLE r=500000 nm)
+    Poly { pts: [V2; 4], c: V2 },    // pad OBB tourné (oracle : SHAPE_POLY_SET) : 4 coins + centre (Anchor)
+}
+
+pub fn poly_bbox(pts: &[V2]) -> (i64, i64, i64, i64) {
+    let mut x0 = i64::MAX; let mut y0 = i64::MAX; let mut x1 = i64::MIN; let mut y1 = i64::MIN;
+    for p in pts {
+        x0 = x0.min(p.x); y0 = y0.min(p.y); x1 = x1.max(p.x); y1 = y1.max(p.y);
+    }
+    (x0, y0, x1, y1)
+}
+
+/// distance au carré segment -> polygone (convexe) : 0 si intersection ou contenu,
+/// sinon min des distances segment-bord.
+pub fn seg_poly_dist_sq(s: Seg, poly: &[V2]) -> i128 {
+    let n = poly.len();
+    let inside = |p: V2| -> bool {
+        // ray-cast
+        let mut inside = false;
+        let mut j = n - 1;
+        for i in 0..n {
+            let (xi, yi) = (poly[i].x, poly[i].y);
+            let (xj, yj) = (poly[j].x, poly[j].y);
+            if (yi > p.y) != (yj > p.y) && p.x < (xj - xi) * (p.y - yi) / (yj - yi) + xi {
+                inside = !inside;
+            }
+            j = i;
+        }
+        inside
+    };
+    if inside(s.a) || inside(s.b) {
+        return 0;
+    }
+    let mut best = i128::MAX;
+    let mut j = n - 1;
+    for i in 0..n {
+        let e = Seg { a: poly[j], b: poly[i], width: 0 };
+        if seg_seg_intersect_exact(s, e).is_some() {
+            return 0;
+        }
+        let d = point_seg_dist_sq(s.a, e)
+            .min(point_seg_dist_sq(s.b, e))
+            .min(point_seg_dist_sq(e.a, s))
+            .min(point_seg_dist_sq(e.b, s));
+        best = best.min(d);
+        j = i;
+    }
+    best
+}
+
+/// distance au carré point -> polygone convexe.
+pub fn point_poly_dist_sq(p: V2, poly: &[V2]) -> i128 {
+    seg_poly_dist_sq(Seg { a: p, b: p, width: 0 }, poly)
+}
+
+/// distance au carré cercle -> polygone convexe.
+pub fn circle_poly_dist_sq(c: V2, r: i64, poly: &[V2]) -> i128 {
+    let d = seg_poly_dist_sq(Seg { a: c, b: c, width: 0 }, poly);
+    let dd = isqrt128(d) - r as i128;
+    if dd <= 0 { 0 } else { dd * dd }
+}
+
+/// distance au carré point -> rect (AABB).
+pub fn point_rect_dist_sq(p: V2, c: V2, hx: i64, hy: i64) -> i128 {
+    let x0 = c.x - hx; let x1 = c.x + hx; let y0 = c.y - hy; let y1 = c.y + hy;
+    let dx = (x0 - p.x).max(0).max(p.x - x1) as i128;
+    let dy = (y0 - p.y).max(0).max(p.y - y1) as i128;
+    dx * dx + dy * dy
+}
+
+/// distance au carré rect (AABB) -> polygone convexe (distance exacte : 0 si intersection,
+/// sinon min des distances sommet->forme dans les deux sens).
+pub fn rect_poly_dist_sq(c: V2, hx: i64, hy: i64, poly: &[V2]) -> i128 {
+    // distance AABB-polygone : 0 si le centre du rect est dans le poly ou un coin du poly
+    // dans le rect ou une arête croise ; sinon min distance point-poly des 4 coins + centre-poly
+    let x0 = c.x - hx; let x1 = c.x + hx; let y0 = c.y - hy; let y1 = c.y + hy;
+    let corners = [V2::new(x0, y0), V2::new(x1, y0), V2::new(x1, y1), V2::new(x0, y1)];
+    let in_poly = |p: V2| -> bool {
+        let n = poly.len();
+        let mut ins = false;
+        let mut j = n - 1;
+        for i in 0..n {
+            let (xi, yi) = (poly[i].x, poly[i].y);
+            let (xj, yj) = (poly[j].x, poly[j].y);
+            if (yi > p.y) != (yj > p.y) && p.x < (xj - xi) * (p.y - yi) / (yj - yi) + xi {
+                ins = !ins;
+            }
+            j = i;
+        }
+        ins
+    };
+    // coin du poly dans le rect ?
+    for p in poly {
+        if p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 {
+            return 0;
+        }
+    }
+    if in_poly(c) {
+        return 0;
+    }
+    // arêtes du poly croisent le rect ?
+    let n = poly.len();
+    let mut j = n - 1;
+    for i in 0..n {
+        let e = Seg { a: poly[j], b: poly[i], width: 0 };
+        let rseg = [
+            Seg { a: V2::new(x0, y0), b: V2::new(x1, y0), width: 0 },
+            Seg { a: V2::new(x1, y0), b: V2::new(x1, y1), width: 0 },
+            Seg { a: V2::new(x1, y1), b: V2::new(x0, y1), width: 0 },
+            Seg { a: V2::new(x0, y1), b: V2::new(x0, y0), width: 0 },
+        ];
+        for rs in &rseg {
+            if seg_seg_intersect_exact(e, *rs).is_some() {
+                return 0;
+            }
+        }
+        j = i;
+    }
+    // sinon min des distances sommet->forme dans les deux sens
+    let mut best = point_poly_dist_sq(c, poly);
+    for cn in &corners {
+        best = best.min(point_poly_dist_sq(*cn, poly));
+    }
+    for p in poly {
+        best = best.min(point_rect_dist_sq(*p, c, hx, hy));
+    }
+    best
 }
 
 pub fn obstacle_bbox(o: &Obstacle, pad: i64) -> (i64, i64, i64, i64) {
@@ -186,6 +312,10 @@ pub fn obstacle_bbox(o: &Obstacle, pad: i64) -> (i64, i64, i64, i64) {
         ),
         Obstacle::Rect { c, hx, hy } => (c.x - hx - pad, c.y - hy - pad, c.x + hx + pad, c.y + hy + pad),
         Obstacle::Circle { c, r } => (c.x - r - pad, c.y - r - pad, c.x + r + pad, c.y + r + pad),
+        Obstacle::Poly { pts, .. } => {
+            let (x0, y0, x1, y1) = poly_bbox(&pts[..]);
+            (x0 - pad, y0 - pad, x1 + pad, y1 + pad)
+        }
     }
 }
 
@@ -288,6 +418,13 @@ pub fn obstacle_collide(ps: Seg, ob: Obstacle, clearance: i64) -> bool {
                 return false;
             }
             point_seg_dist_sq(c, ps) < (need as i128) * (need as i128)
+        }
+        Obstacle::Poly { pts, .. } => {
+            let need = clearance + ps.width / 2 - 1;
+            if need < 0 {
+                return false;
+            }
+            seg_poly_dist_sq(ps, &pts[..]) < (need as i128) * (need as i128)
         }
     }
 }
@@ -1240,3 +1377,41 @@ mod inside_dbg {
     }
 }
 
+
+/// distance au carré polygone convexe -> polygone convexe : 0 si intersection,
+/// sinon min des distances sommet->autre dans les deux sens.
+pub fn poly_poly_dist_sq(a: &[V2], b: &[V2]) -> i128 {
+    let in_poly = |p: V2, poly: &[V2]| -> bool {
+        let n = poly.len();
+        let mut ins = false;
+        let mut j = n - 1;
+        for i in 0..n {
+            let (xi, yi) = (poly[i].x, poly[i].y);
+            let (xj, yj) = (poly[j].x, poly[j].y);
+            if (yi > p.y) != (yj > p.y) && p.x < (xj - xi) * (p.y - yi) / (yj - yi) + xi {
+                ins = !ins;
+            }
+            j = i;
+        }
+        ins
+    };
+    for p in a { if in_poly(*p, b) { return 0; } }
+    for p in b { if in_poly(*p, a) { return 0; } }
+    let n = a.len();
+    let mut j = n - 1;
+    for i in 0..n {
+        let e = Seg { a: a[j], b: a[i], width: 0 };
+        let m = b.len();
+        let mut k = m - 1;
+        for l in 0..m {
+            let e2 = Seg { a: b[k], b: b[l], width: 0 };
+            if seg_seg_intersect_exact(e, e2).is_some() { return 0; }
+            k = l;
+        }
+        j = i;
+    }
+    let mut best = i128::MAX;
+    for p in a { best = best.min(point_poly_dist_sq(*p, b)); }
+    for p in b { best = best.min(point_poly_dist_sq(*p, a)); }
+    best
+}

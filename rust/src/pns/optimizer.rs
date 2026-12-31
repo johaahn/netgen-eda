@@ -569,6 +569,10 @@ fn compute_breakouts(width: i64, ob: &Obstacle, permit_diagonal: bool) -> Vec<Li
     match ob {
         Obstacle::Circle { c, r } => circle_breakouts(width, *c, *r, permit_diagonal),
         Obstacle::Rect { c, hx, hy } => rect_breakouts(width, *c, 2 * hx, 2 * hy, permit_diagonal),
+        Obstacle::Poly { pts, c } => {
+            let (x0, y0, x1, y1) = super::geom::poly_bbox(&pts[..]);
+            rect_breakouts(width, *c, x1 - x0, y1 - y0, permit_diagonal)
+        }
         Obstacle::Seg(s) => {
             // ApproximateSegmentAsRect
             let mx = (s.a.x + s.b.x) / 2;
@@ -602,6 +606,7 @@ fn smart_pads_single(
 
     for p in 1..=p_end {
         match pad {
+            Obstacle::Poly { .. } => {}
             Obstacle::Rect { c, hx, hy } => {
                 let seg = Seg { a: line.pts[0], b: line.pts[p as usize], width: 0 };
                 // SHAPE_RECT::Collide(seg, width/2) == false -> skip

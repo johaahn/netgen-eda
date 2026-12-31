@@ -511,6 +511,7 @@ impl<'a> Walkaround<'a> {
     fn hull_of(&self, ob: Obstacle) -> LineChain {
         match ob {
             Obstacle::Seg(s) => hull::segment_hull(s, self.clearance, self.width),
+            Obstacle::Poly { .. } => LineChain::new(),
             Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
                 V2::new(c.x - hx, c.y - hy),
                 V2::new(2 * hx, 2 * hy),
@@ -536,7 +537,7 @@ impl<'a> Walkaround<'a> {
         if std::env::var("PNS_DEBUG").is_ok() {
             if let Some((idx, d)) = &near {
                 let ob = self.world.obstacles[*idx].ob;
-                eprintln!("DBG step pol={} line={:?} obs={:?} d={} net={} head_net={} n_obs={}", pol, line.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>(), match ob { super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y), super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy), super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,r,r) }, d, self.world.obstacles[*idx].net, self.net, self.world.obstacles.len());
+                eprintln!("DBG step pol={} line={:?} obs={:?} d={} net={} head_net={} n_obs={}", pol, line.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>(), match ob { super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y), super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy), super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,r,r), super::geom::Obstacle::Poly{pts,c}=>(c.x,c.y,pts[0].x,pts[0].y) }, d, self.world.obstacles[*idx].net, self.net, self.world.obstacles.len());
             }
         }
         let Some((near_idx, _d)) = near else {
@@ -572,6 +573,7 @@ impl<'a> Walkaround<'a> {
                     super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y),
                     super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy),
                     super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,r,r),
+                    super::geom::Obstacle::Poly{pts,c}=>(c.x,c.y,pts[0].x,pts[0].y),
                 }).collect::<Vec<_>>());
         }
         let mut path = line.clone();
@@ -600,7 +602,7 @@ impl<'a> Walkaround<'a> {
                 let wob = &self.world.obstacles[ci];
                 eprintln!("DBG hull ci={} net={} kind={} empty={} ob={:?} hull_n={} hull={:?}",
                     ci, wob.net, wob.kind, wob.hull_empty,
-                    match wob.ob { super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y,s.width), super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy,0), super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,r,r,0) },
+                    match wob.ob { super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y,s.width), super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy,0), super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,r,r,0), super::geom::Obstacle::Poly{pts,c}=>(c.x,c.y,pts[0].x,pts[0].y,0) },
                     h.pts.len(),
                     h.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
             }

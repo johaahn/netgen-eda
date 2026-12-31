@@ -414,6 +414,7 @@ impl<'a> Shove<'a> {
                 // distance = path_length jusqu'à la première intersection hull/ligne
                 let h = match wo.ob {
                     Obstacle::Seg(sg) => hull::segment_hull(sg, self.clearance, current.width),
+                    Obstacle::Poly { .. } => LineChain::new(),
                     Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
                         V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy),
                         self.clearance + (current.width + 1) / 2, 0),
@@ -477,6 +478,7 @@ impl<'a> Shove<'a> {
                 // onCollidingSolid : walkaround autour du hull de l'obstacle
                 let h = match ob {
                     Obstacle::Seg(sg) => hull::segment_hull(sg, self.clearance, current.width),
+                    Obstacle::Poly { .. } => LineChain::new(),
                     Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
                         V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy),
                         self.clearance + (current.width + 1) / 2, 0),
