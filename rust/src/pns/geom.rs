@@ -291,10 +291,9 @@ pub fn obstacle_collide(ps: Seg, ob: Obstacle, clearance: i64) -> bool {
 // Find/Split/PointInside/PointOnEdge/Simplify2/Intersect/SelfIntersecting.
 // ===========================================================================
 
-/// rescale (math/util.h) : aNumerator*aValue/aDenominator, division entière
-/// tronquée vers zéro (comme C++ sur i128).
+/// rescale<int64_t> (math/util.cpp:96, spécialisation explicite préférée au template) :
+/// (num*val ± den/2)/den en __int128 — arrondi au plus proche, half away from zero.
 pub fn rescale(num: i64, val: i64, den: i64) -> i64 {
-    // kimath util.cpp rescale(int64): (num*val + den/2)/den, signe géré (arrondi half-away-from-zero)
     let n = (num as i128) * (val as i128);
     let d = den as i128;
     if (n < 0) ^ (d < 0) {
@@ -539,7 +538,7 @@ fn seg_collinear_le1(p2: V2, p0: V2, p1: V2) -> bool {
     d1 <= 1 && d2 <= 1
 }
 
-/// rescale (util.cpp:96) en i128 : division arrondie au plus proche (half away from zero).
+/// rescale<int64_t> (math/util.cpp:96) en i128 : arrondi au plus proche, half away from zero.
 pub fn rescale128(num: i128, val: i128, den: i128) -> i128 {
     let numerator = num * val;
     if (numerator < 0) ^ (den < 0) {
@@ -848,24 +847,23 @@ pub fn point_on_seg(p: V2, s: Seg) -> bool {
     dot <= len_sq
 }
 
-/// point d'intersection de deux segments (entiers, arrondi) — pour hull_intersection
+/// SEG::intersects(aSeg, false, false, &pt) — point d'intersection exact (seg.cpp) :
+/// determinant = dir2.Cross(dir1); param1_num = dir1.Cross(offset);
+/// pt = aSeg.A + rescale(param1_num, dir2, determinant) avec rescale<int64_t> arrondi
+/// half away from zero (spécialisation util.cpp:96).
 pub fn seg_intersect_point(a: Seg, b: Seg) -> Option<V2> {
-    let d1x = (a.b.x - a.a.x) as i128;
-    let d1y = (a.b.y - a.a.y) as i128;
-    let d2x = (b.b.x - b.a.x) as i128;
-    let d2y = (b.b.y - b.a.y) as i128;
-    let denom = d1x * d2y - d1y * d2x;
-    if denom == 0 { return None; }
-    let t_num = (b.a.x - a.a.x) as i128 * d2y - (b.a.y - a.a.y) as i128 * d2x;
-    // division entière avec arrondi au plus proche
-    let div_r = |num: i128, den: i128| -> i128 {
-        let q = num / den;
-        let r = num % den;
-        if 2 * r.abs() >= den.abs() { if (r >= 0) == (den >= 0) { q + 1 } else { q - 1 } } else { q }
-    };
-    let x = div_r(a.a.x as i128 * denom + d1x * t_num, denom);
-    let y = div_r(a.a.y as i128 * denom + d1y * t_num, denom);
-    Some(V2::new(x as i64, y as i64))
+    let e_x = (a.b.x - a.a.x) as i128;
+    let e_y = (a.b.y - a.a.y) as i128;
+    let f_x = (b.b.x - b.a.x) as i128;
+    let f_y = (b.b.y - b.a.y) as i128;
+    let ac_x = (b.a.x - a.a.x) as i128;
+    let ac_y = (b.a.y - a.a.y) as i128;
+    let determinant = f_x * e_y - f_y * e_x;
+    if determinant == 0 { return None; }
+    let param1_num = e_x * ac_y - e_y * ac_x;
+    let sx = rescale128(param1_num, f_x, determinant);
+    let sy = rescale128(param1_num, f_y, determinant);
+    Some(V2::new((b.a.x as i128 + sx) as i64, (b.a.y as i128 + sy) as i64))
 }
 
 /// Hull d'un segment : rectangle autour du segment, élargi de clearance + épaisseur du marcheur.
@@ -1159,23 +1157,10 @@ pub fn polygon_area(chain: &LineChain) -> f64 {
     -area * 0.5
 }
 
-/// SEG::IntersectLines = Intersect(aSeg, false, true) : intersection de droites (non bornée),
-/// avec rescale arrondi comme kimath.
+/// SEG::IntersectLines = Intersect(aSeg, false, true) : intersection de droites (non bornée).
+/// Même formule de point que SEG::intersects (seg.cpp) : aSeg.A + rescale(param1_num, dir2, det).
 pub fn seg_intersect_lines(a: Seg, b: Seg) -> Option<V2> {
-    let r = a.b - a.a;
-    let s = b.b - b.a;
-    let den = r.cross(s);
-    if den == 0 {
-        return None;
-    }
-    let qp = b.a - a.a;
-    let t = qp.cross(s);
-    let u = qp.cross(r);
-    // intersection des droites : t/den, u/den sans test de plage
-    let _ = u;
-    let x = a.a.x as i128 + rescale128(t, r.x as i128, den);
-    let y = a.a.y as i128 + rescale128(t, r.y as i128, den);
-    Some(V2::new(x as i64, y as i64))
+    seg_intersect_point(a, b)
 }
 
 #[cfg(test)]
@@ -1192,3 +1177,4 @@ mod inside_dbg {
         assert!(point_inside_strict(&h, V2::new(46345400, 61288200)));
     }
 }
+
