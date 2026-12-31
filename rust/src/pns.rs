@@ -189,13 +189,17 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                             _ => 0.0,
                         };
                         let hull_empty = payload_rot != 0.0;
+                        // pad PTH (drill) : l'oracle fait SetLayers(0, nLayers-1) -> full-stack
+                        let pth = p.get("drill_mm").and_then(|v| v.as_f64()).unwrap_or(0.0) > 0.0;
+                        let (l0, l1) = if pth { (0, nl - 1) } else { (li, li) };
                         obstacles.push(node::WorldObstacle {
                             ob: geom::Obstacle::Rect { c: pa, hx: w / 2, hy: h / 2 },
                             kind: 1, // SOLID_T
                             net: nid,
-                            l0: li,
-                            l1: li,
+                            l0,
+                            l1,
                             hull_empty,
+                            hole_of: None,
                         });
                     }
                 }
@@ -228,6 +232,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                             l0: li,
                             l1: li,
                             hull_empty: false,
+                            hole_of: None,
                         });
                     } else {
                         let li = lidx(s["layer"].as_str().unwrap_or("top"));
@@ -244,6 +249,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                             l0: li,
                             l1: li,
                             hull_empty: false,
+                            hole_of: None,
                         });
                     }
                 }
@@ -269,6 +275,23 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                         l0: 0,
                         l1: nl - 1,
                         hull_empty: false,
+                        hole_of: None,
+                    });
+                    let via_idx = obstacles.len() - 1;
+                    // trou du via (VIA::SetHole -> HOLE indexé, kind=128, r = drill/2, full-stack)
+                    let drill = if v.is_array() {
+                        v.get(5).and_then(|q| q.as_i64()).unwrap_or(300_000)
+                    } else {
+                        mm_to_nm(v.get("drill_mm").and_then(|q| q.as_f64()).unwrap_or(0.3))
+                    };
+                    obstacles.push(node::WorldObstacle {
+                        ob: geom::Obstacle::Circle { c: p, r: drill / 2 },
+                        kind: 128, // HOLE_T
+                        net: nid,
+                        l0: 0,
+                        l1: nl - 1,
+                        hull_empty: false,
+                        hole_of: Some(via_idx),
                     });
                 }
             }
@@ -292,6 +315,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                 l0: li,
                 l1: li,
                 hull_empty: false,
+                hole_of: None,
             });
         }
     }
@@ -386,7 +410,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
         let mut path = {
             let mut node = node::Node::new(clearance);
             for wo in &obstacles {
-                node.add_world_obstacle_hull_empty(wo.ob, wo.kind, wo.net, wo.l0, wo.l1, wo.hull_empty);
+                node.add_world_obstacle_full(wo.clone());
             }
             for (ob, ol) in &net_pads {
                 node.add_pad(*ob, *ol, cur_net_id);

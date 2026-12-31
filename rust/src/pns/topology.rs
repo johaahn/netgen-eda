@@ -51,6 +51,10 @@ impl<'a> Topology<'a> {
                 if processed.contains(&j) && !leaves.contains(&j) {
                     continue;
                 }
+                // shouldWeConsiderHoleCollisions : un trou ne collide jamais avec son parent
+                if wo.hole_of == Some(top) || self.world.obstacles[top].hole_of == Some(j) {
+                    continue;
+                }
                 if !items_collide(&self.world.obstacles[top], wo, override_clearance) {
                     continue;
                 }
@@ -70,6 +74,20 @@ impl<'a> Topology<'a> {
                     }
                 })
             });
+            if std::env::var("PNS_DEBUG2").is_ok() {
+                let tops = self.world.obstacles[top].ob;
+                eprintln!(
+                    "AC top={top} {:?} found={:?}",
+                    tops,
+                    found
+                        .iter()
+                        .map(|&j| {
+                            let k = cluster_order_key(&self.world.obstacles[j]);
+                            (j, k.0, k.4, k.5, k.6, k.7)
+                        })
+                        .collect::<Vec<_>>()
+                );
+            }
             for j in found {
                 let wo = &self.world.obstacles[j];
                 let top_wo = &self.world.obstacles[top];
@@ -88,6 +106,14 @@ impl<'a> Topology<'a> {
                 let exempt_link = top_wo.net != 0 && top_wo.net == wo.net;
                 if !processed.contains(&j) {
                     processed.insert(j);
+                    if std::env::var("PNS_DEBUG2").is_ok() {
+                        let k = cluster_order_key(&self.world.obstacles[j]);
+                        eprintln!(
+                            "AC PUSH pos={} item={j} from_top={top} kind={} key={},{},{},{},{},{},{},{}",
+                            cluster.items.len(),
+                            k.0, k.0, k.1, k.2, k.3, k.4, k.5, k.6, k.7
+                        );
+                    }
                     cluster.items.push(j);
                     if exempt_link {
                         leaves.insert(j);
@@ -113,12 +139,13 @@ impl<'a> Topology<'a> {
 fn cluster_order_key(wo: &WorldObstacle) -> (i64, i64, i64, i64, i64, i64, i64, i64) {
     let (bx, by, bw, bh) = match wo.ob {
         Obstacle::Seg(s) => {
+            // BOX2I(A, B-A) normalise toujours (BOX2 ctor -> Normalize()) : tailles >= 0
             let hw = (s.width + 1) / 2;
             (
-                s.a.x - hw,
-                s.a.y - hw,
-                (s.b.x - s.a.x) + 2 * hw,
-                (s.b.y - s.a.y) + 2 * hw,
+                s.a.x.min(s.b.x) - hw,
+                s.a.y.min(s.b.y) - hw,
+                (s.b.x - s.a.x).abs() + 2 * hw,
+                (s.b.y - s.a.y).abs() + 2 * hw,
             )
         }
         Obstacle::Rect { c, hx, hy } => (c.x - hx, c.y - hy, 2 * hx, 2 * hy),
@@ -176,10 +203,15 @@ pub fn items_collide(a: &WorldObstacle, b: &WorldObstacle, clearance: i64) -> bo
     // comme SHAPE_SEGMENT::Collide / ITEM::collideSimple)
     let (dist_sq, wa, wb) = match (a.ob, b.ob) {
         (Obstacle::Seg(sa), Obstacle::Seg(sb)) => {
-            let d = point_seg_dist_sq(sa.a, sb)
-                .min(point_seg_dist_sq(sa.b, sb))
-                .min(point_seg_dist_sq(sb.a, sa))
-                .min(point_seg_dist_sq(sb.b, sa));
+            // distance segment-segment réelle : 0 si les segments se croisent
+            let d = if crate::pns::geom::seg_seg_intersect_exact(sa, sb).is_some() {
+                0
+            } else {
+                point_seg_dist_sq(sa.a, sb)
+                    .min(point_seg_dist_sq(sa.b, sb))
+                    .min(point_seg_dist_sq(sb.a, sa))
+                    .min(point_seg_dist_sq(sb.b, sa))
+            };
             (d, sa.width, sb.width)
         }
         (Obstacle::Seg(s), Obstacle::Rect { c, hx, hy }) => (seg_rect_dist_sq(s, c, hx, hy), s.width, 0),
@@ -321,3 +353,4 @@ pub fn nearest_unconnected_item(
     }
     best
 }
+

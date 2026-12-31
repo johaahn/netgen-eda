@@ -77,11 +77,18 @@ pub fn seg_seg_intersect_exact(a: Seg, b: Seg) -> Option<(i128, i128, i128, i128
         if s.x == 0 && s.y == 0 {
             return if point_on_seg(b.a, a) { Some((0, 1, 0, 1)) } else { None };
         }
-        // parallèles : colinéaires ?
+        // parallèles : colinéaires ? (chevauchement = intersection des projections sur a)
         if qp.cross(r) != 0 {
             return None;
         }
-        return Some((0, 1, 0, 1)); // colinéaires (chevauchement géré par l'appelant)
+        let r2 = r.x * r.x + r.y * r.y;
+        let t1 = (b.a.x - a.a.x) * r.x + (b.a.y - a.a.y) * r.y;
+        let t2 = (b.b.x - a.a.x) * r.x + (b.b.y - a.a.y) * r.y;
+        let (lo, hi) = (t1.min(t2), t1.max(t2));
+        if lo <= r2 && hi >= 0 {
+            return Some((0, 1, 0, 1)); // colinéaires avec chevauchement (y compris contact)
+        }
+        return None;
     }
     let t = qp.cross(s);
     let u = qp.cross(r);
@@ -369,7 +376,8 @@ pub fn find_strict(chain: &LineChain, p: V2, threshold: i64) -> i64 {
             if chain.pts[i] == p {
                 return i as i64;
             }
-        } else if chain.pts[i].squared_distance(p) <= (threshold as i128) * (threshold as i128) {
+        } else if euclidean_norm(chain.pts[i].x - p.x, chain.pts[i].y - p.y) <= threshold {
+            // SHAPE_LINE_CHAIN::Find(aP, aThreshold>0) : EuclideanNorm() (arrondi) <= seuil
             return i as i64;
         }
     }

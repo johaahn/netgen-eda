@@ -191,6 +191,9 @@ pub fn walkaround(line: &LineChain, obstacle: &LineChain, cw: bool) -> Option<Li
         }
     }
 
+    if std::env::var("PNS_DEBUG").is_ok() {
+        eprintln!("DBG wa-ips={:?}", ips.iter().map(|p| (p.p.x, p.p.y, p.index_our, p.index_their, p.is_corner_our, p.is_corner_their)).collect::<Vec<_>>());
+    }
     let mut pnew = line.clone();
     let mut hnew = obstacle.clone();
 
@@ -554,6 +557,9 @@ impl<'a> Walkaround<'a> {
             return;
         }
         let cluster_margin = 2 * self.clearance + self.width;
+        if std::env::var("PNS_DEBUG2").is_ok() {
+            eprintln!("AC BEGIN start={near_idx} margin={cluster_margin}");
+        }
         let topo = super::topology::Topology::new(self.world);
         // MaxMarginClusterItems = 2048 (pns_walkaround.cpp:40), aExcludedNet = line.Net()
         let cluster_obj = topo.assemble_cluster(near_idx, self.layer, self.net, cluster_margin, 2048);
