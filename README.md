@@ -105,7 +105,25 @@ See [`tools/`](tools/):
       --power "J1.A4=VBUS:5.0" --power "J1.A1=GND:0.0" --power "U1.3=V3V3:3.3"
   python gen.py   # PLACED/ROUTED % + DRC
   ```
-- `gen_kicad_drc_tests.py` — ports KiCad DRC test scenarios.
+- **`netlist_diff.py`** — diff two netlists (legacy KiCad `$NETS` or S-expression
+  `.kicad_net`, auto-detected). One line per net, natural sort (`U1.2` before
+  `U1.11`):
+
+  ```bash
+  python3 tools/netlist_diff.py old.net new.net   # diff old -> new
+  python3 tools/netlist_diff.py new.net           # new vs empty netlist
+  python3 tools/netlist_diff.py old.net new.net -c   # hide unchanged nets
+  ```
+
+  ```
+  ++ /NEW  U2.3                        # added net
+  -- /OLD  C1.1  R1.2                 # removed net
+  == /SIG  +U1.10  -U1.11             # changed net: only the diff, + group then - group
+     /VCC  U1.1  U2.1                 # unchanged net (hidden with -c)
+  ```
+
+- `gen_kicad_drc_tests.py` — regenerates `tests/test_kicad_drc_*.py` from the
+  KiCad QA sources (`KICAD_SRC`, default `/tmp/kicad`).
 - `kicad-pns/` — vendored KiCad PNS router (oracle for `engine="kicad"`).
 
 ## Tests
