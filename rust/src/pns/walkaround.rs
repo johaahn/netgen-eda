@@ -591,7 +591,12 @@ impl<'a> Walkaround<'a> {
                 self.hull_of(cl_item)
             };
             if std::env::var("PNS_DEBUG2").is_ok() {
-                eprintln!("DBG hull={:?}", h.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
+                let wob = &self.world.obstacles[ci];
+                eprintln!("DBG hull ci={} net={} kind={} empty={} ob={:?} hull_n={} hull={:?}",
+                    ci, wob.net, wob.kind, wob.hull_empty,
+                    match wob.ob { super::geom::Obstacle::Seg(s)=>(s.a.x,s.a.y,s.b.x,s.b.y,s.width), super::geom::Obstacle::Rect{c,hx,hy}=>(c.x,c.y,hx,hy,0), super::geom::Obstacle::Circle{c,r}=>(c.x,c.y,r,r,0) },
+                    h.pts.len(),
+                    h.pts.iter().map(|q|(q.x,q.y)).collect::<Vec<_>>());
             }
             path.simplify2(); // vendor : aLine.Line().Simplify2() avant chaque Walkaround
             let wa_in_dbg = std::env::var("PNS_DEBUG").is_ok();
