@@ -90,6 +90,24 @@ See [`examples/`](examples/): 3-scenario test harnesses on real upstream boards
 pcbc_full), hierarchical multi-file design (`examples/hier/`), OrangeCrab
 KiCad import (`orangecrab.py`), STM32 LED matrix (square + ring), and more.
 
+## Tools
+
+See [`tools/`](tools/):
+
+- **`netlist2py.py`** — generate a working pcbc design script from a KiCad
+  netlist (`.net` classic or `.kicad_net`): generic components (IOs = footprint
+  pads from a KiCad footprint library), all nets reconnected, optional power
+  rails (`--power J1.A1=GND:0.0`), board + placement + routing
+  (`--engine astar|pns|kicad`) + DRC:
+  ```bash
+  python tools/netlist2py.py examples/stm32_led_matrix_8x8_kicadlib.net -o gen.py \
+      --footprints examples/kicad-footprints \
+      --power "J1.A4=VBUS:5.0" --power "J1.A1=GND:0.0" --power "U1.3=V3V3:3.3"
+  python gen.py   # PLACED/ROUTED % + DRC
+  ```
+- `gen_kicad_drc_tests.py` — ports KiCad DRC test scenarios.
+- `kicad-pns/` — vendored KiCad PNS router (oracle for `engine="kicad"`).
+
 ## Tests
 
 ```bash
