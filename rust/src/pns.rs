@@ -177,9 +177,18 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                         let w = mm_to_nm(wf);
                         let h = mm_to_nm(hf);
                         let li = lidx(&pl_layer);
-                        // pad tourné (rot effective != 0 mod 360) : l'oracle le met en
-                        // SHAPE_POLY_SET dont le hull est VIDE -> on marque hull_empty
-                        let hull_empty = (pr % 360.0) != 0.0;
+                        // rot du payload oracle (pns_kicad.py + drc._pad_positions) : seul un pad
+                        // NON circulaire porte un rot (pad.rot sinon rot composant) ; un pad
+                        // circulaire n'en porte jamais -> SHAPE_RECT, hull RÉEL. Un pad non
+                        // circulaire tourné -> SHAPE_POLY_SET dont le hull est VIDE.
+                        let shape = p.get("shape").and_then(|v| v.as_str());
+                        let payload_rot = match shape {
+                            Some(sh) if sh != "circle" => {
+                                p.get("rot").and_then(|v| v.as_f64()).unwrap_or(rot) % 360.0
+                            }
+                            _ => 0.0,
+                        };
+                        let hull_empty = payload_rot != 0.0;
                         obstacles.push(node::WorldObstacle {
                             ob: geom::Obstacle::Rect { c: pa, hx: w / 2, hy: h / 2 },
                             kind: 1, // SOLID_T

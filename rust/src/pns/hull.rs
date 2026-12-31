@@ -35,9 +35,9 @@ fn resize(v: V2, d: i64) -> V2 {
         let y_sq = v.y as i128 * v.y as i128;
         let l_sq = x_sq + y_sq;
         let nl_sq = d as i128 * d as i128;
-        // rescale int64 : (num * value) / denom, division tronquée vers zéro
-        let rx = (nl_sq * x_sq) / l_sq;
-        let ry = (nl_sq * y_sq) / l_sq;
+        // rescale<int64_t> (util.cpp:96) : arrondi half away from zero
+        let rx = super::geom::rescale128(nl_sq, x_sq, l_sq);
+        let ry = super::geom::rescale128(nl_sq, y_sq, l_sq);
         ((rx as f64).sqrt(), (ry as f64).sqrt())
     };
     let sx = if v.x < 0 { -kiround(new_x) } else { kiround(new_x) };
@@ -67,7 +67,8 @@ fn is_segment_45_degree(s: Seg) -> bool {
 }
 
 fn segment_hull_uses_normal_branch(s: Seg, clearance: i64) -> bool {
-    s.a != s.b && ((s.b.x - s.a.x).abs().max((s.b.y - s.a.y).abs())) > clearance / 10
+    // vendor : seg.A != seg.B && seg.Length() > aClearance/10, Length() = EuclideanNorm = RoundedHypot
+    s.a != s.b && super::geom::euclidean_norm(s.b.x - s.a.x, s.b.y - s.a.y) > clearance / 10
 }
 
 /// OctagonalHull (pns_utils.cpp)
@@ -115,27 +116,33 @@ pub fn segment_hull(s: Seg, clearance: i64, walkaround_thickness: i64) -> LineCh
     let normal_branch = segment_hull_uses_normal_branch(s, clearance);
     let mut w = b.x - a.x;
     let mut h = b.y - a.y;
+    let mut cl = cl;
 
     if a != b {
         if !is_segment_45_degree(s) {
+            // pas 45° : si branche non normale, on diagonalise b = a + (sgn(w)*ll, sgn(h)*ll)
             if !normal_branch {
                 let ll = w.abs().max(h.abs());
                 b = V2::new(a.x + sgn(w) * ll, a.y + sgn(h) * ll);
             }
-        } else if !normal_branch {
-            let delta45 = (w.abs() - h.abs()).abs();
-            if w.abs() <= 1 {
-                w = 0;
-            } else if h.abs() <= 1 {
-                h = 0;
-            } else if delta45 <= 2 {
-                let nw = sgn(w) * w.abs().max(h.abs());
-                let nh = sgn(h) * w.abs().max(h.abs());
-                w = nw;
-                h = nh;
+        } else {
+            // 45° (ou quasi) : branche non normale -> ajustements de w/h et cl++
+            if !normal_branch {
+                let delta45 = (w.abs() - h.abs()).abs();
+                if w.abs() <= 1 {
+                    w = 0;
+                    cl += 1;
+                } else if h.abs() <= 1 {
+                    h = 0;
+                    cl += 1;
+                } else if delta45 <= 2 {
+                    let m = w.abs().max(h.abs());
+                    w = sgn(w) * m;
+                    h = sgn(h) * m;
+                    cl += 2;
+                }
+                b = V2::new(a.x + w, a.y + h);
             }
-            b.x = a.x + w;
-            b.y = a.y + h;
         }
     }
 
