@@ -554,6 +554,9 @@ impl<'a> Walkaround<'a> {
             return;
         }
         let cluster_margin = 2 * self.clearance + self.width;
+        if std::env::var("PNS_DEBUG2").is_ok() {
+            eprintln!("AC BEGIN start={near_idx} margin={cluster_margin}");
+        }
         let topo = super::topology::Topology::new(self.world);
         // MaxMarginClusterItems = 2048 (pns_walkaround.cpp:40), aExcludedNet = line.Net()
         let cluster_obj = topo.assemble_cluster(near_idx, self.layer, self.net, cluster_margin, 2048);

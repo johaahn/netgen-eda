@@ -44,6 +44,8 @@ pub struct WorldObstacle {
     // SHAPE_POLY_SET dont BuildHullForPrimitiveShape retourne un hull VIDE
     // (cas default) -> walkaround no-op. On reproduit : hull vide.
     pub hull_empty: bool,
+    // HOLE_T : index du VIA/SOLID parent (shouldWeConsiderHoleCollisions prune la paire)
+    pub hole_of: Option<usize>,
 }
 
 impl WorldObstacle {
@@ -360,15 +362,19 @@ impl Node {
     }
 
     pub fn add_obstacle(&mut self, ob: Obstacle, layer: usize) {
-        self.obstacles.push(WorldObstacle { ob, kind: 8, net: 0, l0: layer, l1: layer, hull_empty: false });
+        self.obstacles.push(WorldObstacle { ob, kind: 8, net: 0, l0: layer, l1: layer, hull_empty: false, hole_of: None });
     }
 
     pub fn add_world_obstacle(&mut self, ob: Obstacle, kind: u32, net: u32, l0: usize, l1: usize) {
-        self.obstacles.push(WorldObstacle { ob, kind, net, l0, l1, hull_empty: false });
+        self.obstacles.push(WorldObstacle { ob, kind, net, l0, l1, hull_empty: false, hole_of: None });
     }
 
     pub fn add_world_obstacle_hull_empty(&mut self, ob: Obstacle, kind: u32, net: u32, l0: usize, l1: usize, hull_empty: bool) {
-        self.obstacles.push(WorldObstacle { ob, kind, net, l0, l1, hull_empty });
+        self.obstacles.push(WorldObstacle { ob, kind, net, l0, l1, hull_empty, hole_of: None });
+    }
+
+    pub fn add_world_obstacle_full(&mut self, wo: WorldObstacle) {
+        self.obstacles.push(wo);
     }
 
     pub fn remove_item(&mut self, idx: usize) {
