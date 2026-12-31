@@ -719,5 +719,191 @@ int main() {
         SEG l = LongestCoveringSegment(a, b);
         printf("longest=(%d,%d)->(%d,%d)\n", l.A.x, l.A.y, l.B.x, l.B.y);
     }
+    // --- kimath : rescale<int64_t> / VECTOR2I::EuclideanNorm / SEG point dist ---
+    {
+        printf("rescale_a=%lld\n", (long long)rescale<int64_t>(3, 5, 2));
+        printf("rescale_b=%lld\n", (long long)rescale<int64_t>(-3, 5, 2));
+        printf("rescale_c=%lld\n", (long long)rescale<int64_t>(7, 3, 7));
+        printf("rescale_d=%lld\n", (long long)rescale<int64_t>(1, 1, 3));
+        printf("rescale_e=%lld\n", (long long)rescale<int64_t>(-7, 3, 7));
+        printf("euclid_a=%d\n", VECTOR2I(3000000, 4000000).EuclideanNorm());
+        printf("euclid_b=%d\n", VECTOR2I(10000000, 10000000).EuclideanNorm());
+        printf("euclid_c=%d\n", VECTOR2I(1, 1).EuclideanNorm());
+        printf("euclid_d=%d\n", VECTOR2I(0, 5000000).EuclideanNorm());
+        SEG s(VECTOR2I(0,0), VECTOR2I(10000000,0), 200000);
+        printf("segpt_sq_a=%lld\n", (long long)s.SquaredDistance(VECTOR2I(3000000, 4000000)));
+        printf("segpt_sq_b=%lld\n", (long long)s.SquaredDistance(VECTOR2I(15000000, 0)));
+    }
+    // --- SHAPE_LINE_CHAIN : Find / Split / Simplify2 / PathLength / PointInside ---
+    {
+        SHAPE_LINE_CHAIN c({VECTOR2I(0,0), VECTOR2I(5000000,0), VECTOR2I(10000000,0), VECTOR2I(10000000,10000000)});
+        printf("chain_find0=%d\n", c.Find(VECTOR2I(5000000,0), 0));
+        printf("chain_find1=%d\n", c.Find(VECTOR2I(5000100,0), 300000));
+        printf("chain_find2=%d\n", c.Find(VECTOR2I(5000100,0), 50));
+        SHAPE_LINE_CHAIN c2({VECTOR2I(0,0), VECTOR2I(5000000,0), VECTOR2I(10000000,0)});
+        int idx = c2.Split(VECTOR2I(5000000, 1000000));
+        printf("chain_split=%d ", idx); pline("chain_split_out", c2);
+        SHAPE_LINE_CHAIN c3({VECTOR2I(0,0), VECTOR2I(0,0), VECTOR2I(5000000,0), VECTOR2I(10000000,0), VECTOR2I(10000000,10000000)});
+        c3.Simplify2(true);
+        pline("chain_simp2", c3);
+        SHAPE_LINE_CHAIN c4({VECTOR2I(0,0), VECTOR2I(3000000,4000000), VECTOR2I(3000000,9000000)});
+        printf("chain_pathlen_a=%d\n", c4.PathLength(VECTOR2I(3000000,4000000), -1));
+        printf("chain_pathlen_b=%d\n", c4.PathLength(VECTOR2I(3000000,6000000), 1));
+        SHAPE_LINE_CHAIN sq({VECTOR2I(0,0), VECTOR2I(10000000,0), VECTOR2I(10000000,10000000), VECTOR2I(0,10000000)});
+        sq.SetClosed(true);
+        printf("chain_inside=%d\n", sq.PointInside(VECTOR2I(5000000,5000000)) ? 1 : 0);
+        printf("chain_outside=%d\n", sq.PointInside(VECTOR2I(15000000,5000000)) ? 1 : 0);
+    }
+    // --- SEG::Intersect cas limites (colinéaire, extrémité, parallèle, dégénéré) ---
+    {
+        SEG a(VECTOR2I(0,0), VECTOR2I(10000000,0), 0);
+        auto pr = [&](const char* k, const SEG& b) {
+            auto ip = a.Intersect(b);
+            printf("%s=%d ip=(%d,%d)\n", k, ip.has_value()?1:0, ip.has_value()?ip->x:-1, ip.has_value()?ip->y:-1);
+        };
+        pr("segint_coll", SEG(VECTOR2I(2000000,0), VECTOR2I(8000000,0), 0));
+        pr("segint_touch", SEG(VECTOR2I(10000000,0), VECTOR2I(20000000,0), 0));
+        pr("segint_par", SEG(VECTOR2I(0,5000000), VECTOR2I(10000000,5000000), 0));
+        pr("segint_degen", SEG(VECTOR2I(5000000,0), VECTOR2I(5000000,0), 0));
+        pr("segint_cross", SEG(VECTOR2I(5000000,-5000000), VECTOR2I(5000000,5000000), 0));
+    }
+    // --- DIRECTION_45 : construct_ (via VECTOR2I, y inversé en interne), Angle, IsObtuse, IsDiagonal ---
+    {
+        auto ang_name = [](DIRECTION_45::AngleType t) -> const char* {
+            switch (t) {
+                case DIRECTION_45::ANG_OBTUSE: return "obtuse";
+                case DIRECTION_45::ANG_RIGHT: return "right";
+                case DIRECTION_45::ANG_ACUTE: return "acute";
+                case DIRECTION_45::ANG_STRAIGHT: return "straight";
+                case DIRECTION_45::ANG_HALF_FULL: return "halffull";
+                default: return "undefined";
+            }
+        };
+        printf("d45c_a=%s\n", DIRECTION_45(VECTOR2I(0, 5000000)).Format().c_str());
+        printf("d45c_b=%s\n", DIRECTION_45(VECTOR2I(5000000, 0)).Format().c_str());
+        printf("d45c_c=%s\n", DIRECTION_45(VECTOR2I(5000000, -5000000)).Format().c_str());
+        printf("d45c_undef=%s\n", DIRECTION_45(VECTOR2I(0, 0)).Format().c_str());
+        DIRECTION_45 n(DIRECTION_45::N), e(DIRECTION_45::E), ne(DIRECTION_45::NE), s(DIRECTION_45::S);
+        printf("d45ang_a=%s\n", ang_name(n.Angle(e)));
+        printf("d45ang_b=%s\n", ang_name(e.Angle(ne)));
+        printf("d45ang_c=%s\n", ang_name(n.Angle(s)));
+        printf("d45obtuse=%d\n", e.IsObtuse(ne) ? 1 : 0);
+        printf("d45diag=%d\n", ne.IsDiagonal() ? 1 : 0);
+        printf("d45diag2=%d\n", e.IsDiagonal() ? 1 : 0);
+    }
+    // --- hulls : SegmentHullUsesNormalBranch + OctagonalHull avec chamfer ---
+    {
+        SHAPE_SEGMENT sh(SEG(VECTOR2I(0,0), VECTOR2I(10000000, 3000000), 200000));
+        printf("hull_nb_a=%d\n", SegmentHullUsesNormalBranch(sh, 300000) ? 1 : 0);
+        SHAPE_SEGMENT sh2(SEG(VECTOR2I(0,0), VECTOR2I(10000000, 0), 200000));
+        printf("hull_nb_b=%d\n", SegmentHullUsesNormalBranch(sh2, 300000) ? 1 : 0);
+        pline("oct_hull_ch", OctagonalHull(VECTOR2I(-200000,-200000), VECTOR2I(400000,400000), 300000, 100000));
+    }
+    // --- OPTIMIZER : CornerCost (statique) + Optimize MERGE_COLINEAR / MERGE_SEGMENTS|OBTUSE|COLINEAR ---
+    {
+        SEG a(VECTOR2I(0,0), VECTOR2I(10000000,0), 200000);
+        SEG b(VECTOR2I(10000000,0), VECTOR2I(10000000,10000000), 200000);
+        SEG c(VECTOR2I(10000000,0), VECTOR2I(20000000,5000000), 200000);
+        printf("ccost_right=%lld\n", (long long)PNS::COST_ESTIMATOR::CornerCost(a, b));
+        printf("ccost_obtuse=%lld\n", (long long)PNS::COST_ESTIMATOR::CornerCost(a, c));
+        SHAPE_LINE_CHAIN cl({VECTOR2I(0,0), VECTOR2I(10000000,0), VECTOR2I(10000000,10000000)});
+        printf("ccost_line=%lld\n", (long long)PNS::COST_ESTIMATOR::CornerCost(cl));
+    }
+    {
+        MOCK_IFACE iface6;
+        ROUTER router6;
+        router6.SetInterface(&iface6);
+        PNS::g_oracleInstance = &router6;
+        NODE& w6 = *router6.GetWorld();
+        w6.SetMaxClearance(100000000);
+        w6.SetRuleResolver(&iface6.m_resolver);
+        LINE l;
+        l.SetWidth(200000);
+        l.SetLayer(0);
+        l.SetNet((NET_HANDLE)(intptr_t)1);
+        l.SetShape(SHAPE_LINE_CHAIN({VECTOR2I(0,0), VECTOR2I(5000000,0), VECTOR2I(10000000,0), VECTOR2I(10000000,10000000)}));
+        bool ch = PNS::OPTIMIZER::Optimize(&l, PNS::OPTIMIZER::MERGE_COLINEAR, &w6);
+        printf("merge_col=%d ", ch ? 1 : 0); pline("merge_col_out", l.CLine());
+        LINE l2;
+        l2.SetWidth(200000);
+        l2.SetLayer(0);
+        l2.SetNet((NET_HANDLE)(intptr_t)1);
+        l2.SetShape(SHAPE_LINE_CHAIN({VECTOR2I(0,0), VECTOR2I(10000000,0), VECTOR2I(12000000,5000000), VECTOR2I(20000000,5000000)}));
+        bool ch2 = PNS::OPTIMIZER::Optimize(&l2,
+            PNS::OPTIMIZER::MERGE_SEGMENTS | PNS::OPTIMIZER::MERGE_OBTUSE | PNS::OPTIMIZER::MERGE_COLINEAR, &w6);
+        printf("merge_all=%d ", ch2 ? 1 : 0); pline("merge_all_out", l2.CLine());
+    }
+    // --- NODE::QueryColliding (segment tête vs obstacles monde, clearance fixe 200000) ---
+    {
+        MOCK_IFACE iface7;
+        ROUTER router7;
+        router7.SetInterface(&iface7);
+        PNS::g_oracleInstance = &router7;
+        NODE& w7 = *router7.GetWorld();
+        w7.SetMaxClearance(100000000);
+        w7.SetRuleResolver(&iface7.m_resolver);
+        SOLID* sol = new SOLID();
+        sol->SetShape(new SHAPE_RECT(BOX2I(VECTOR2I(9000000, -1000000), VECTOR2I(2000000, 2000000))));
+        sol->SetNet((NET_HANDLE)(intptr_t)2);
+        sol->SetLayers(PNS_LAYER_RANGE(0, 3));
+        w7.AddRaw(sol);
+        SEGMENT* sg = new SEGMENT(SEG(VECTOR2I(0, 5000000), VECTOR2I(20000000, 5000000)), (NET_HANDLE)(intptr_t)3);
+        sg->SetWidth(200000);
+        sg->SetLayers(PNS_LAYER_RANGE(0));
+        w7.AddRaw(sg);
+        SEGMENT* sg2 = new SEGMENT(SEG(VECTOR2I(0, 300000), VECTOR2I(10000000, 300000)), (NET_HANDLE)(intptr_t)4);
+        sg2->SetWidth(200000);
+        sg2->SetLayers(PNS_LAYER_RANGE(0));
+        w7.AddRaw(sg2);
+        w7.FinalizeBulkAdd();
+        SEGMENT head(SEG(VECTOR2I(0,0), VECTOR2I(10000000,0)), (NET_HANDLE)(intptr_t)1);
+        head.SetWidth(200000);
+        head.SetLayers(PNS_LAYER_RANGE(0));
+        PNS::NODE::OBSTACLES obs;
+        PNS::COLLISION_SEARCH_OPTIONS opts;
+        opts.m_layer = 0;
+        opts.SetFixedClearanceOverride(200000);
+        int n = w7.QueryColliding(&head, obs, opts);
+        printf("qcoll_n=%d\n", n);
+    }
+    // --- ITEM::Collide (collideSimple avec largeurs, clearance fixe 200000) : seg-seg / seg-rect / seg-cercle ---
+    {
+        MOCK_IFACE iface8;
+        ROUTER router8;
+        router8.SetInterface(&iface8);
+        PNS::g_oracleInstance = &router8;
+        NODE& w8 = *router8.GetWorld();
+        w8.SetMaxClearance(100000000);
+        w8.SetRuleResolver(&iface8.m_resolver);
+        auto coll = [&](const SEG& h, const ITEM* other) {
+            SEGMENT head(h, (NET_HANDLE)(intptr_t)1);
+            head.SetWidth(200000);
+            head.SetLayers(PNS_LAYER_RANGE(0));
+            std::set<PNS::OBSTACLE> obs;
+            PNS::COLLISION_SEARCH_OPTIONS o;
+            o.SetFixedClearanceOverride(200000);
+            PNS::COLLISION_SEARCH_CONTEXT ctx(obs, o);
+            return other->Collide(&head, &w8, 0, &ctx) ? 1 : 0;
+        };
+        SEGMENT o1(SEG(VECTOR2I(0, 500000), VECTOR2I(10000000, 500000)), (NET_HANDLE)(intptr_t)2);
+        o1.SetWidth(200000);
+        o1.SetLayers(PNS_LAYER_RANGE(0));
+        SEGMENT o2(SEG(VECTOR2I(0, 300000), VECTOR2I(10000000, 300000)), (NET_HANDLE)(intptr_t)2);
+        o2.SetWidth(200000);
+        o2.SetLayers(PNS_LAYER_RANGE(0));
+        SOLID* sol = new SOLID();
+        sol->SetShape(new SHAPE_RECT(BOX2I(VECTOR2I(9000000, -1000000), VECTOR2I(2000000, 2000000))));
+        sol->SetNet((NET_HANDLE)(intptr_t)3);
+        sol->SetLayers(PNS_LAYER_RANGE(0, 3));
+        SOLID* circ = new SOLID();
+        circ->SetShape(new SHAPE_CIRCLE(VECTOR2I(5000000, 500000), 300000));
+        circ->SetNet((NET_HANDLE)(intptr_t)4);
+        circ->SetLayers(PNS_LAYER_RANGE(0, 3));
+        SEG hseg(VECTOR2I(0,0), VECTOR2I(10000000,0), 200000);
+        printf("icol_seg_far=%d\n", coll(hseg, &o1));   // gap cuivre 300000 > clearance 200000 -> 0
+        printf("icol_seg_near=%d\n", coll(hseg, &o2));  // gap cuivre 100000 < clearance 200000 -> 1
+        printf("icol_rect=%d\n", coll(hseg, sol));      // le segment entre dans le rect -> 1
+        printf("icol_circle=%d\n", coll(hseg, circ));   // dist 500000 < r+clr+w/2 = 600000 -> 1
+    }
     return 0;
 }

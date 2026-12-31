@@ -556,31 +556,85 @@ pub fn rescale128(num: i128, val: i128, den: i128) -> i128 {
     }
 }
 
-/// SEG::Intersect exact (comme kimath) : point d'intersection ou None.
+/// SEG::checkCollinearOverlap(aSeg, useXAxis, aIgnoreEndpoints=false, &pt) —
+/// traduction 1:1 (src/geometry/seg.cpp:175). Retourne le milieu de la zone de
+/// chevauchement projetée sur l'axe dominant.
+fn check_collinear_overlap(a: Seg, b: Seg, use_x: bool) -> Option<V2> {
+    let (s1s, s1e, s2s, s2e, c1s, c1e) = if use_x {
+        (a.a.x, a.b.x, b.a.x, b.b.x, a.a.y, a.b.y)
+    } else {
+        (a.a.y, a.b.y, b.a.y, b.b.y, a.a.x, a.b.x)
+    };
+    let s1min = s1s.min(s1e);
+    let s1max = s1s.max(s1e);
+    let s2min = s2s.min(s2e);
+    let s2max = s2s.max(s2e);
+    if !(s1max >= s2min && s2max >= s1min) {
+        return None;
+    }
+    let ov_start = s1min.max(s2min);
+    let ov_end = s1max.min(s2max);
+    let proj = ((ov_start as i128 + ov_end as i128) / 2) as i64;
+    let other = if s1e != s1s {
+        c1s as i128 + rescale128((proj - s1s) as i128, (c1e - c1s) as i128, (s1e - s1s) as i128)
+    } else {
+        c1s as i128
+    };
+    Some(if use_x { V2::new(proj, other as i64) } else { V2::new(other as i64, proj) })
+}
+
+/// SEG::Intersect(aSeg) — traduction 1:1 stricte de SEG::intersects(aSeg, false,
+/// false, &pt) (src/geometry/seg.cpp:267) : rejet bbox, points dégénérés via
+/// SEG::Contains (seuil au carré 3), cas colinéaire via checkCollinearOverlap,
+/// paramètres t,s dans [0,1] bornes incluses, point = aSeg.A +
+/// rescale(param1_num, dir2, determinant) (arrondi kimath half-away-from-zero).
 pub fn seg_intersect_strict(a: Seg, b: Seg) -> Option<V2> {
-    // SEG::intersects(aSeg, false, false) + Intersect : il faut que le point soit
-    // DANS les deux segments (paramètres t,s dans [0,1]), pas seulement sur les droites.
+    let (amin_x, amax_x) = (a.a.x.min(a.b.x), a.a.x.max(a.b.x));
+    let (amin_y, amax_y) = (a.a.y.min(a.b.y), a.a.y.max(a.b.y));
+    let (bmin_x, bmax_x) = (b.a.x.min(b.b.x), b.a.x.max(b.b.x));
+    let (bmin_y, bmax_y) = (b.a.y.min(b.b.y), b.a.y.max(b.b.y));
+    if amax_x < bmin_x || bmax_x < amin_x || amax_y < bmin_y || bmax_y < amin_y {
+        return None;
+    }
+    // SEG::Contains(aP) : SquaredDistance(aP) <= 3 (seuil par défaut)
+    let contains = |s: Seg, p: V2| point_seg_dist_sq(p, s) <= 3;
+    if b.a == b.b && a.a == a.b && a.a != b.a {
+        return None;
+    }
+    if b.a == b.b && !contains(a, b.a) {
+        return None;
+    }
+    if a.a == a.b && !contains(b, a.a) {
+        return None;
+    }
     let d1x = (a.b.x - a.a.x) as i128;
     let d1y = (a.b.y - a.a.y) as i128;
     let d2x = (b.b.x - b.a.x) as i128;
     let d2y = (b.b.y - b.a.y) as i128;
-    let denom = d1x * d2y - d1y * d2x;
-    if denom == 0 {
-        return None; // parallèle/colinéaire géré ailleurs
-    }
-    let t_num = (b.a.x - a.a.x) as i128 * d2y - (b.a.y - a.a.y) as i128 * d2x;
-    let s_num = (b.a.x - a.a.x) as i128 * d1y - (b.a.y - a.a.y) as i128 * d1x;
-    let in01 = |num: i128| -> bool {
-        if denom > 0 {
-            num >= 0 && num <= denom
-        } else {
-            num <= 0 && num >= denom
+    let offx = (b.a.x - a.a.x) as i128;
+    let offy = (b.a.y - a.a.y) as i128;
+    let det = d2x * d1y - d2y * d1x; // dir2.Cross(dir1)
+    if det == 0 {
+        let collinear_test = d1x * offy - d1y * offx; // dir1.Cross(offset)
+        if collinear_test != 0 {
+            return None; // parallèle non colinéaire
         }
-    };
-    if !in01(t_num) || !in01(s_num) {
+        let (dirx, diry) = if a.a == a.b { (d2x, d2y) } else { (d1x, d1y) };
+        let use_x = dirx.abs() >= diry.abs();
+        return check_collinear_overlap(a, b, use_x);
+    }
+    let param2_num = d2x * offy - d2y * offx; // dir2.Cross(offset)
+    let param1_num = d1x * offy - d1y * offx; // dir1.Cross(offset)
+    if det > 0 {
+        if param1_num < 0 || param1_num > det || param2_num < 0 || param2_num > det {
+            return None;
+        }
+    } else if param1_num > 0 || param1_num < det || param2_num > 0 || param2_num < det {
         return None;
     }
-    seg_intersect_point(a, b)
+    let px = b.a.x as i128 + rescale128(param1_num, d2x, det);
+    let py = b.a.y as i128 + rescale128(param1_num, d2y, det);
+    Some(V2::new(px as i64, py as i64))
 }
 
 /// SEG::Collinear (mêmes droites) — utilisé par Intersect.

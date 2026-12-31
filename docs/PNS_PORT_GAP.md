@@ -123,5 +123,107 @@ cluster ≤2048 items, walkaround iterLimit, shove ITER_LIMIT). Corrigé depuis 
 bit-exact pns==kicad**, parité pns/kicad 8/8, selftest oracle==rust (SELFTEST OK),
 cargo pns:: 23/23, DRC P0 15/15, P1 32/32, suite complète 563 tests sans régression
 vs main (échecs T000/T165/T178/T196/T198/T438/T513 tous pré-existants sur main).
+
+## Nouvelle analyse (2026-12-31) : équivalence fonction par fonction + types + selftests bilatéraux
+
+### Méthode
+
+Selftests unitaires **des deux côtés**, comparés ligne par ligne par
+`tests/compare_selftest.sh` : oracle C++ `vendor/kicad-pns/oracle/pns_selftest.cpp`
+(appelle directement les fonctions vendor) vs Rust `rust/src/pns/selftest.rs`
+(`cargo test --release selftest_print -- --nocapture`). Chaque cas imprime une
+ligne canonique `cle=valeur` ; `diff` sur les sorties triées = identité stricte
+(entiers nm, epsilon 0). **88 lignes, SELFTEST OK** (40 avant, +48 nouveaux cas).
+
+### Couverture selftest par fonction (nouveaux cas entre parenthèses)
+
+- geom/kimath : `SEG::Intersect` (croisement, colinéaire, extrémité, parallèle,
+  dégénéré, (5 cas segint_* + seg_intersect)), `SEG::NearestPoint` (seg_nearest),
+  `SEG::SquaredDistance(SEG)` (seg_sqdist), (`SEG::SquaredDistance(VECTOR2I)`
+  (segpt_sq_*)), `rescale<int64_t>` (rescale_a..e, half-away-from-zero),
+  (`VECTOR2I::EuclideanNorm` RoundedHypot entier (euclid_*)),
+  (`SHAPE_LINE_CHAIN::Find` seuil 0 et >0 (chain_find0..2), `Split`
+  (chain_split), `Simplify2(true)` (chain_simp2), `PathLength` index -1 et
+  Borné (chain_pathlen_*), `PointInside` (chain_inside/outside)),
+  (`ITEM::Collide`/collideSimple seg-seg/rect/cercle avec largeurs
+  (icol_seg_far/near, icol_rect, icol_circle))
+- direction45 : `BuildInitialTrace` (d45_*), (`DIRECTION_45(VECTOR2I)` y
+  inversé (d45c_*), `Angle` (d45ang_*), `IsObtuse` (d45obtuse), `IsDiagonal`
+  (d45diag*))
+- hulls : `SegmentHull` (seg_hull), `OctagonalHull` (oct_hull, (oct_hull_ch avec
+  chamfer)), (`SegmentHullUsesNormalBranch` (hull_nb_*))
+- walkaround : `LINE::Walkaround` CW/CCW (walk_cw/ccw, wa_da3/da5/da5b/da5c/
+  da5d/gck1), `NODE::NearestObstacle` (nearest_dist), `TOPOLOGY::AssembleCluster`
+  (cluster_n)
+- line_placer : testé via le driver `route()` (bit-exact T01–T04) ; méthodes
+  privées côté C++ (non appelables directement sans modifier le vendor)
+- optimizer : `OPTIMIZER::Optimize` MERGE_OBTUSE (merge_obtuse), (MERGE_COLINEAR
+  (merge_col), MERGE_SEGMENTS|MERGE_OBTUSE|MERGE_COLINEAR (merge_all)),
+  (`COST_ESTIMATOR::CornerCost(SEG,SEG)` et `(SHAPE_LINE_CHAIN)` (ccost_*))
+- shove : `SHOVE::ShoveObstacleLine` (shove_obs), primitives
+  (`NearestPoint`/`Distance`/chain `NearestPoint`/`POINT_INSIDE_TRACKER`/
+  `TestSegmentHit`/`CompareGeometry` (shv_*))
+- node : `NODE::AssembleLine` (assemble_line), (`NODE::QueryColliding` avec
+  clearance fixe 200000 (qcoll_n))
+- utils : `LongestCoveringSegment` (longest)
+- mouse_trail : `MOUSE_TRAIL_TRACER::GetPosture` (posture_*)
+
+### Correction de traduction stricte trouvée par ces tests
+
+- **`seg_intersect_strict` réécrit en traduction 1:1 de `SEG::intersects(aSeg,
+  false, false, &pt)`** (seg.cpp:267) : le port précédent rejetait les cas
+  colinéaire / extrémité / point dégénéré, que le vendor ACCEPTE (bornes [0,1]
+  incluses, `checkCollinearOverlap` -> milieu du chevauchement, point dégénéré
+  via `SEG::Contains` seuil au carré 3, point calculé avec `rescale` kimath).
+  Corrigé : `check_collinear_overlap` + rejet bbox + Contains(3) + formule
+  `aSeg.A + rescale(param1_num, dir2, det)`. Vérifié : 5 cas segint_* identiques
+  oracle==rust ; aucun changement sur `test_pns_bitexact` 4/4 ni `cargo pns::`.
+- `DIRECTION_45::Format()` : noms avec tirets ("north-east") — aligné côté Rust.
+
+### Équivalence des fonctions C++ -> Rust (chemin actif, noms snake_case)
+
+| Module vendor | Fonctions avec équivalent Rust (portées) |
+|---|---|
+| pns_utils.h | HullIntersection, LongestCoveringSegment, OctagonalHull, SegmentHull, SegmentHullUsesNormalBranch |
+| pns_walkaround.h | WALKAROUND::Route/start/nearestObstacle (+ LINE::Walkaround) |
+| pns_line.h | Walkaround, CPoint, CSegment, CLastPoint, SegmentCount, PointCount, Reverse, CompareGeometry, CountCorners, Clear |
+| pns_line_placer.h | buildInitialLine, routeStep, rhWalkBase, rhWalkOnly, splitHeadTail, cursorDistMinimum, clipAndCheckCollisions, handleSelfIntersections, handlePullback, mergeHead, reduceTail, optimizeTailHeadTransition, Start/Move, AddStage/PopStage/StageCount, Trace |
+| pns_optimizer.h | Optimize, mergeFull, mergeStep, mergeObtuse, mergeColinear, CornerCost, dragFixCorner(s), runSmartPads, smartPadsSingle, circleBreakouts, rectBreakouts, computeBreakouts, findPadOrVia, cacheAdd/ClearCache |
+| pns_shove.h | Run, shoveMainLoop, shoveIteration, shoveLineToHullSet, shoveLineFromLoneVia, shoveObstacleLine, checkShoveDirection, onColliding{Solid,Via}, pushOrShoveVia, fixupViaCollisions, patchTadpoleVia, pushSpringback, reduceSpringback, rewindSpringbackTo, pushLineStack, popLineStack, unwindLineStack, reconstructHeads, assembleLine, runOptimizer |
+| pns_node.h | Branch/Commit/KillChildren, linkJoint/unlinkJoint/touchJoint/findJoint/queryJoints, AssembleLine, findRedundantSegment, NearestObstacle, QueryColliding, ClearRanks, RemoveByMarker, GetUpdatedItems, add/remove/replace |
+| pns_topology.h | AssembleCluster, ConnectedJoints, ConnectedItems, SimplifyLine, NearestUnconnectedItem |
+| pns_mouse_trail_tracer.h | AddTrailPoint, GetPosture, FlipPosture, GetTrailLeadVector, SetTolerance, SetDefaultDirections, SetMouseDisabled, Clear |
+| pns_helpers.h | PickSegment/SnapToNearestTrack : non porté (hors chemin batch) |
+
+Restent non portés (hors chemin actif batch) : pns_diff_pair*, meander*,
+draggers, pns_kicad_iface (remplacé par payload JSON), pns_router (remplacé par
+`route_net_pns`), pns_logger.
+
+### Équivalence des types (C++ vendor -> Rust)
+
+| C++ | Rust | Notes |
+|---|---|---|
+| `VECTOR2I` (int, nm) | `V2 { x: i64, y: i64 }` | entiers nm partout |
+| `ecoord` / `int64_t` intermédiaires | `i128` | cross/dot/squared en i128 |
+| `SEG` (A, B, width) | `Seg { a, b, width }` | |
+| `SHAPE_LINE_CHAIN` | `LineChain { pts: Vec<V2>, closed }` | Slice inclusif, Find/Split/PathLength traduits 1:1 |
+| `BOX2I` / `SHAPE_RECT` | `Obstacle::Rect { c, hx, hy }` | centre + demi-tailles |
+| `SHAPE_CIRCLE` | `Obstacle::Circle { c, r }` | |
+| `SHAPE_SEGMENT` | `Obstacle::Seg(Seg)` | |
+| `PNS_LAYER_RANGE` | `LayerRange { start, end }` (i32) | |
+| `NET_HANDLE` | `NetHandle = u32` (0 = aucun) | |
+| `PNS::ITEM::PnsKind` flags | `PnsKind` enum + `u32` kind | Solid=1, Line=2, Joint=4, Segment=8, Arc=16, Via=32, DiffPair=64, Hole=128 |
+| `PNS::ITEM` / SEGMENT / VIA / SOLID / JOINT | `Item { kind, layers, net, seg, via_pos, via_diameter, ... }` | un struct + champs Option |
+| `NODE` (arbre d'obstacles) | `Node { items, obstacles, pads, joints, children, ... }` | Branch/Commit simplifié |
+| `LINE` | `Line { line: LineChain, width, via: Option<V2>, layer, net, ... }` | |
+| `OBSTACLE` / `OPT_OBSTACLE` | `ObstacleHit { item_index, clearance, dist }` | usize::MAX = obstacle pur |
+| `DIRECTION_45` / `Directions` | `Dir45` enum | `construct_` : y inversé comme le vendor |
+| `DIRECTION_45::AngleType` | `AngleType` enum | flags C++ 0x01..0x20 ; comparé par nom dans les selftests |
+| `KiROUND` / `rescale` / `EuclideanNorm` | `rescale`/`rescale128` (half-away-from-zero), `euclidean_norm` (RoundedHypot entier f+(n-f²>f)) | bit-exact vérifié (rescale_*, euclid_*) |
+| `COLLISION_SEARCH_OPTIONS` | `CollisionSearchOptions { different_nets_only, kind_mask, layer, limit_count }` | m_layer=-1, kindMask=-1 par défaut |
+
+État après cette passe : **selftest oracle==rust 88/88 (SELFTEST OK)**, cargo pns::
+29/29, test_pns_bitexact 4/4, test_pns_parity 7/8 (T03 pré-existant sur main,
+moteur A*, hors scope pns/kicad).
 Profiling STM32 (P3) : ring pns 57.6 ms vs kicad 47.4 ms ; square pns 45.3 ms, 20/20
 nets, 0 erreur clearance des deux côtés.
