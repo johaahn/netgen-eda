@@ -66,7 +66,7 @@ fn is_segment_45_degree(s: Seg) -> bool {
     (-1..=1).contains(&delta)
 }
 
-fn segment_hull_uses_normal_branch(s: Seg, clearance: i64) -> bool {
+pub fn segment_hull_uses_normal_branch(s: Seg, clearance: i64) -> bool {
     // vendor : seg.A != seg.B && seg.Length() > aClearance/10, Length() = EuclideanNorm = RoundedHypot
     s.a != s.b && super::geom::euclidean_norm(s.b.x - s.a.x, s.b.y - s.a.y) > clearance / 10
 }

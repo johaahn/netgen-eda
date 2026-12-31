@@ -14,15 +14,16 @@ fn pline(key: &str, l: &LineChain) {
 }
 
 fn dir_name(d: Dir45) -> &'static str {
+    // Noms identiques à DIRECTION_45::Format() (vendor : traits d'union "north-east"...)
     match d {
         Dir45::N => "north",
-        Dir45::NE => "northeast",
+        Dir45::NE => "north-east",
         Dir45::E => "east",
-        Dir45::SE => "southeast",
+        Dir45::SE => "south-east",
         Dir45::S => "south",
-        Dir45::SW => "southwest",
+        Dir45::SW => "south-west",
         Dir45::W => "west",
-        Dir45::NW => "northwest",
+        Dir45::NW => "north-west",
         Dir45::Undefined => "undefined",
     }
 }
@@ -906,6 +907,132 @@ fn selftest_print() {
 
         let l = super::utils::longest_covering_segment(a, b);
         println!("longest=({},{})->({},{})", l.a.x, l.a.y, l.b.x, l.b.y);
+    }
+    // --- kimath : rescale / euclidean_norm / point_seg_dist_sq ---
+    {
+        println!("rescale_a={}", super::geom::rescale(3, 5, 2));
+        println!("rescale_b={}", super::geom::rescale(-3, 5, 2));
+        println!("rescale_c={}", super::geom::rescale(7, 3, 7));
+        println!("rescale_d={}", super::geom::rescale(1, 1, 3));
+        println!("rescale_e={}", super::geom::rescale(-7, 3, 7));
+        println!("euclid_a={}", super::geom::euclidean_norm(3_000_000, 4_000_000));
+        println!("euclid_b={}", super::geom::euclidean_norm(10_000_000, 10_000_000));
+        println!("euclid_c={}", super::geom::euclidean_norm(1, 1));
+        println!("euclid_d={}", super::geom::euclidean_norm(0, 5_000_000));
+        let s = Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 200_000 };
+        println!("segpt_sq_a={}", super::geom::point_seg_dist_sq(V2::new(3_000_000, 4_000_000), s));
+        println!("segpt_sq_b={}", super::geom::point_seg_dist_sq(V2::new(15_000_000, 0), s));
+    }
+    // --- LineChain : find_strict / split_strict / simplify2_strict / path_length / point_inside_strict ---
+    {
+        let c = LineChain::from_pts(vec![V2::new(0,0), V2::new(5_000_000,0), V2::new(10_000_000,0), V2::new(10_000_000,10_000_000)]);
+        println!("chain_find0={}", super::geom::find_strict(&c, V2::new(5_000_000, 0), 0));
+        println!("chain_find1={}", super::geom::find_strict(&c, V2::new(5_000_100, 0), 300_000));
+        println!("chain_find2={}", super::geom::find_strict(&c, V2::new(5_000_100, 0), 50));
+        let mut c2 = LineChain::from_pts(vec![V2::new(0,0), V2::new(5_000_000,0), V2::new(10_000_000,0)]);
+        let idx = super::geom::split_strict(&mut c2, V2::new(5_000_000, 1_000_000));
+        print!("chain_split={} ", idx); pline("chain_split_out", &c2);
+        let mut c3 = LineChain::from_pts(vec![V2::new(0,0), V2::new(0,0), V2::new(5_000_000,0), V2::new(10_000_000,0), V2::new(10_000_000,10_000_000)]);
+        super::geom::simplify2_strict(&mut c3, true);
+        pline("chain_simp2", &c3);
+        let c4 = LineChain::from_pts(vec![V2::new(0,0), V2::new(3_000_000,4_000_000), V2::new(3_000_000,9_000_000)]);
+        println!("chain_pathlen_a={}", super::geom::path_length(&c4, V2::new(3_000_000, 4_000_000), -1));
+        println!("chain_pathlen_b={}", super::geom::path_length(&c4, V2::new(3_000_000, 6_000_000), 1));
+        let sq = LineChain::closed(vec![V2::new(0,0), V2::new(10_000_000,0), V2::new(10_000_000,10_000_000), V2::new(0,10_000_000)]);
+        println!("chain_inside={}", if super::geom::point_inside_strict(&sq, V2::new(5_000_000, 5_000_000)) { 1 } else { 0 });
+        println!("chain_outside={}", if super::geom::point_inside_strict(&sq, V2::new(15_000_000, 5_000_000)) { 1 } else { 0 });
+    }
+    // --- seg_intersect_strict cas limites (miroir SEG::Intersect) ---
+    {
+        let a = Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 0 };
+        let pr = |k: &str, b: Seg| {
+            let ip = super::geom::seg_intersect_strict(a, b);
+            println!("{}={} ip=({},{})", k, if ip.is_some() { 1 } else { 0 },
+                ip.map(|p| p.x).unwrap_or(-1), ip.map(|p| p.y).unwrap_or(-1));
+        };
+        pr("segint_coll", Seg { a: V2::new(2_000_000, 0), b: V2::new(8_000_000, 0), width: 0 });
+        pr("segint_touch", Seg { a: V2::new(10_000_000, 0), b: V2::new(20_000_000, 0), width: 0 });
+        pr("segint_par", Seg { a: V2::new(0, 5_000_000), b: V2::new(10_000_000, 5_000_000), width: 0 });
+        pr("segint_degen", Seg { a: V2::new(5_000_000, 0), b: V2::new(5_000_000, 0), width: 0 });
+        pr("segint_cross", Seg { a: V2::new(5_000_000, -5_000_000), b: V2::new(5_000_000, 5_000_000), width: 0 });
+    }
+    // --- DIRECTION_45 : construct_ / Angle / IsObtuse / IsDiagonal ---
+    {
+        use super::direction45::{construct_, angle, is_obtuse, is_diagonal_pub, AngleType, Dir45};
+        fn ang_name(t: AngleType) -> &'static str {
+            match t {
+                AngleType::AngObtuse => "obtuse",
+                AngleType::AngRight => "right",
+                AngleType::AngAcute => "acute",
+                AngleType::AngStraight => "straight",
+                AngleType::AngHalfFull => "halffull",
+                AngleType::AngUndefined => "undefined",
+            }
+        }
+        // vendor DIRECTION_45(VECTOR2I) inverse y avant construct_ -> on passe -vy
+        println!("d45c_a={}", dir_name(construct_(0, -5_000_000)));
+        println!("d45c_b={}", dir_name(construct_(5_000_000, 0)));
+        println!("d45c_c={}", dir_name(construct_(5_000_000, 5_000_000)));
+        println!("d45c_undef={}", dir_name(construct_(0, 0)));
+        let (n, e, ne, s) = (Dir45::N, Dir45::E, Dir45::NE, Dir45::S);
+        println!("d45ang_a={}", ang_name(angle(n, e)));
+        println!("d45ang_b={}", ang_name(angle(e, ne)));
+        println!("d45ang_c={}", ang_name(angle(n, s)));
+        println!("d45obtuse={}", if is_obtuse(e, ne) { 1 } else { 0 });
+        println!("d45diag={}", if is_diagonal_pub(ne) { 1 } else { 0 });
+        println!("d45diag2={}", if is_diagonal_pub(e) { 1 } else { 0 });
+    }
+    // --- hulls : segment_hull_uses_normal_branch + octagonal_hull avec chamfer ---
+    {
+        let sh = Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 3_000_000), width: 200_000 };
+        println!("hull_nb_a={}", if super::hull::segment_hull_uses_normal_branch(sh, 300_000) { 1 } else { 0 });
+        let sh2 = Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 200_000 };
+        println!("hull_nb_b={}", if super::hull::segment_hull_uses_normal_branch(sh2, 300_000) { 1 } else { 0 });
+        pline("oct_hull_ch", &octagonal_hull(V2::new(-200_000, -200_000), V2::new(400_000, 400_000), 300_000, 100_000));
+    }
+    // --- OPTIMIZER : corner_cost / corner_cost_line / optimize MERGE_COLINEAR / MERGE_SEGMENTS|OBTUSE|COLINEAR ---
+    {
+        use super::optimizer::{corner_cost, corner_cost_line, optimize, Obstacles, MERGE_COLINEAR, MERGE_SEGMENTS, MERGE_OBTUSE};
+        let a = Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 200_000 };
+        let b = Seg { a: V2::new(10_000_000, 0), b: V2::new(10_000_000, 10_000_000), width: 200_000 };
+        let c = Seg { a: V2::new(10_000_000, 0), b: V2::new(20_000_000, 5_000_000), width: 200_000 };
+        println!("ccost_right={}", corner_cost(a, b));
+        println!("ccost_obtuse={}", corner_cost(a, c));
+        let cl = LineChain::from_pts(vec![V2::new(0,0), V2::new(10_000_000,0), V2::new(10_000_000,10_000_000)]);
+        println!("ccost_line={}", corner_cost_line(&cl));
+        let obs: Obstacles = Vec::new();
+        let mut l = LineChain::from_pts(vec![V2::new(0,0), V2::new(5_000_000,0), V2::new(10_000_000,0), V2::new(10_000_000,10_000_000)]);
+        let ch = optimize(&mut l, 200_000, &obs, 200_000, MERGE_COLINEAR);
+        print!("merge_col={} ", if ch { 1 } else { 0 }); pline("merge_col_out", &l);
+        let mut l2 = LineChain::from_pts(vec![V2::new(0,0), V2::new(10_000_000,0), V2::new(12_000_000,5_000_000), V2::new(20_000_000,5_000_000)]);
+        let ch2 = optimize(&mut l2, 200_000, &obs, 200_000, MERGE_SEGMENTS | MERGE_OBTUSE | MERGE_COLINEAR);
+        print!("merge_all={} ", if ch2 { 1 } else { 0 }); pline("merge_all_out", &l2);
+    }
+    // --- NODE::query_colliding (clearance fixe 200000, layer 0, nets différents) ---
+    {
+        use super::node::{Node, CollisionSearchOptions};
+        use super::geom::Obstacle;
+        let mut w = Node::new(200_000);
+        w.add_world_obstacle(Obstacle::Rect { c: V2::new(10_000_000, 0), hx: 1_000_000, hy: 1_000_000 }, 1, 2, 0, 3);
+        w.add_world_obstacle(Obstacle::Seg(Seg { a: V2::new(0, 5_000_000), b: V2::new(20_000_000, 5_000_000), width: 200_000 }), 8, 3, 0, 0);
+        w.add_world_obstacle(Obstacle::Seg(Seg { a: V2::new(0, 300_000), b: V2::new(10_000_000, 300_000), width: 200_000 }), 8, 4, 0, 0);
+        let head = Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 200_000 };
+        let opts = CollisionSearchOptions { different_nets_only: true, kind_mask: 0xffff_ffff, layer: 0, limit_count: -1 };
+        let hits = w.query_colliding(head, 1, &opts);
+        println!("qcoll_n={}", hits.len());
+    }
+    // --- obstacle_collide (miroir ITEM::Collide / collideSimple, clearance 200000) ---
+    {
+        use super::geom::{obstacle_collide, Obstacle};
+        let h = Seg { a: V2::new(0, 0), b: V2::new(10_000_000, 0), width: 200_000 };
+        let o1 = Obstacle::Seg(Seg { a: V2::new(0, 500_000), b: V2::new(10_000_000, 500_000), width: 200_000 });
+        let o2 = Obstacle::Seg(Seg { a: V2::new(0, 300_000), b: V2::new(10_000_000, 300_000), width: 200_000 });
+        let orect = Obstacle::Rect { c: V2::new(10_000_000, 0), hx: 1_000_000, hy: 1_000_000 };
+        let ocirc = Obstacle::Circle { c: V2::new(5_000_000, 500_000), r: 300_000 };
+        println!("icol_seg_far={}", if obstacle_collide(h, o1, 200_000) { 1 } else { 0 });
+        println!("icol_seg_near={}", if obstacle_collide(h, o2, 200_000) { 1 } else { 0 });
+        println!("icol_rect={}", if obstacle_collide(h, orect, 200_000) { 1 } else { 0 });
+        println!("icol_circle={}", if obstacle_collide(h, ocirc, 200_000) { 1 } else { 0 });
     }
 }
 
