@@ -434,7 +434,18 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
         // si la couche 0 est bloquée, essayer les autres couches avec via
         if (path_blocked(&path, 0) || path.segment_count() == 0) && nl > 1 {
             for li in 1..nl {
-                let cand = walk_layer(a, b, li);
+                // comme le retry via_layer du driver oracle : LINE_PLACER complet sur la couche li
+                // (placer.SetLayer(vl) pose le via au départ, puis Move(goal) sur cette couche)
+                let mut node2 = node::Node::new(clearance);
+                for wo in &obstacles {
+                    node2.add_world_obstacle_full(wo.clone());
+                }
+                for (ob, ol) in &net_pads {
+                    node2.add_pad(*ob, *ol, cur_net_id);
+                }
+                let mut lp2 = line_placer::LinePlacer::new(&mut node2, a, b, width_nm, li as i32, cur_net_id);
+                let _ok2 = lp2.route(b);
+                let cand = lp2.trace();
                 if cand.segment_count() > 0 && !path_blocked(&cand, li) {
                     path = cand;
                     used_layer = li;
