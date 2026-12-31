@@ -192,8 +192,36 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                         // pad PTH (drill) : l'oracle fait SetLayers(0, nLayers-1) -> full-stack
                         let pth = p.get("drill_mm").and_then(|v| v.as_f64()).unwrap_or(0.0) > 0.0;
                         let (l0, l1) = if pth { (0, nl - 1) } else { (li, li) };
+                        // pad non circulaire tourné : l'oracle construit un SHAPE_POLY_SET
+                        // (4 coins OBB, formule de pns_oracle_main.cpp avec casts (int) =
+                        // troncature vers zéro comme en C++). On stocke le vrai polygone
+                        // pour les collisions ; le hull reste VIDE (hull_empty).
+                        let ob = if hull_empty {
+                            let (w0, h0) = pad_wh(p);
+                            let (w0, h0) = (mm_to_nm(w0), mm_to_nm(h0));
+                            let r = payload_rot.to_radians();
+                            let (c, sn) = (r.cos(), r.sin());
+                            // C++ : (int)(-w/2*c + h/2*s) avec w/2 en division ENTIÈRE
+                            let hw = w0 / 2;
+                            let hh = h0 / 2;
+                            let corner = |sx: i64, sy: i64| V2::new(
+                                pa.x + ((sx * hw) as f64 * c + (sy * hh) as f64 * sn) as i64,
+                                pa.y + ((sx * hw) as f64 * sn - (sy * hh) as f64 * c) as i64,
+                            );
+                            geom::Obstacle::Poly {
+                                pts: [
+                                    corner(-1, -1),
+                                    corner(1, -1),
+                                    corner(1, 1),
+                                    corner(-1, 1),
+                                ],
+                                c: pa,
+                            }
+                        } else {
+                            geom::Obstacle::Rect { c: pa, hx: w / 2, hy: h / 2 }
+                        };
                         obstacles.push(node::WorldObstacle {
-                            ob: geom::Obstacle::Rect { c: pa, hx: w / 2, hy: h / 2 },
+                            ob,
                             kind: 1, // SOLID_T
                             net: nid,
                             l0,
@@ -330,6 +358,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
         let cl = clearance + width_nm / 2;
         match ob {
             geom::Obstacle::Seg(sg) => hull::segment_hull(sg, cl, 0),
+            geom::Obstacle::Poly { .. } => geom::LineChain::new(),
             geom::Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
                 V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy), cl, 0),
             geom::Obstacle::Circle { c, r } => hull::octagonal_hull(
@@ -373,6 +402,7 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                         } else {
                             match ob {
                                 geom::Obstacle::Seg(s) => hull::segment_hull(s, clearance, width_nm),
+                                geom::Obstacle::Poly { .. } => geom::LineChain::new(),
                                 geom::Obstacle::Rect { c, hx, hy } => hull::octagonal_hull(
                                     V2::new(c.x - hx, c.y - hy), V2::new(2 * hx, 2 * hy),
                                     clearance + (width_nm + 1) / 2, 0), // BuildHullForPrimitiveShape SH_RECT
@@ -430,9 +460,10 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
             r
         };
         let mut used_layer = 0usize;
-        // comme le retry par couche du driver oracle (route_kicad) :
-        // si la couche 0 est bloquée, essayer les autres couches avec via
-        if (path_blocked(&path, 0) || path.segment_count() == 0) && nl > 1 {
+        // comme le retry par couche du driver oracle (route_kicad) : on ne réessaie une
+        // autre couche que si la tentative couche 0 n'a produit AUCUN segment
+        // (`if not res.get("segments")` côté oracle)
+        if path.segment_count() == 0 && nl > 1 {
             for li in 1..nl {
                 // comme le retry via_layer du driver oracle : LINE_PLACER complet sur la couche li
                 // (placer.SetLayer(vl) pose le via au départ, puis Move(goal) sur cette couche)

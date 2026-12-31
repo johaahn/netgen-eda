@@ -150,6 +150,10 @@ fn cluster_order_key(wo: &WorldObstacle) -> (i64, i64, i64, i64, i64, i64, i64, 
         }
         Obstacle::Rect { c, hx, hy } => (c.x - hx, c.y - hy, 2 * hx, 2 * hy),
         Obstacle::Circle { c, r } => (c.x - r, c.y - r, 2 * r, 2 * r),
+        Obstacle::Poly { pts, .. } => {
+            let (x0, y0, x1, y1) = crate::pns::geom::poly_bbox(&pts);
+            (x0, y0, x1 - x0, y1 - y0) // BOX2I normalisée
+        }
     };
     (
         wo.kind as i64,
@@ -169,6 +173,7 @@ fn cluster_tie_less(a: &WorldObstacle, b: &WorldObstacle) -> bool {
         match wo.ob {
             Obstacle::Seg(s) => vec![s.a, s.b],
             Obstacle::Rect { c, .. } | Obstacle::Circle { c, .. } => vec![c],
+            Obstacle::Poly { c, .. } => vec![c],
         }
     };
     let aa = anchors(a);
@@ -242,6 +247,13 @@ pub fn items_collide(a: &WorldObstacle, b: &WorldObstacle, clearance: i64) -> bo
                 if d <= 0 { 0 } else { d * d }
             }), 0, 0)
         }
+        (Obstacle::Seg(s), Obstacle::Poly { pts, .. }) => (crate::pns::geom::seg_poly_dist_sq(s, &pts), s.width, 0),
+        (Obstacle::Poly { pts, .. }, Obstacle::Seg(s)) => (crate::pns::geom::seg_poly_dist_sq(s, &pts), 0, s.width),
+        (Obstacle::Rect { c, hx, hy }, Obstacle::Poly { pts, .. }) => (crate::pns::geom::rect_poly_dist_sq(c, hx, hy, &pts), 0, 0),
+        (Obstacle::Poly { pts, .. }, Obstacle::Rect { c, hx, hy }) => (crate::pns::geom::rect_poly_dist_sq(c, hx, hy, &pts), 0, 0),
+        (Obstacle::Circle { c, r }, Obstacle::Poly { pts, .. }) => (crate::pns::geom::circle_poly_dist_sq(c, r, &pts), 0, 0),
+        (Obstacle::Poly { pts, .. }, Obstacle::Circle { c, r }) => (crate::pns::geom::circle_poly_dist_sq(c, r, &pts), 0, 0),
+        (Obstacle::Poly { pts: pa, .. }, Obstacle::Poly { pts: pb, .. }) => (crate::pns::geom::poly_poly_dist_sq(&pa, &pb), 0, 0),
         (Obstacle::Circle { c: cc, r }, Obstacle::Rect { c, hx, hy }) => {
             let x0 = c.x - hx; let x1 = c.x + hx; let y0 = c.y - hy; let y1 = c.y + hy;
             let dx = (x0 - cc.x).max(0).max(cc.x - x1) as i128;
