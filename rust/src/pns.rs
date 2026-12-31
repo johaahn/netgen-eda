@@ -438,8 +438,9 @@ pub fn route_net_pns(state: &Value, net: &str) -> Result<(Value, Value), String>
                 if cand.segment_count() > 0 && !path_blocked(&cand, li) {
                     path = cand;
                     used_layer = li;
-                    vias.push(json!([a.x, a.y, order[0], order[li]]));
-                    vias.push(json!([b.x, b.y, order[li], order[0]]));
+                    // via unique au pad de départ (comme le retry via_layer du driver oracle) ;
+                    // coordonnées en mm comme les segments (nm_to_mm)
+                    vias.push(json!([nm_to_mm(a.x), nm_to_mm(a.y), order[0], order[li]]));
                     break;
                 }
             }
